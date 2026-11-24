@@ -1,0 +1,191 @@
+"""Order workflow: glue between the database and the pure functions in core/.
+
+Every state change writes an event. Steps that change someone's work or money
+take the actor who said yes.
+"""
+
+from datetime import UTC, date, datetime
+from statistics import median
+
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
+
+from .core import allocation, capacity, costing, ledger
+from .models import (
+    Assignment,
+    AssignmentStatus,
+    Event,
+    Group,
+    GroupShare,
+    Member,
+    Order,
+    OrderStatus,
+)
+
+NEW_GROUP_ORDERS = 2  # a group with fewer delivered orders counts as new
+PACKING_DAYS = 1
+
+
+class WorkflowError(ValueError):
+    pass
+
+
+# ---- event log ----
+
+def record(s: Session, kind: str, actor: str, payload: dict) -> Event:
+    s.execute(text("SELECT pg_advisory_xact_lock(4242)"))  # one writer at a time keeps seq gapless
+    last = s.scalars(select(Event).order_by(Event.seq.desc()).limit(1)).first()
+    prev = None if last is None else ledger.Entry(last.seq, last.ts, last.kind, last.payload, last.prev_hash, last.hash)
+    e = ledger.make_entry(prev, datetime.now(UTC).isoformat(), kind, {"actor": actor, **payload})
+    row = Event(seq=e.seq, ts=e.ts, kind=e.kind, payload=e.payload, prev_hash=e.prev_hash, hash=e.hash)
+    s.add(row)
+    s.flush()
+    return row
+
+
+def verify_log(s: Session) -> tuple[int, int | None]:
+    rows = s.scalars(select(Event).order_by(Event.seq)).all()
+    entries = [ledger.Entry(r.seq, r.ts, r.kind, r.payload, r.prev_hash, r.hash) for r in rows]
+    return len(entries), ledger.verify(entries)
+
+
+# ---- capacity ----
+
+def days_free(order: Order, today: date | None = None) -> int:
+    return max(((order.due - (today or date.today())).days) - PACKING_DAYS, 0)
+
+
+def member_rate(m: Member) -> int:
+    return m.measured_rate if m.measured_rate is not None else capacity.starting_rate(m.declared_rate)
+
+
+def member_cap(m: Member, days: int) -> capacity.MemberCapacity:
+    return capacity.MemberCapacity(m.id, member_rate(m), days, m.reliability_bp)
+
+
+def group_cap(g: Group, days: int) -> int:
+    bottleneck = None if g.checks_per_day is None else g.checks_per_day * days
+    gc = capacity.GroupCapacity(g.id, tuple(member_cap(m, days) for m in g.members), g.pass_rate_bp, bottleneck)
+    return capacity.group_pieces(gc)
+
+
+# ---- costing ----
+
+def quote(s: Session, order: Order, daily_wage: int, margin_bp: int) -> costing.Quote:
+    members = s.scalars(
+        select(Member).join(Group).where(Group.federation_id == order.federation_id)
+    ).all()
+    if not members:
+        raise WorkflowError("federation has no members")
+    inputs = costing.CostInputs(
+        quantity=order.quantity,
+        material_per_piece=order.material_per_piece,
+        daily_wage=daily_wage,
+        pieces_per_day=int(median(member_rate(m) for m in members)),
+        overhead_total=order.overhead_total,
+        margin_bp=margin_bp,
+    )
+    q = costing.quote(inputs, order.price_per_piece)
+    order.status = OrderStatus.COSTED
+    record(s, "order.costed", "system", {"order": order.id, **q.__dict__, "daily_wage": daily_wage})
+    return q
+
+
+# ---- split across groups ----
+
+def propose_group_split(s: Session, order: Order, today: date | None = None) -> allocation.OrderSplit:
+    if order.status not in (OrderStatus.COSTED, OrderStatus.SPLIT_PROPOSED):
+        raise WorkflowError(f"order is {order.status}; cost it first")
+    days = days_free(order, today)
+    groups = s.scalars(select(Group).where(Group.federation_id == order.federation_id).order_by(Group.id)).all()
+    inputs = [allocation.GroupInput(g.id, group_cap(g, days), g.delivered_orders < NEW_GROUP_ORDERS) for g in groups]
+    split = allocation.split_order(order.quantity, inputs)
+    for gs in list(order.shares):
+        s.delete(gs)
+    s.flush()
+    for gi in inputs:
+        s.add(GroupShare(order_id=order.id, group_id=gi.group_id, capacity=gi.capacity, proposed=split.shares[gi.group_id]))
+    order.reserve = split.reserve
+    order.status = OrderStatus.SPLIT_PROPOSED
+    record(s, "order.split_proposed", "system", {
+        "order": order.id, "days": days, "shares": split.shares,
+        "reserve": split.reserve, "unplaced": split.unplaced, "notes": split.notes,
+    })
+    s.flush()
+    s.refresh(order)
+    return split
+
+
+def approve_group_split(s: Session, order: Order, approver: str) -> None:
+    if order.status != OrderStatus.SPLIT_PROPOSED:
+        raise WorkflowError(f"order is {order.status}; nothing to approve")
+    for gs in order.shares:
+        gs.approved_by = approver
+    order.status = OrderStatus.SPLIT_APPROVED
+    record(s, "order.split_approved", approver, {"order": order.id, "shares": {gs.group_id: gs.proposed for gs in order.shares}})
+
+
+# ---- split within a group ----
+
+def propose_member_split(s: Session, order: Order, group_id: str, leader: str, today: date | None = None) -> dict[str, int]:
+    if order.status not in (OrderStatus.SPLIT_APPROVED, OrderStatus.IN_PRODUCTION):
+        raise WorkflowError("group split is not approved yet")
+    share = next((gs for gs in order.shares if gs.group_id == group_id), None)
+    if share is None or not share.proposed:
+        raise WorkflowError("group has no share in this order")
+    group = s.get(Group, group_id)
+    if group.leader_id != leader:
+        raise WorkflowError("only the group's leader can split its share")
+    days = days_free(order, today)
+    caps = {m.id: capacity.member_pieces(member_cap(m, days)) for m in group.members}
+    # Members make extra to cover the group's expected rejects.
+    target = -(-share.proposed * 10_000 // group.pass_rate_bp)
+    shares, unplaced = allocation.capped_split(target, caps)
+    for m_id, n in shares.items():
+        a = s.scalars(select(Assignment).where(Assignment.order_id == order.id, Assignment.member_id == m_id)).first()
+        if a is None:
+            a = Assignment(order_id=order.id, member_id=m_id, capacity=caps[m_id], proposed=n)
+            s.add(a)
+        else:
+            a.capacity, a.proposed, a.accepted, a.status = caps[m_id], n, None, AssignmentStatus.PROPOSED
+    order.status = OrderStatus.IN_PRODUCTION
+    record(s, "group.split_proposed", leader, {"order": order.id, "group": group_id, "target": target, "shares": shares, "unplaced": unplaced})
+    return shares
+
+
+def respond(s: Session, a: Assignment, accept: int) -> dict[str, int]:
+    """Member accepts her number, or a smaller one. The difference is offered to members with
+    spare capacity; their assignments go back to PROPOSED until they accept."""
+    if a.status != AssignmentStatus.PROPOSED:
+        raise WorkflowError(f"assignment is {a.status}")
+    if not 0 <= accept <= a.proposed:
+        raise WorkflowError(f"can accept 0 to {a.proposed}")
+    a.accepted = accept
+    a.status = AssignmentStatus.ACCEPTED if accept else AssignmentStatus.DECLINED
+    offers: dict[str, int] = {}
+    if accept < a.proposed:
+        group_id = s.get(Member, a.member_id).group_id
+        peers = s.scalars(
+            select(Assignment).join(Member).where(Assignment.order_id == a.order_id, Member.group_id == group_id)
+        ).all()
+        shares = {p.member_id: (p.accepted if p.accepted is not None else p.proposed) for p in peers}
+        shares[a.member_id] = a.proposed
+        caps = {p.member_id: p.capacity for p in peers}
+        _, offers, unplaced = allocation.rebalance(shares, caps, a.member_id, accept)
+        a.capacity = accept  # she said this is what she can do; don't offer pieces back to her
+        for p in peers:
+            if p.member_id in offers:
+                p.proposed = shares[p.member_id] + offers[p.member_id]
+                p.status = AssignmentStatus.PROPOSED
+        record(s, "member.offers", "system", {"order": a.order_id, "from": a.member_id, "offers": offers, "unplaced": unplaced})
+    record(s, "member.responded", a.member_id, {"order": a.order_id, "proposed": a.proposed, "accepted": accept})
+    return offers
+
+
+def group_progress(s: Session, order_id: int) -> list[dict]:
+    rows = s.execute(
+        select(Member.group_id, Assignment.status, func.count(), func.sum(Assignment.proposed))
+        .join(Member).where(Assignment.order_id == order_id)
+        .group_by(Member.group_id, Assignment.status).order_by(Member.group_id)
+    ).all()
+    return [{"group": g, "status": st, "members": n, "pieces": int(p or 0)} for g, st, n, p in rows]

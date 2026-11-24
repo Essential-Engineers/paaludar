@@ -1,0 +1,57 @@
+"""SIMULATED demo data: 1 federation, 4 SHGs, 40 members. Not real people.
+
+Run: uv run python -m paaludar.seed
+"""
+
+import random
+
+from .db import SessionLocal, init_db
+from .models import Federation, Group, Member
+from .services import record
+
+FIRST_NAMES = [
+    "Lakshmi", "Savitha", "Geetha", "Kavya", "Shobha", "Manjula", "Rekha", "Asha", "Nagamma", "Pushpa",
+    "Sunanda", "Bhagya", "Roopa", "Shanthamma", "Vani", "Yashoda", "Kamala", "Hema", "Jyothi", "Padma",
+    "Sarojamma", "Leela", "Chandrika", "Mamatha", "Usha", "Radha", "Sumitra", "Gowramma", "Anitha", "Meena",
+    "Shilpa", "Deepa", "Sudha", "Parvathi", "Rathna", "Shwetha", "Indira", "Lalitha", "Nirmala", "Vasantha",
+]
+
+# (id, name, village, pass rate bp, leader checks/day, delivered orders, base rate range, language)
+GROUPS = [
+    ("SIM-SHG-01", "Sri Lakshmi SHG", "Hosahalli", 9600, 300, 6, (18, 26), "kn"),
+    ("SIM-SHG-02", "Chamundeshwari SHG", "Kodihalli", 9400, 280, 4, (16, 24), "kn"),
+    ("SIM-SHG-03", "Durga Mahila SHG", "Bettadapura", 9200, 260, 3, (15, 22), "hi"),
+    ("SIM-SHG-04", "Navachethana SHG", "Malavalli", 9000, 200, 0, (12, 20), "kn"),
+]
+
+
+def seed() -> None:
+    init_db(drop=True)
+    rng = random.Random(8_1)
+    with SessionLocal.begin() as s:
+        fed = Federation(id="SIM-CLF-01", name="Mandya Cluster Level Federation (simulated)")
+        s.add(fed)
+        n = 0
+        for gid, gname, village, pass_bp, checks, delivered, (lo, hi), lang in GROUPS:
+            g = Group(id=gid, federation_id=fed.id, name=gname, village=village,
+                      pass_rate_bp=pass_bp, checks_per_day=checks, delivered_orders=delivered)
+            s.add(g)
+            for i in range(10):
+                n += 1
+                declared = rng.randint(lo, hi) + 6  # people over-declare
+                measured = None if delivered == 0 else rng.randint(lo, hi)
+                m = Member(
+                    id=f"{gid}-M{i + 1:02d}", group_id=gid, name=FIRST_NAMES[n - 1],
+                    phone=f"+9190000{n:05d}", language=lang, upi_id=f"sim{n:02d}@testupi",
+                    declared_rate=declared, measured_rate=measured,
+                    reliability_bp=9000 if delivered == 0 else rng.randint(8200, 9800),
+                )
+                s.add(m)
+            g.leader_id = f"{gid}-M01"
+        s.flush()
+        record(s, "seed", "system", {"simulated": True, "federation": fed.id, "groups": 4, "members": n})
+    print("seeded 4 simulated SHGs, 40 simulated members")
+
+
+if __name__ == "__main__":
+    seed()
