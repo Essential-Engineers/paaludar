@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,6 +12,9 @@ from sqlalchemy.orm import Session
 from .. import calls, production, services
 from ..core.money import format_inr
 from ..db import get_session, settings
+from ..telephony import exotel
+from ..telephony import service as telephony
+from ..telephony.bridge import Bridge
 from ..models import Assignment, Call, Group, Order, QualityCheck, QualityDecision, Transfer
 
 app = FastAPI(title="Paaludar", description="Bulk orders for SHG federations. Money in integer paise.")
@@ -259,3 +262,46 @@ def decide_quality(check_id: int, body: QualityIn, s: DB):
         raise HTTPException(404, "check not found")
     _run(s, production.decide_quality, qc, body.leader, body.decision, body.note)
     return {"id": qc.id, "decision": qc.decision}
+
+
+# ---- real phone calls (Exotel) ----
+
+class DialIn(CallStart):
+    to: str | None = None  # ring this test phone instead of the member's number (must be allowlisted)
+
+
+@app.post("/calls/dial")
+def dial(body: DialIn, s: DB):
+    try:
+        call = telephony.place_call(s, body.flow, body.member_id, body.order_id, body.day or date.today(), body.ref_id, body.to)
+    except services.WorkflowError as e:
+        s.rollback()
+        raise HTTPException(409, str(e))
+    except exotel.TelephonyError as e:
+        s.rollback()
+        raise HTTPException(502, str(e))
+    return {"call": call.id, "exotel_sid": call.provider_sid, "dialled": call.dialled}
+
+
+@app.post("/exotel/status")
+async def exotel_status(request: Request, s: DB):
+    form = dict(await request.form())
+    call = s.scalars(select(Call).where(Call.provider_sid == form.get("CallSid"))).first()
+    if call:
+        call.provider_status = str(form.get("Status"))
+        services.record(s, "call.status", "exotel", {"call": call.id, "status": call.provider_status})
+        s.commit()
+    return {"ok": True}
+
+
+@app.websocket("/exotel/stream")
+async def exotel_stream(ws: WebSocket):
+    # Exotel may move ?token=... from the URL into start.custom_parameters, so the bridge
+    # checks it there when it is not on the URL. Nothing plays before the token matches.
+    got = ws.query_params.get("token")
+    if got is not None and got != settings.exotel_stream_token:
+        await ws.close(code=1008)
+        return
+    await ws.accept()
+    await Bridge(ws, verified=got is not None or not settings.exotel_stream_token,
+                 token=settings.exotel_stream_token).run()

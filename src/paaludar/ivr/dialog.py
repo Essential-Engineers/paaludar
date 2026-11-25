@@ -9,9 +9,11 @@ service layer to apply.
 from dataclasses import dataclass
 
 from . import numbers
-from .scripts import ABSENCE_REASONS, say
+from .scripts import ABSENCE_REASONS, ABSENT_WORDS, REASON_WORDS, say
 
 MAX_TRIES = 2
+MAX_IGNORED = 2  # filler sounds ("hmm") in a row that are ignored before they count as a miss
+MAX_FILLER_WORDS = 2  # longer speech that we cannot use is a miss, not a filler
 MAX_ABSENT_DAYS = 30
 
 
@@ -20,15 +22,22 @@ class Turn:
     say: str
     done: bool = False
     effect: tuple[str, dict] | None = None
+    listen: bool = False  # nothing to say: keep listening (she made a filler sound)
 
 
 def new_call(flow: str, lang: str, ctx: dict) -> dict:
     return {"flow": flow, "lang": lang, "ctx": ctx, "state": "start", "data": {}, "tries": 0}
 
 
-# Spoken answers to "press 1 / press 2" questions. 1 is always yes/correct, 2 no/again.
-YES = {"ಹೌದು", "ಹೂಂ", "ಸರಿ", "ಒಪ್ಪಿಗೆ", "हाँ", "हां", "जी", "सही", "ठीक", "yes", "correct", "ok"}
-NO = {"ಇಲ್ಲ", "ಬೇಡ", "ತಪ್ಪು", "नहीं", "ना", "गलत", "no", "wrong"}
+# Spoken answers to yes/no questions. 1 is always yes/correct, 2 no/again; a negative wins
+# ("सही नहीं है" is no).
+YES = {"ಹೌದು", "ಹೌದಾ", "ಹೂಂ", "ಹಾ", "ಸರಿ", "ಒಪ್ಪಿಗೆ", "ಆಗುತ್ತೆ", "ಆಗುತ್ತದೆ", "ಮಾಡ್ತೀನಿ",
+       "हां", "हा", "जी", "सही", "ठीक", "बिल्कुल", "yes", "correct", "ok", "okay", "right"}
+NO = {"ಇಲ್ಲ", "ಬೇಡ", "ತಪ್ಪು", "ಆಗಲ್ಲ", "ಆಗೋದಿಲ್ಲ", "नहीं", "ना", "गलत", "no", "not", "wrong"}
+
+
+def _words(speech: str) -> set[str]:
+    return {numbers._norm(w) for w in numbers._TOKEN.findall(speech.lower())}
 
 
 def parse_number(digits: str | None, speech: str | None) -> int | None:
@@ -43,30 +52,61 @@ def _key(digits: str | None, speech: str | None) -> str | None:
         return digits.rstrip("#")[:1]
     if not speech:
         return None
-    words = set(numbers._TOKEN.findall(speech.lower()))
-    if words & YES and not words & NO:
-        return "1"
-    if words & NO and not words & YES:
+    words = _words(speech)
+    if words & NO:
         return "2"
+    if words & YES:
+        return "1"
     n = numbers.parse(speech)
     return str(n) if n is not None and n < 10 else None
 
 
-def _ask(call: dict, state: str, key: str, retry: str | None = None, **values) -> Turn:
-    """Say key now; on bad input, repeat `retry` (a shorter prompt) or key."""
+def _reason(digits: str | None, speech: str | None) -> str | None:
+    if speech and not digits:
+        hits = [k for k, ws in REASON_WORDS.items() if _words(speech) & ws]
+        if len(hits) == 1:
+            return ABSENCE_REASONS[hits[0]]
+    return ABSENCE_REASONS.get(_key(digits, speech) or "")
+
+
+def _confirm(call: dict, digits: str | None, speech: str | None) -> tuple[str | None, int | None]:
+    """Answer to a read-back: ("1" or "2", None), or (None, n) when she says a different number
+    ("नहीं, सत्रह"). Repeating the number is a yes. 1 and 2 stay keys."""
+    if speech and not digits:
+        n = numbers.parse(speech)
+        if n is not None and n not in (1, 2):
+            if n != call["data"]["n"]:
+                return None, n
+            return (None if _words(speech) & NO else "1"), None
+    return _key(digits, speech), None
+
+
+def _wants_leave(speech: str | None) -> bool:
+    return bool(speech) and numbers.parse(speech) is None and bool(_words(speech) & ABSENT_WORDS)
+
+
+def _ask(call: dict, state: str, key: str, retry: str | None = None, hint: str | None = None, **values) -> Turn:
+    """Say key now. After a miss, say `retry` (a shorter question) or key; after two, add the keypad `hint`."""
     call["state"] = state
-    call["tries"] = 0
+    call["tries"] = call["ignored"] = 0
     call["data"]["prompt"] = [retry or key, values]
+    call["data"]["hint"] = hint
     return Turn(say(call["lang"], key, **values))
 
 
-def _retry(call: dict) -> Turn:
+def _retry(call: dict, lead: str | None = None, **lead_values) -> Turn:
+    """A miss. `lead` says what went wrong when we did understand ("only 40 left")."""
     call["tries"] += 1
+    lang = call["lang"]
     if call["tries"] > MAX_TRIES:
         call["state"] = "done"
-        return Turn(say(call["lang"], "goodbye_retry"), done=True)
+        return Turn(say(lang, "goodbye_retry"), done=True)
     key, values = call["data"]["prompt"]
-    return Turn(say(call["lang"], "bad_input") + " " + say(call["lang"], key, **values))
+    parts = [say(lang, lead or ("bad_input" if call["tries"] == 1 else "bad_input_2"), **lead_values),
+             say(lang, key, **values)]
+    if call["tries"] == MAX_TRIES and call["data"].get("hint"):
+        parts.append(say(lang, call["data"]["hint"]))
+    return Turn(" ".join(parts))
 
 
 def _finish(call: dict, key: str, effect: tuple[str, dict] | None, **values) -> Turn:
@@ -74,42 +114,86 @@ def _finish(call: dict, key: str, effect: tuple[str, dict] | None, **values) -> 
     return Turn(say(call["lang"], key, **values), done=True, effect=effect)
 
 
+NUMBER_STATES = {"count", "absent_days", "fewer"}  # multi-digit answers, ended by # or a pause
+
+
+def wants_number(call: dict) -> bool:
+    """True when the call is waiting for a count; otherwise a single key answers."""
+    return call["state"] in NUMBER_STATES
+
+
+def _usable(call: dict, speech: str) -> bool:
+    st = call["state"]
+    if st in NUMBER_STATES:
+        return numbers.parse(speech) is not None or (st == "count" and _wants_leave(speech))
+    if st == "absent_reason":
+        return _reason(None, speech) is not None
+    if st == "confirm":
+        return numbers.parse(speech) is not None or _key(None, speech) is not None
+    return _key(None, speech) is not None
+
+
+def _filler(call: dict, speech: str | None) -> bool:
+    """'hmm', 'हाँ' while we wait for a count, a cough the recogniser wrote down: keep listening."""
+    if speech is None or _usable(call, speech):
+        return False
+    if len(numbers._TOKEN.findall(speech)) > MAX_FILLER_WORDS:
+        return False
+    call["ignored"] = call.get("ignored", 0) + 1
+    return call["ignored"] <= MAX_IGNORED
+
+
 def step(call: dict, digits: str | None = None, speech: str | None = None) -> Turn:
-    """Advance a call by one input. The first call to step (with no input) gives the greeting."""
+    """Advance a call by one input. The first call to step (with no input) gives the greeting.
+    No input at all (digits and speech both None) means she stayed silent."""
     if call["state"] == "done":
         raise ValueError("call has ended")
+    if call["state"] != "start":
+        if digits is None and speech is None:
+            return _retry(call, "no_input")
+        if digits is None and _filler(call, speech):
+            return Turn("", listen=True)
     return {"checkin": _checkin, "accept": _accept, "offer": _offer}[call["flow"]](call, digits, speech)
 
 
 def _checkin(call, digits, speech) -> Turn:
     c, st = call["ctx"], call["state"]
     if st == "start":
-        return _ask(call, "count", "checkin_ask", retry="checkin_reask", name=c["name"], product=c["product"])
+        return _ask(call, "count", "checkin_ask", retry="checkin_reask", hint="hint_number",
+                    name=c["name"], product=c["product"])
     if st == "count":
-        if digits and digits.startswith("*"):
-            return _ask(call, "absent_days", "absent_days")
+        if (digits and digits.startswith("*")) or _wants_leave(speech):
+            return _ask(call, "absent_days", "absent_days", retry="absent_days_reask", hint="hint_number")
         n = parse_number(digits, speech)
-        if n is None or n > c["max_per_day"]:
+        if n is None:
             return _retry(call)
+        left = c["committed"] - c["made_before"]
+        if n > left:
+            return _retry(call, "too_many", left=left)
         call["data"]["n"] = n
-        return _ask(call, "confirm", "readback", n=n)
+        # An unusually high count is not refused: she may have had help. The read-back says so.
+        return _ask(call, "confirm", "readback_high" if n > c["max_per_day"] else "readback",
+                    retry="confirm_reask", hint="hint_yesno", n=n)
     if st == "confirm":
-        k = _key(digits, speech)
+        k, again = _confirm(call, digits, speech)
+        if again is not None:
+            call["state"] = "count"
+            return _checkin(call, digits, speech)
         if k == "1":
             n = call["data"]["n"]
-            return _finish(call, "checkin_saved", ("checkin.count", {"made": n}),
+            return _finish(call, "checkin_saved" if n else "checkin_saved_zero", ("checkin.count", {"made": n}),
                            total=c["made_before"] + n, committed=c["committed"])
         if k == "2":
-            return _ask(call, "count", "checkin_reask")
+            return _ask(call, "count", "checkin_reask", hint="hint_number")
         return _retry(call)
     if st == "absent_days":
         n = parse_number(digits, speech)
         if n is None or not 1 <= n <= MAX_ABSENT_DAYS:
             return _retry(call)
         call["data"]["days"] = n
-        return _ask(call, "absent_reason", "absent_reason")
+        return _ask(call, "absent_reason", "absent_reason", hint="hint_reason")
     if st == "absent_reason":
-        reason = ABSENCE_REASONS.get(_key(digits, speech) or "")
+        reason = _reason(digits, speech)
         if reason is None:
             return _retry(call)
         days = call["data"]["days"]
@@ -120,28 +204,33 @@ def _checkin(call, digits, speech) -> Turn:
 def _accept(call, digits, speech) -> Turn:
     c, st = call["ctx"], call["state"]
     if st == "start":
-        return _ask(call, "choice", "accept_ask", name=c["name"], product=c["product"],
-                    n=c["n"], day=c["day"], month=c["month"])
+        return _ask(call, "choice", "accept_ask", retry="accept_reask", hint="hint_accept", name=c["name"],
+                    product=c["product"], n=c["n"], day=c["day"], month=c["month"])
     if st == "choice":
         k = _key(digits, speech)
         if k == "1":
             return _finish(call, "accept_saved", ("accept", {"accept": c["n"]}), n=c["n"])
         if k == "2":
-            return _ask(call, "fewer", "fewer_ask")
+            return _ask(call, "fewer", "fewer_ask", retry="fewer_reask", hint="hint_number")
         return _retry(call)
     if st == "fewer":
         n = parse_number(digits, speech)
-        if n is None or n >= c["n"]:
+        if n is None:
             return _retry(call)
+        if n >= c["n"]:
+            return _retry(call, "fewer_limit", n=c["n"])
         call["data"]["n"] = n
-        return _ask(call, "confirm", "readback", n=n)
+        return _ask(call, "confirm", "readback", retry="confirm_reask", hint="hint_yesno", n=n)
     if st == "confirm":
-        k = _key(digits, speech)
+        k, again = _confirm(call, digits, speech)
+        if again is not None:
+            call["state"] = "fewer"
+            return _accept(call, digits, speech)
         if k == "1":
             n = call["data"]["n"]
             return _finish(call, "accept_saved", ("accept", {"accept": n}), n=n)
         if k == "2":
-            return _ask(call, "fewer", "fewer_ask")
+            return _ask(call, "fewer", "fewer_reask", hint="hint_number")
         return _retry(call)
     raise ValueError(f"bad state {st}")
 
@@ -149,7 +238,8 @@ def _accept(call, digits, speech) -> Turn:
 def _offer(call, digits, speech) -> Turn:
     c, st = call["ctx"], call["state"]
     if st == "start":
-        return _ask(call, "choice", "offer_ask", giver=c["giver"], n=c["n"], product=c["product"])
+        return _ask(call, "choice", "offer_ask", retry="offer_reask", hint="hint_yesno",
+                    name=c["name"], giver=c["giver"], n=c["n"], product=c["product"])
     if st == "choice":
         k = _key(digits, speech)
         if k == "1":

@@ -43,6 +43,7 @@ def start_call(s: Session, flow: str, member_id: str, order_id: int, day: date, 
         raise services.WorkflowError("unknown member or order")
     state = dialog.new_call(flow, member.language, _context(s, flow, member, order, day, ref_id))
     turn = dialog.step(state)
+    state["say"] = turn.say  # what the phone bridge plays first
     call = Call(member_id=member_id, order_id=order_id, flow=flow, ref_id=ref_id, day=day, state=state)
     s.add(call)
     s.flush()
@@ -56,6 +57,7 @@ def call_input(s: Session, call: Call, digits: str | None = None, speech: str | 
     turn = dialog.step(state, digits, speech)
     if turn.effect:
         _apply(s, call, *turn.effect)
+    state["say"] = turn.say
     call.state, call.done = state, turn.done
     return turn
 

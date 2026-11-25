@@ -162,6 +162,9 @@ class Call(Base):
     day: Mapped[date] = mapped_column(Date)
     state: Mapped[dict] = mapped_column(JSON)
     done: Mapped[bool] = mapped_column(default=False)
+    dialled: Mapped[str | None]  # phone number actually rung (may be a test phone)
+    provider_sid: Mapped[str | None] = mapped_column(index=True)  # Exotel Call Sid
+    provider_status: Mapped[str | None]
 
 
 class QualityDecision(StrEnum):

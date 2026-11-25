@@ -51,13 +51,60 @@ def test_checkin_reads_back_before_saving():
     assert "57" in t.say and "300" in t.say
 
 
-def test_checkin_rejects_implausible_count_then_gives_up():
+def test_checkin_explains_a_count_above_her_share_then_gives_up():
     call, _ = _checkin_call("en")
     t = dialog.step(call, digits="900#")
-    assert t.say.startswith("Sorry")
-    dialog.step(call, digits="abc")
-    t = dialog.step(call, speech="")
+    assert t.say.startswith("Your share has only 260 left")
+    t = dialog.step(call, digits="abc")
+    assert t.say.startswith("Sorry") and "press hash" in t.say  # second miss offers the keypad
+    t = dialog.step(call)  # silence
     assert t.done and t.effect is None
+
+
+def test_high_count_is_confirmed_not_refused():
+    call, _ = _checkin_call("hi")
+    t = dialog.step(call, speech="80")  # above max_per_day 60, within her share
+    assert "ज़्यादा" in t.say and call["state"] == "confirm"
+    assert dialog.step(call, speech="हाँ जी").effect == ("checkin.count", {"made": 80})
+
+
+def test_fillers_are_ignored_then_count_as_a_miss():
+    call, _ = _checkin_call("kn")
+    for _ in range(dialog.MAX_IGNORED):
+        t = dialog.step(call, speech="ಹ್ಞೂ.")
+        assert t.listen and t.say == "" and call["tries"] == 0
+    assert not dialog.step(call, speech="ಹ್ಞೂ.").listen and call["tries"] == 1
+    assert dialog.step(call, speech="ಹದಿನೆಂಟು").say.startswith("ಸರಿ, 18")  # a real answer resets nothing it shouldn't
+
+
+def test_yes_while_waiting_for_a_count_is_a_filler():
+    call, _ = _checkin_call("hi")
+    assert dialog.step(call, speech="हाँ").listen
+
+
+def test_readback_understands_repeat_and_correction():
+    call, _ = _checkin_call("hi")
+    dialog.step(call, speech="अठारह")
+    t = dialog.step(call, speech="नहीं, सत्रह")  # a different number replaces the first
+    assert "17" in t.say and call["state"] == "confirm"
+    t = dialog.step(call, speech="सत्रह")  # repeating it is a yes
+    assert t.effect == ("checkin.count", {"made": 17})
+
+
+def test_negative_wins_over_yes_word():
+    call, _ = _checkin_call("hi")
+    dialog.step(call, speech="18")
+    dialog.step(call, speech="सही नहीं है")
+    assert call["state"] == "count"
+
+
+def test_spoken_leave_and_reason():
+    call, _ = _checkin_call("hi")
+    dialog.step(call, speech="कल से छुट्टी चाहिए")
+    assert call["state"] == "absent_days"
+    dialog.step(call, speech="तीन दिन")
+    t = dialog.step(call, speech="खेत में काम है")
+    assert t.effect == ("checkin.absent", {"days": 3, "reason": "farm work"})
 
 
 def test_absence_flow():
@@ -72,7 +119,7 @@ def test_accept_fewer():
     call = dialog.new_call("accept", "en", {"name": "Asha", "product": "cloth bag", "n": 250, "day": 15, "month": "December"})
     assert "250" in dialog.step(call).say
     dialog.step(call, digits="2")
-    assert dialog.step(call, digits="250#").say.startswith("Sorry")  # fewer must be less
+    assert dialog.step(call, digits="250#").say.startswith("Your share is 250")  # fewer must be less
     dialog.step(call, digits="200#")
     t = dialog.step(call, digits="1")
     assert t.effect == ("accept", {"accept": 200})

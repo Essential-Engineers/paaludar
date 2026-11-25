@@ -40,6 +40,8 @@ src/paaludar/
   services.py  week 1 workflow: each change writes an event; approvals carry the actor
   production.py week 2: check-ins, absences, moves, quality checks
   calls.py     dialog <-> database; a telephony adapter only plays text and posts input
+  telephony/   Exotel dialling, AgentStream websocket bridge, audio endpointer (docs/telephony-exotel.md)
+  api/public.py the only app exposed to the internet: Exotel stream and status callback
   api/main.py  FastAPI routes
   seed.py      simulated demo data
 ```
@@ -60,6 +62,8 @@ Type `18#`, `1`, `2`, `*`, or `:<speech>` for an ASR transcript.
 Add `--voice` to hear it: prompts are saved as WAV under `data/calls/`, and replies can be
 `@reply.wav` (a recording) or `~ಹದಿನೆಂಟು ಮಾಡಿದೆ` (synthesised, then transcribed).
 
+Real phone calls go through Exotel: setup and a test-call recipe are in docs/telephony-exotel.md.
+
 Speech needs `SARVAM_API_KEY` in `.env` (setup in docs/speech-sarvam.md). Accuracy checks spend credits:
 `uv run python scripts/speech_check.py kn` and `PAALUDAR_LIVE_SPEECH=1 uv run pytest tests/test_speech_live.py`.
 
@@ -71,8 +75,11 @@ Week 2: 7 pm check-in calls with read-back, absence reporting (excused, not coun
 progress report, moves from members projected short to those with the most room (each move needs the
 receiver's yes, by call or API), photo upload against the buyer's sample with the leader's pass/rework.
 
+Telephony: real check-in calls on Exotel, speech-first with keypad fallback. A spoken Hindi check-in
+was saved on the first try (docs/telephony-exotel.md).
+
 Next:
-- Telephony adapter (provider not chosen)
+- Pickup delay on calls, and Kannada prompt review
 - Speech: test on real phone recordings (docs/speech-sarvam.md)
 - Vision checker on Lyzr behind `production.Checker` (today `ManualChecker` sends every photo to the leader)
 - Intake agent (Lyzr): purchase order photo or voice note to `OrderIn`

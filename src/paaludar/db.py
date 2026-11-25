@@ -17,6 +17,16 @@ class Settings(BaseSettings):
     sarvam_speaker_en: str = "priya"
     sarvam_sample_rate: int = 8000  # phone quality
     tts_cache_dir: str = "data/tts_cache"
+    call_audio_dir: str = "data/calls"  # greetings rendered before the phone rings, deleted once played
+    exotel_api_key: str = ""
+    exotel_api_token: str = ""
+    exotel_sid: str = ""
+    exotel_subdomain: str = "api.exotel.com"
+    exotel_caller_id: str = ""
+    exotel_app_id: str = ""
+    exotel_allowed_numbers: str = ""  # comma-separated; nothing else is ever dialled
+    public_base_url: str = ""  # https tunnel to this server, for Exotel callbacks
+    exotel_stream_token: str = ""  # if set, the Voicebot applet URL must carry ?token=<this>
 
 
 settings = Settings()

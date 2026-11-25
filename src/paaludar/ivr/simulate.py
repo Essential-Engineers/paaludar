@@ -65,6 +65,9 @@ def main() -> None:
                     heard = None
                 turn = calls.call_input(s, call, None if heard is not None else raw, heard)
                 s.commit()
+                if turn.listen:
+                    print("  [filler ignored, still listening]")
+                    continue
                 n += 1
                 print(f"> {turn.say}")
                 if args.voice:

@@ -4,7 +4,7 @@ import wave
 import pytest
 
 from paaludar.ivr.scripts import PROMPTS, say
-from paaludar.speech.prompt_cache import CachedSpeaker, fixed_sentences, join_wavs
+from paaludar.speech.prompt_cache import CachedSpeaker, fixed_sentences, join_wavs, sentences
 
 
 def _wav(seconds: float, rate: int = 8000) -> bytes:
@@ -37,23 +37,23 @@ def speaker(tmp_path):
 
 
 def test_fixed_sentences_are_reused_and_personal_ones_never_stored(speaker, tmp_path):
-    greeting = say("kn", "checkin_ask", name="Kavya", product="ಬಟ್ಟೆ ಚೀಲ")
-    speaker.speak(greeting, "kn")
-    first = list(speaker.tts.calls)
-    # name + product go out as one fresh request; the three instruction sentences are cached
-    assert len(first) == 4 and "Kavya" in first[0]
+    parts = sentences(say("kn", "checkin_ask", name="Kavya", product="ಬಟ್ಟೆ ಚೀಲ"))
+    n_fixed = len([p for p in parts if p in speaker.fixed["kn"]])
+    assert n_fixed >= 2 and "Kavya" in parts[0]
+    speaker.speak(" ".join(parts), "kn")
+    assert speaker.misses == n_fixed and any("Kavya" in c for c in speaker.tts.calls)
+    before = len(speaker.tts.calls)
     speaker.speak(say("kn", "checkin_ask", name="Geetha", product="ಬಟ್ಟೆ ಚೀಲ"), "kn")
-    assert len(speaker.tts.calls) == 5 and "Geetha" in speaker.tts.calls[-1]
-    assert (speaker.hits, speaker.misses, speaker.fresh) == (3, 3, 2)
-    assert len(list(tmp_path.rglob("*.wav"))) == 3  # nothing with a name in it
+    new = speaker.tts.calls[before:]
+    assert speaker.hits == n_fixed and all("Geetha" in c or "ಚೀಲ" in c for c in new)
+    assert len(list(tmp_path.rglob("*.wav"))) == n_fixed  # nothing with a name in it
 
 
 def test_numbers_are_spoken_fresh_as_words(speaker):
     speaker.speak(say("kn", "readback", n=18), "kn")
     speaker.speak(say("kn", "readback", n=19), "kn")
-    fresh = [c for c in speaker.tts.calls if "ಎಂದು" in c]
-    assert fresh == ["ನೀವು ಹದಿನೆಂಟು ಎಂದು ಹೇಳಿದಿರಿ.", "ನೀವು ಹತ್ತೊಂಬತ್ತು ಎಂದು ಹೇಳಿದಿರಿ."]
-    assert speaker.hits == 1  # the "press 1 / press 2" menu
+    assert "ಸರಿ, ಹದಿನೆಂಟು." in speaker.tts.calls and "ಸರಿ, ಹತ್ತೊಂಬತ್ತು." in speaker.tts.calls
+    assert speaker.hits == 1  # "ಹೌದಾ?" is shared
 
 
 def test_text_not_from_a_template_is_never_cached(speaker, tmp_path):
