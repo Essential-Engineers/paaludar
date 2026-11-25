@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     sarvam_speaker_hi: str = "priya"
     sarvam_speaker_en: str = "priya"
     sarvam_sample_rate: int = 8000  # phone quality
+    tts_cache_dir: str = "data/tts_cache"
 
 
 settings = Settings()

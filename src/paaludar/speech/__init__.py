@@ -7,11 +7,12 @@ Provider: Sarvam (see docs/speech-sarvam.md). Needs SARVAM_API_KEY in .env.
 from functools import cache
 
 from ..db import settings
-from ..ivr.numbers import verbalize
 from .base import SpeechError, SpeechToText, TextToSpeech, UnsupportedLanguage
+from ..ivr.scripts import PROMPTS
+from .prompt_cache import CachedSpeaker, fixed_sentences
 from .sarvam import SarvamSTT, SarvamTTS
 
-__all__ = ["SpeechError", "UnsupportedLanguage", "hear", "speak", "stt", "tts"]
+__all__ = ["SpeechError", "UnsupportedLanguage", "hear", "speak", "speaker", "stt", "tts"]
 
 
 def _key() -> str:
@@ -31,8 +32,14 @@ def stt() -> SpeechToText:
     return SarvamSTT(_key(), settings.sarvam_stt_model)
 
 
+@cache
+def speaker() -> CachedSpeaker:
+    return CachedSpeaker(tts(), settings.tts_cache_dir, fixed_sentences(PROMPTS))
+
+
 def speak(text: str, lang: str) -> bytes:
-    return tts().synthesize(verbalize(text, lang), lang)
+    """Numbers become words; fixed template sentences come from the cache."""
+    return speaker().speak(text, lang)
 
 
 def hear(audio: bytes, lang: str, filename: str = "audio.wav") -> str:

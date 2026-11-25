@@ -35,7 +35,7 @@ src/paaludar/
     numbers.py     numbers <-> spoken words in kn/hi/en; TTS gets words, ASR words are parsed back
     scripts.py     en/kn/hi prompts (kn and hi need native-speaker review)
     simulate.py    play a call in the terminal against the real database
-  speech/      TTS/STT on Sarvam behind one interface (see docs/speech-sarvam.md)
+  speech/      TTS/STT on Sarvam behind one interface, fixed prompt sentences cached (docs/speech-sarvam.md)
   models.py    tables (paise and bp as integers)
   services.py  week 1 workflow: each change writes an event; approvals carry the actor
   production.py week 2: check-ins, absences, moves, quality checks
@@ -73,7 +73,7 @@ receiver's yes, by call or API), photo upload against the buyer's sample with th
 
 Next:
 - Telephony adapter (provider not chosen)
-- Speech: test on real phone recordings, cache fixed prompts (docs/speech-sarvam.md)
+- Speech: test on real phone recordings (docs/speech-sarvam.md)
 - Vision checker on Lyzr behind `production.Checker` (today `ManualChecker` sends every photo to the leader)
 - Intake agent (Lyzr): purchase order photo or voice note to `OrderIn`
 - Reserve release to groups running ahead; moves across groups

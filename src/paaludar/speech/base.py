@@ -1,4 +1,4 @@
-"""Speech provider interface. Pick one with SPEECH_BACKEND in .env."""
+"""Speech provider interface."""
 
 from typing import Protocol
 
@@ -13,6 +13,10 @@ class UnsupportedLanguage(SpeechError):
 
 class TextToSpeech(Protocol):
     name: str
+
+    def voice_id(self, lang: str) -> str:
+        """Everything that changes the sound (model, speaker, sample rate). Part of the cache key."""
+        ...
 
     def synthesize(self, text: str, lang: str) -> bytes:
         """Text with numbers already as words -> WAV bytes."""

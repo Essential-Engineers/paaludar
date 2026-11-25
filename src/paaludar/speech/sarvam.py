@@ -37,6 +37,9 @@ class SarvamTTS:
     def __init__(self, key: str, model: str, speakers: dict[str, str], sample_rate: int, timeout: float = 30):
         self.key, self.model, self.speakers, self.rate, self.timeout = key, model, speakers, sample_rate, timeout
 
+    def voice_id(self, lang: str) -> str:
+        return f"{self.name}/{self.model}/{self.speakers.get(lang, self.speakers['en'])}/{self.rate}"
+
     def synthesize(self, text: str, lang: str) -> bytes:
         if len(text) > TTS_MAX_CHARS:
             raise SpeechError(f"prompt is {len(text)} chars; Sarvam allows {TTS_MAX_CHARS}")
