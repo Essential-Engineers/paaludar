@@ -129,3 +129,26 @@ def test_order_is_delivered_when_every_group_is_closed(c):
         r = c.post(f"/orders/{c.oid}/groups/{g}/close", json={"actor": FED})
     assert r.json()["order_status"] == "delivered"
     assert c.get("/ledger/verify").json()["intact"]
+
+
+def test_payout_statements_from_closed_delivery(c):
+    r = c.post(f"/orders/{c.oid}/groups/{G}/payout", json={"leader": M02})
+    assert r.status_code == 409 and "leader" in r.json()["detail"]
+    r = c.post(f"/orders/{c.oid}/groups/{G}/payout", json={"leader": LEADER, "fund_bp": 1000})
+    assert r.status_code == 200, r.text
+    p = r.json()
+    report = c.get(f"/orders/{c.oid}/groups/{G}/delivery").json()
+    accepted, handed = report["receipt"]["accepted"], sum(x["handed_in"] for x in report["members"])
+    assert p["received"] == accepted * rupees(48) and p["material"] == handed * rupees(18)
+    after_costs = p["received"] - p["material"] - p["overhead"]
+    assert p["group_fund"] == round(after_costs / 10) and p["labour_pool"] == after_costs - p["group_fund"]
+    st = {x["member"]: x for x in p["statements"]}
+    assert sum(x["share"] for x in st.values()) == p["labour_pool"]
+    assert st[M03]["not_paid"] >= 4  # the 4 the leader sent back, plus her part of untagged rejects
+    per_piece = {x["share"] * 1000 // x["paid_pieces"] for x in st.values() if x["paid_pieces"]}
+    assert max(per_piece) - min(per_piece) <= 1000 // min(x["paid_pieces"] for x in st.values() if x["paid_pieces"])
+
+    smaller_fund = c.post(f"/orders/{c.oid}/groups/{G}/payout", json={"leader": LEADER, "fund_bp": 500}).json()
+    assert smaller_fund["labour_pool"] > p["labour_pool"] and len(smaller_fund["statements"]) == len(st)
+    assert c.get(f"/orders/{c.oid}/groups/{GROUPS[1]}/payout").status_code == 404
+    assert c.get("/ledger/verify").json()["intact"]

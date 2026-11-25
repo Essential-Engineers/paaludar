@@ -77,6 +77,16 @@ def test_payout_matches_call_script():
     assert sum(s.share for s in plan.statements) == plan.labour_pool
 
 
+def test_payout_deducts_costs_then_fund():
+    work = [payout.MemberWork("a", 110, 100), payout.MemberWork("b", 100, 100)]
+    plan = payout.plan_payout(received=rupees(9600), material=rupees(3780), overhead=rupees(200),
+                              group_fund_bp=1000, work=work)
+    assert plan.group_fund == rupees(562) and plan.labour_pool == rupees(5058)  # 10% of 5,620 after costs
+    assert [s.share for s in plan.statements] == [rupees(2529), rupees(2529)]
+    with pytest.raises(ValueError):
+        payout.plan_payout(received=rupees(3000), material=rupees(3780), group_fund_bp=0, work=work)
+
+
 def test_vote_rules():
     members = ["a", "b", "c", "d"]
     V = payout.Vote

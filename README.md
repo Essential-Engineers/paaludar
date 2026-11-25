@@ -41,6 +41,7 @@ src/paaludar/
   services.py  week 1 workflow: each change writes an event; approvals carry the actor
   production.py week 2: check-ins, absences, moves, quality checks
   delivery.py  week 3: handover to the leader, buyer's receipt, closing a group's delivery
+  payouts.py   week 3: group payout and each member's statement, from closed delivery numbers
   calls.py     dialog <-> database; a telephony adapter only plays text and posts input
   telephony/   Exotel dialling, AgentStream websocket bridge, audio endpointer (docs/telephony-exotel.md)
   api/public.py the only app exposed to the internet: Exotel stream and status callback
@@ -87,8 +88,14 @@ group locks the paid pieces and updates each member's rate (the first real order
 declared rate) and reliability (reported absence excused), and the group's pass rate. The order is
 delivered when every group is closed.
 
+Payout statements: once a group is closed its leader prepares the payout. Received (buyer-accepted
+pieces x price) minus material (every piece handed in), overhead (order's per-piece rate x accepted)
+and the group fund (a share of what is left, default 10%) gives the labour pool, split by paid pieces.
+Each statement shows pieces made, paid, not paid, her share and the per-piece rate. Re-preparable
+until voting starts.
+
 Next:
-- Week 3: payout statement per member, statement call with PIN, phone vote, UPI test payout
+- Week 3: statement call with PIN, phone vote, UPI test payout
 - Pickup delay on calls, and Kannada prompt review
 - Speech: test on real phone recordings (docs/speech-sarvam.md)
 - Vision checker on Lyzr behind `production.Checker` (today `ManualChecker` sends every photo to the leader)

@@ -220,6 +220,45 @@ class Delivery(Base):
     closed_by: Mapped[str | None]
 
 
+class PayoutStatus(StrEnum):
+    DRAFT = "draft"  # statements ready; can be re-prepared until voting starts
+    VOTING = "voting"
+    APPROVED = "approved"
+    PAID = "paid"
+
+
+class Payout(Base):
+    """One group's money for one order: what came in, what was deducted, the labour pool."""
+
+    __tablename__ = "payouts"
+    __table_args__ = (UniqueConstraint("order_id", "group_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    group_id: Mapped[str] = mapped_column(ForeignKey("groups.id"))
+    received: Mapped[int] = mapped_column(BigInteger)  # buyer accepted x price
+    material: Mapped[int] = mapped_column(BigInteger)
+    overhead: Mapped[int] = mapped_column(BigInteger)
+    fund_bp: Mapped[int]
+    group_fund: Mapped[int] = mapped_column(BigInteger)
+    labour_pool: Mapped[int] = mapped_column(BigInteger)
+    status: Mapped[PayoutStatus] = mapped_column(String, default=PayoutStatus.DRAFT)
+    prepared_by: Mapped[str]
+    lines: Mapped[list["PayoutLine"]] = relationship(order_by="PayoutLine.member_id", cascade="all, delete-orphan")
+
+
+class PayoutLine(Base):
+    """One member's statement: what she made, what was paid for, her share."""
+
+    __tablename__ = "payout_lines"
+    __table_args__ = (UniqueConstraint("payout_id", "member_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    payout_id: Mapped[int] = mapped_column(ForeignKey("payouts.id"))
+    member_id: Mapped[str] = mapped_column(ForeignKey("members.id"))
+    made: Mapped[int]  # handed in
+    accepted: Mapped[int]  # paid pieces
+    share: Mapped[int] = mapped_column(BigInteger)
+
+
 class Event(Base):
     """Hash-chained, append-only. See core.ledger and the trigger in db.py."""
 

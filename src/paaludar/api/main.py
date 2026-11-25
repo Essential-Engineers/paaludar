@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import calls, delivery, production, services
+from .. import calls, delivery, payouts, production, services
 from ..core.money import format_inr
 from ..db import get_session, settings
 from ..telephony import exotel
@@ -309,6 +309,26 @@ def close_delivery(order_id: int, group_id: str, body: Actor, s: DB):
 @app.get("/orders/{order_id}/groups/{group_id}/delivery")
 def delivery_report(order_id: int, group_id: str, s: DB):
     return delivery.delivery_report(s, _order(s, order_id), group_id)
+
+
+class PayoutIn(BaseModel):
+    leader: str
+    fund_bp: int = Field(1000, ge=0, le=10_000, description="share kept in the group fund, after costs")
+
+
+@app.post("/orders/{order_id}/groups/{group_id}/payout")
+def prepare_payout(order_id: int, group_id: str, body: PayoutIn, s: DB):
+    o = _order(s, order_id)
+    _run(s, payouts.prepare_payout, o, group_id, body.fund_bp, body.leader)
+    return payouts.payout_report(s, o, group_id)
+
+
+@app.get("/orders/{order_id}/groups/{group_id}/payout")
+def payout_report(order_id: int, group_id: str, s: DB):
+    try:
+        return payouts.payout_report(s, _order(s, order_id), group_id)
+    except services.WorkflowError as e:
+        raise HTTPException(404, str(e))
 
 
 # ---- real phone calls (Exotel) ----
