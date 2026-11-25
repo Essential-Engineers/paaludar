@@ -9,6 +9,7 @@ PROMPTS: dict[str, dict[str, str]] = {
         "checkin_ask": "Namaskara {name}. Paaludar calling about the {product} order. "
                        "How many did you finish today? Key the number, then press hash. "
                        "If you cannot work in the coming days, press star.",
+        "checkin_reask": "How many did you finish today? Key the number, then press hash.",
         "readback": "You said {n}. Press 1 if correct, 2 to say again.",
         "checkin_saved": "Saved. You have made {total} of {committed}. Thank you.",
         "absent_days": "How many days will you be away? Key the number, then press hash.",
@@ -29,6 +30,7 @@ PROMPTS: dict[str, dict[str, str]] = {
         "checkin_ask": "ನಮಸ್ಕಾರ {name}. ಪಾಲುದಾರ್ ಇಂದ ಕರೆ, {product} ಆರ್ಡರ್ ಬಗ್ಗೆ. "
                        "ಇವತ್ತು ಎಷ್ಟು ಮುಗಿಸಿದಿರಿ? ಸಂಖ್ಯೆ ಒತ್ತಿ, ನಂತರ ಹ್ಯಾಶ್ ಒತ್ತಿ. "
                        "ಮುಂದಿನ ದಿನಗಳಲ್ಲಿ ಕೆಲಸ ಮಾಡಲು ಆಗದಿದ್ದರೆ ಸ್ಟಾರ್ ಒತ್ತಿ.",
+        "checkin_reask": "ಇವತ್ತು ಎಷ್ಟು ಮುಗಿಸಿದಿರಿ? ಸಂಖ್ಯೆ ಒತ್ತಿ, ನಂತರ ಹ್ಯಾಶ್ ಒತ್ತಿ.",
         "readback": "ನೀವು {n} ಎಂದು ಹೇಳಿದಿರಿ. ಸರಿ ಇದ್ದರೆ 1 ಒತ್ತಿ, ಮತ್ತೆ ಹೇಳಲು 2 ಒತ್ತಿ.",
         "checkin_saved": "ಉಳಿಸಲಾಗಿದೆ. {committed} ರಲ್ಲಿ {total} ಮಾಡಿದ್ದೀರಿ. ಧನ್ಯವಾದಗಳು.",
         "absent_days": "ಎಷ್ಟು ದಿನ ಕೆಲಸ ಮಾಡಲು ಆಗುವುದಿಲ್ಲ? ಸಂಖ್ಯೆ ಒತ್ತಿ, ನಂತರ ಹ್ಯಾಶ್ ಒತ್ತಿ.",
@@ -49,6 +51,7 @@ PROMPTS: dict[str, dict[str, str]] = {
         "checkin_ask": "नमस्ते {name}. पालुदार से कॉल, {product} ऑर्डर के बारे में. "
                        "आज आपने कितने पूरे किए? नंबर दबाएँ, फिर हैश दबाएँ. "
                        "अगर आने वाले दिनों में काम नहीं कर पाएँगी तो स्टार दबाएँ.",
+        "checkin_reask": "आज आपने कितने पूरे किए? नंबर दबाएँ, फिर हैश दबाएँ.",
         "readback": "आपने {n} कहा. सही है तो 1 दबाएँ, फिर से बताने के लिए 2 दबाएँ.",
         "checkin_saved": "सेव हो गया. {committed} में से {total} बन गए हैं. धन्यवाद.",
         "absent_days": "कितने दिन काम नहीं कर पाएँगी? नंबर दबाएँ, फिर हैश दबाएँ.",

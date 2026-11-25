@@ -8,7 +8,7 @@ service layer to apply.
 
 from dataclasses import dataclass
 
-from ..core.guard import numbers_in
+from . import numbers
 from .scripts import ABSENCE_REASONS, say
 
 MAX_TRIES = 2
@@ -26,30 +26,37 @@ def new_call(flow: str, lang: str, ctx: dict) -> dict:
     return {"flow": flow, "lang": lang, "ctx": ctx, "state": "start", "data": {}, "tries": 0}
 
 
+# Spoken answers to "press 1 / press 2" questions. 1 is always yes/correct, 2 no/again.
+YES = {"ಹೌದು", "ಹೂಂ", "ಸರಿ", "ಒಪ್ಪಿಗೆ", "हाँ", "हां", "जी", "सही", "ठीक", "yes", "correct", "ok"}
+NO = {"ಇಲ್ಲ", "ಬೇಡ", "ತಪ್ಪು", "नहीं", "ना", "गलत", "no", "wrong"}
+
+
 def parse_number(digits: str | None, speech: str | None) -> int | None:
     if digits is not None:
         d = digits.rstrip("#")
         return int(d) if d.isdecimal() else None
-    if speech:
-        found = numbers_in(speech)
-        if len(found) == 1 and found[0].isdecimal():
-            return int(found[0])
-    return None
+    return numbers.parse(speech) if speech else None
 
 
 def _key(digits: str | None, speech: str | None) -> str | None:
     if digits:
         return digits.rstrip("#")[:1]
-    if speech:
-        found = numbers_in(speech)
-        return found[0] if len(found) == 1 and len(found[0]) == 1 else None
-    return None
+    if not speech:
+        return None
+    words = set(numbers._TOKEN.findall(speech.lower()))
+    if words & YES and not words & NO:
+        return "1"
+    if words & NO and not words & YES:
+        return "2"
+    n = numbers.parse(speech)
+    return str(n) if n is not None and n < 10 else None
 
 
-def _ask(call: dict, state: str, key: str, **values) -> Turn:
+def _ask(call: dict, state: str, key: str, retry: str | None = None, **values) -> Turn:
+    """Say key now; on bad input, repeat `retry` (a shorter prompt) or key."""
     call["state"] = state
     call["tries"] = 0
-    call["data"]["prompt"] = [key, values]
+    call["data"]["prompt"] = [retry or key, values]
     return Turn(say(call["lang"], key, **values))
 
 
@@ -77,7 +84,7 @@ def step(call: dict, digits: str | None = None, speech: str | None = None) -> Tu
 def _checkin(call, digits, speech) -> Turn:
     c, st = call["ctx"], call["state"]
     if st == "start":
-        return _ask(call, "count", "checkin_ask", name=c["name"], product=c["product"])
+        return _ask(call, "count", "checkin_ask", retry="checkin_reask", name=c["name"], product=c["product"])
     if st == "count":
         if digits and digits.startswith("*"):
             return _ask(call, "absent_days", "absent_days")
@@ -93,7 +100,7 @@ def _checkin(call, digits, speech) -> Turn:
             return _finish(call, "checkin_saved", ("checkin.count", {"made": n}),
                            total=c["made_before"] + n, committed=c["committed"])
         if k == "2":
-            return _ask(call, "count", "checkin_ask", name=c["name"], product=c["product"])
+            return _ask(call, "count", "checkin_reask")
         return _retry(call)
     if st == "absent_days":
         n = parse_number(digits, speech)

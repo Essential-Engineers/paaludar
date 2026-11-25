@@ -9,6 +9,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: str = "postgresql+psycopg://paaludar:paaludar@127.0.0.1:5442/paaludar"
     upload_dir: str = "data/uploads"
+    sarvam_api_key: str = ""
+    sarvam_stt_model: str = "saaras:v4"
+    sarvam_tts_model: str = "bulbul:v3"
+    sarvam_speaker_kn: str = "kavitha"
+    sarvam_speaker_hi: str = "priya"
+    sarvam_speaker_en: str = "priya"
+    sarvam_sample_rate: int = 8000  # phone quality
 
 
 settings = Settings()

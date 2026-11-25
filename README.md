@@ -32,8 +32,10 @@ src/paaludar/
     progress.py    projected shortfall per member, proposed moves to members with room
   ivr/
     dialog.py      call flows (check-in, accept, offer) as pure state machines
+    numbers.py     numbers <-> spoken words in kn/hi/en; TTS gets words, ASR words are parsed back
     scripts.py     en/kn/hi prompts (kn and hi need native-speaker review)
     simulate.py    play a call in the terminal against the real database
+  speech/      TTS/STT on Sarvam behind one interface (see docs/speech-sarvam.md)
   models.py    tables (paise and bp as integers)
   services.py  week 1 workflow: each change writes an event; approvals carry the actor
   production.py week 2: check-ins, absences, moves, quality checks
@@ -55,6 +57,11 @@ uv run python -m paaludar.ivr.simulate checkin SIM-SHG-01-M02 <order id> --day 2
 ```
 
 Type `18#`, `1`, `2`, `*`, or `:<speech>` for an ASR transcript.
+Add `--voice` to hear it: prompts are saved as WAV under `data/calls/`, and replies can be
+`@reply.wav` (a recording) or `~ಹದಿನೆಂಟು ಮಾಡಿದೆ` (synthesised, then transcribed).
+
+Speech needs `SARVAM_API_KEY` in `.env` (setup in docs/speech-sarvam.md). Accuracy checks spend credits:
+`uv run python scripts/speech_check.py kn` and `PAALUDAR_LIVE_SPEECH=1 uv run pytest tests/test_speech_live.py`.
 
 ## Status
 
@@ -65,7 +72,8 @@ progress report, moves from members projected short to those with the most room 
 receiver's yes, by call or API), photo upload against the buyer's sample with the leader's pass/rework.
 
 Next:
-- Telephony adapter (provider not chosen) and Kannada/Hindi ASR+TTS (Bhashini vs Sarvam)
+- Telephony adapter (provider not chosen)
+- Speech: test on real phone recordings, cache fixed prompts (docs/speech-sarvam.md)
 - Vision checker on Lyzr behind `production.Checker` (today `ManualChecker` sends every photo to the leader)
 - Intake agent (Lyzr): purchase order photo or voice note to `OrderIn`
 - Reserve release to groups running ahead; moves across groups
