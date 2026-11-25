@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import calls, production, services
+from .. import calls, delivery, production, services
 from ..core.money import format_inr
 from ..db import get_session, settings
 from ..telephony import exotel
@@ -262,6 +262,53 @@ def decide_quality(check_id: int, body: QualityIn, s: DB):
         raise HTTPException(404, "check not found")
     _run(s, production.decide_quality, qc, body.leader, body.decision, body.note)
     return {"id": qc.id, "decision": qc.decision}
+
+
+# ---- week 3: delivery ----
+
+class HandoverIn(BaseModel):
+    member_id: str
+    handed_in: int = Field(ge=0)
+    passed: int = Field(ge=0, description="pieces that passed the leader's check")
+    leader: str
+
+
+@app.post("/orders/{order_id}/handovers")
+def handover(order_id: int, body: HandoverIn, s: DB):
+    h = _run(s, delivery.record_handover, _order(s, order_id), body.member_id, body.handed_in, body.passed, body.leader)
+    return {"member": h.member_id, "handed_in": h.handed_in, "passed": h.passed, "paid": h.paid}
+
+
+class ReceiptIn(BaseModel):
+    day: date
+    sent: int = Field(ge=0)
+    accepted: int = Field(ge=0, description="pieces the buyer accepted")
+    tagged: dict[str, int] = Field({}, description="member -> rejects traced to her by tag")
+    buyer_ref: str | None = None
+    actor: str
+
+
+@app.post("/orders/{order_id}/groups/{group_id}/receipt")
+def receipt(order_id: int, group_id: str, body: ReceiptIn, s: DB):
+    o = _order(s, order_id)
+    _run(s, delivery.record_delivery, o, group_id, body.day, body.sent, body.accepted, body.tagged, body.buyer_ref, body.actor)
+    return delivery.delivery_report(s, o, group_id)
+
+
+class Actor(BaseModel):
+    actor: str
+
+
+@app.post("/orders/{order_id}/groups/{group_id}/close")
+def close_delivery(order_id: int, group_id: str, body: Actor, s: DB):
+    o = _order(s, order_id)
+    updates = _run(s, delivery.close_delivery, o, group_id, body.actor)
+    return {"order_status": o.status, "members": [u.__dict__ for u in updates]}
+
+
+@app.get("/orders/{order_id}/groups/{group_id}/delivery")
+def delivery_report(order_id: int, group_id: str, s: DB):
+    return delivery.delivery_report(s, _order(s, order_id), group_id)
 
 
 # ---- real phone calls (Exotel) ----

@@ -189,6 +189,37 @@ class QualityCheck(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class Handover(Base):
+    """Pieces a member gave her leader at the end, and how many passed the leader's check."""
+
+    __tablename__ = "handovers"
+    __table_args__ = (UniqueConstraint("order_id", "member_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    member_id: Mapped[str] = mapped_column(ForeignKey("members.id"))
+    handed_in: Mapped[int]
+    passed: Mapped[int]
+    recorded_by: Mapped[str]
+    paid: Mapped[int | None]  # pieces she is paid for; set when the buyer's receipt is recorded
+
+
+class Delivery(Base):
+    """One group's shipment and the buyer's receipt. Closing it locks the numbers and updates rates."""
+
+    __tablename__ = "deliveries"
+    __table_args__ = (UniqueConstraint("order_id", "group_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    group_id: Mapped[str] = mapped_column(ForeignKey("groups.id"))
+    day: Mapped[date] = mapped_column(Date)
+    sent: Mapped[int]
+    accepted: Mapped[int]  # by the buyer
+    tagged: Mapped[dict] = mapped_column(JSON, default=dict)  # member -> rejects traced to her by tag
+    buyer_ref: Mapped[str | None]  # goods receipt note number
+    recorded_by: Mapped[str]
+    closed_by: Mapped[str | None]
+
+
 class Event(Base):
     """Hash-chained, append-only. See core.ledger and the trigger in db.py."""
 

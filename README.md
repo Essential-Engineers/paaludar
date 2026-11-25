@@ -30,6 +30,7 @@ src/paaludar/
     ledger.py      hash-chained event entries
     guard.py       rejects model-written text whose numbers differ from the source
     progress.py    projected shortfall per member, proposed moves to members with room
+    delivery.py    paid pieces per member from the buyer's receipt; rate and reliability updates
   ivr/
     dialog.py      call flows (check-in, accept, offer) as pure state machines
     numbers.py     numbers <-> spoken words in kn/hi/en; TTS gets words, ASR words are parsed back
@@ -39,6 +40,7 @@ src/paaludar/
   models.py    tables (paise and bp as integers)
   services.py  week 1 workflow: each change writes an event; approvals carry the actor
   production.py week 2: check-ins, absences, moves, quality checks
+  delivery.py  week 3: handover to the leader, buyer's receipt, closing a group's delivery
   calls.py     dialog <-> database; a telephony adapter only plays text and posts input
   telephony/   Exotel dialling, AgentStream websocket bridge, audio endpointer (docs/telephony-exotel.md)
   api/public.py the only app exposed to the internet: Exotel stream and status callback
@@ -78,12 +80,19 @@ receiver's yes, by call or API), photo upload against the buyer's sample with th
 Telephony: real check-in calls on Exotel, speech-first with keypad fallback. A spoken Hindi check-in
 was saved on the first try (docs/telephony-exotel.md).
 
+Week 3 so far: delivery record. The leader records each member's handover (handed in, passed her
+check). The federation records the buyer's receipt per group: rejects traced to a member by tag count
+against her, untagged rejects and pieces the buyer did not need are shared by passed pieces. Closing a
+group locks the paid pieces and updates each member's rate (the first real order replaces the
+declared rate) and reliability (reported absence excused), and the group's pass rate. The order is
+delivered when every group is closed.
+
 Next:
+- Week 3: payout statement per member, statement call with PIN, phone vote, UPI test payout
 - Pickup delay on calls, and Kannada prompt review
 - Speech: test on real phone recordings (docs/speech-sarvam.md)
 - Vision checker on Lyzr behind `production.Checker` (today `ManualChecker` sends every photo to the leader)
 - Intake agent (Lyzr): purchase order photo or voice note to `OrderIn`
 - Reserve release to groups running ahead; moves across groups
-- Week 3: payout statement call with PIN, phone vote, UPI test payout, delivery record, rate/reliability update
 - Member names in Kannada/Hindi script for TTS
 - Leader/federation dashboard
