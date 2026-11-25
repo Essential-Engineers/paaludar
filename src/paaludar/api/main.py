@@ -1,15 +1,18 @@
+import shutil
+import uuid
 from datetime import date
+from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import services
+from .. import calls, production, services
 from ..core.money import format_inr
-from ..db import get_session
-from ..models import Assignment, Group, Order
+from ..db import get_session, settings
+from ..models import Assignment, Call, Group, Order, QualityCheck, QualityDecision, Transfer
 
 app = FastAPI(title="Paaludar", description="Bulk orders for SHG federations. Money in integer paise.")
 DB = Annotated[Session, Depends(get_session)]
@@ -133,3 +136,126 @@ def groups(s: DB):
 def verify(s: DB):
     n, bad = services.verify_log(s)
     return {"entries": n, "intact": bad is None, "first_bad_seq": bad}
+
+
+# ---- week 2: check-ins, moves, calls, quality ----
+
+class CheckInIn(BaseModel):
+    member_id: str
+    day: date
+    made: int = Field(ge=0)
+    channel: str = "dashboard"  # leader entering it for a member
+
+
+@app.post("/orders/{order_id}/checkins")
+def checkin(order_id: int, body: CheckInIn, s: DB):
+    row = _run(s, production.record_checkin, _order(s, order_id), body.member_id, body.day, body.made, body.channel)
+    return {"id": row.id, "made": row.made}
+
+
+@app.get("/orders/{order_id}/progress")
+def order_progress(order_id: int, today: date, s: DB):
+    o = _order(s, order_id)
+    if o.started_on is None:
+        raise HTTPException(409, "production has not started")
+    return production.progress_report(s, o, today)
+
+
+def _transfer_out(t: Transfer) -> dict:
+    return {"id": t.id, "from": t.from_member, "to": t.to_member, "pieces": t.pieces, "status": t.status}
+
+
+@app.post("/orders/{order_id}/moves")
+def propose_moves(order_id: int, body: Today, s: DB):
+    return [_transfer_out(t) for t in _run(s, production.propose_moves, _order(s, order_id), body.today or date.today())]
+
+
+class TransferResponse(BaseModel):
+    accept: bool
+
+
+@app.post("/transfers/{transfer_id}/respond")
+def respond_transfer(transfer_id: int, body: TransferResponse, s: DB):
+    t = s.get(Transfer, transfer_id)
+    if t is None:
+        raise HTTPException(404, "transfer not found")
+    return _transfer_out(_run(s, production.respond_transfer, t, body.accept))
+
+
+def _turn_out(call: Call, turn) -> dict:
+    return {"call": call.id, "say": turn.say, "done": turn.done, "language": call.state["lang"]}
+
+
+class CallStart(BaseModel):
+    flow: str = Field(pattern="^(checkin|accept|offer)$")
+    member_id: str
+    order_id: int
+    day: date | None = None
+    ref_id: int | None = None  # assignment id for accept, transfer id for offer
+
+
+@app.post("/calls")
+def start_call(body: CallStart, s: DB):
+    call, turn = _run(s, calls.start_call, body.flow, body.member_id, body.order_id, body.day or date.today(), body.ref_id)
+    return _turn_out(call, turn)
+
+
+@app.post("/orders/{order_id}/checkins/call")
+def checkin_round(order_id: int, body: Today, s: DB):
+    started = _run(s, calls.start_checkin_calls, _order(s, order_id), body.today or date.today())
+    return [_turn_out(c, t) | {"member": c.member_id} for c, t in started]
+
+
+class CallInput(BaseModel):
+    digits: str | None = None
+    speech: str | None = None  # ASR transcript
+
+
+@app.post("/calls/{call_id}/input")
+def call_input(call_id: int, body: CallInput, s: DB):
+    call = s.get(Call, call_id)
+    if call is None:
+        raise HTTPException(404, "call not found")
+    turn = _run(s, calls.call_input, call, body.digits, body.speech)
+    return _turn_out(call, turn)
+
+
+def _save_upload(order_id: int, f: UploadFile) -> str:
+    suffix = Path(f.filename or "").suffix.lower()
+    if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+        raise HTTPException(415, "photo must be jpg, png or webp")
+    folder = Path(settings.upload_dir) / str(order_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{uuid.uuid4().hex}{suffix}"
+    with path.open("wb") as out:
+        shutil.copyfileobj(f.file, out)
+    return str(path)
+
+
+@app.post("/orders/{order_id}/sample")
+def upload_sample(order_id: int, s: DB, actor: Annotated[str, Form()], photo: UploadFile = File()):
+    o = _order(s, order_id)
+    _run(s, production.set_sample, o, _save_upload(order_id, photo), actor)
+    return {"sample_photo": o.sample_photo}
+
+
+@app.post("/orders/{order_id}/photos")
+def upload_photo(order_id: int, s: DB, member_id: Annotated[str, Form()], photo: UploadFile = File()):
+    o = _order(s, order_id)
+    qc = _run(s, production.add_photo, o, member_id, _save_upload(order_id, photo), production.ManualChecker())
+    return {"id": qc.id, "checker": qc.checker, "flags": qc.flags, "decision": qc.decision}
+
+
+class QualityIn(BaseModel):
+    leader: str
+    decision: QualityDecision
+    note: str | None = None
+
+
+@app.post("/quality/{check_id}/decide")
+def decide_quality(check_id: int, body: QualityIn, s: DB):
+    qc = s.get(QualityCheck, check_id)
+    if qc is None:
+        raise HTTPException(404, "check not found")
+    _run(s, production.decide_quality, qc, body.leader, body.decision, body.note)
+    return {"id": qc.id, "decision": qc.decision}

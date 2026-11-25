@@ -8,6 +8,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: str = "postgresql+psycopg://paaludar:paaludar@127.0.0.1:5442/paaludar"
+    upload_dir: str = "data/uploads"
 
 
 settings = Settings()

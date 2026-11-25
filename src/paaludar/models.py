@@ -69,6 +69,8 @@ class Order(Base):
     due: Mapped[date] = mapped_column(Date)
     status: Mapped[OrderStatus] = mapped_column(String, default=OrderStatus.DRAFT)
     reserve: Mapped[int] = mapped_column(default=0)
+    started_on: Mapped[date | None] = mapped_column(Date)
+    sample_photo: Mapped[str | None]  # buyer-approved sample, the quality reference
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     shares: Mapped[list["GroupShare"]] = relationship(back_populates="order", order_by="GroupShare.group_id")
 
@@ -101,6 +103,87 @@ class Assignment(Base):
     proposed: Mapped[int]
     accepted: Mapped[int | None]
     status: Mapped[AssignmentStatus] = mapped_column(String, default=AssignmentStatus.PROPOSED)
+
+
+class CheckIn(Base):
+    """Pieces finished on one day. A same-day re-report replaces the count; the event log keeps both."""
+
+    __tablename__ = "checkins"
+    __table_args__ = (UniqueConstraint("order_id", "member_id", "day"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    member_id: Mapped[str] = mapped_column(ForeignKey("members.id"))
+    day: Mapped[date] = mapped_column(Date)
+    made: Mapped[int]
+    channel: Mapped[str] = mapped_column(default="ivr")
+
+
+class Absence(Base):
+    """A reported absence. It excuses missed pieces, so it does not lower reliability."""
+
+    __tablename__ = "absences"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    member_id: Mapped[str] = mapped_column(ForeignKey("members.id"))
+    start: Mapped[date] = mapped_column(Date)  # first day away
+    days: Mapped[int]
+    reason: Mapped[str]
+
+
+class TransferStatus(StrEnum):
+    PROPOSED = "proposed"
+    ACCEPTED = "accepted"
+    DECLINED = "declined"
+    LAPSED = "lapsed"  # replaced by a newer proposal, or nothing left to move
+
+
+class Transfer(Base):
+    """Pieces moved from a member who is short to one with room. Moves only when the receiver accepts."""
+
+    __tablename__ = "transfers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    from_member: Mapped[str] = mapped_column(ForeignKey("members.id"))
+    to_member: Mapped[str] = mapped_column(ForeignKey("members.id"))
+    pieces: Mapped[int]
+    status: Mapped[TransferStatus] = mapped_column(String, default=TransferStatus.PROPOSED)
+    proposed_on: Mapped[date] = mapped_column(Date)
+
+
+class Call(Base):
+    """One phone call (or simulated call). state holds the ivr.dialog dict between inputs."""
+
+    __tablename__ = "calls"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    member_id: Mapped[str] = mapped_column(ForeignKey("members.id"))
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    flow: Mapped[str]
+    ref_id: Mapped[int | None]  # assignment or transfer the call is about
+    day: Mapped[date] = mapped_column(Date)
+    state: Mapped[dict] = mapped_column(JSON)
+    done: Mapped[bool] = mapped_column(default=False)
+
+
+class QualityDecision(StrEnum):
+    PENDING = "pending"
+    PASS = "pass"
+    REWORK = "rework"
+
+
+class QualityCheck(Base):
+    """Member photo compared with the approved sample. The model only flags; the leader decides."""
+
+    __tablename__ = "quality_checks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    member_id: Mapped[str] = mapped_column(ForeignKey("members.id"))
+    photo: Mapped[str]
+    checker: Mapped[str]
+    flags: Mapped[list] = mapped_column(JSON, default=list)
+    decision: Mapped[QualityDecision] = mapped_column(String, default=QualityDecision.PENDING)
+    decided_by: Mapped[str | None]
+    note: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Event(Base):

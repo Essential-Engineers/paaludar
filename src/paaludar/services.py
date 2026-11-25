@@ -149,6 +149,7 @@ def propose_member_split(s: Session, order: Order, group_id: str, leader: str, t
         else:
             a.capacity, a.proposed, a.accepted, a.status = caps[m_id], n, None, AssignmentStatus.PROPOSED
     order.status = OrderStatus.IN_PRODUCTION
+    order.started_on = order.started_on or today or date.today()
     record(s, "group.split_proposed", leader, {"order": order.id, "group": group_id, "target": target, "shares": shares, "unplaced": unplaced})
     return shares
 

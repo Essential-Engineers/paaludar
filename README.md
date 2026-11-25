@@ -29,8 +29,15 @@ src/paaludar/
     payout.py      payout plan, group vote
     ledger.py      hash-chained event entries
     guard.py       rejects model-written text whose numbers differ from the source
+    progress.py    projected shortfall per member, proposed moves to members with room
+  ivr/
+    dialog.py      call flows (check-in, accept, offer) as pure state machines
+    scripts.py     en/kn/hi prompts (kn and hi need native-speaker review)
+    simulate.py    play a call in the terminal against the real database
   models.py    tables (paise and bp as integers)
-  services.py  workflow: each change writes an event; approvals carry the actor
+  services.py  week 1 workflow: each change writes an event; approvals carry the actor
+  production.py week 2: check-ins, absences, moves, quality checks
+  calls.py     dialog <-> database; a telephony adapter only plays text and posts input
   api/main.py  FastAPI routes
   seed.py      simulated demo data
 ```
@@ -41,13 +48,27 @@ src/paaludar/
 - Group split needs federation approval; member split only by the group's leader; each member accepts her own number. Offers to cover someone's shortfall stay `proposed` until the receiver accepts.
 - `events` is append-only through a Postgres trigger, and `GET /ledger/verify` re-checks the hash chain.
 
+## Try a call
+
+```
+uv run python -m paaludar.ivr.simulate checkin SIM-SHG-01-M02 <order id> --day 2026-11-26
+```
+
+Type `18#`, `1`, `2`, `*`, or `:<speech>` for an ASR transcript.
+
 ## Status
 
-Done (week 1 core): order intake (JSON), costing, group split, approval, member split, accept/ask-for-fewer with rebalancing, event log.
+Week 1: order intake (JSON), costing, group split, approval, member split, accept/ask-for-fewer with rebalancing, event log.
+
+Week 2: 7 pm check-in calls with read-back, absence reporting (excused, not counted against reliability),
+progress report, moves from members projected short to those with the most room (each move needs the
+receiver's yes, by call or API), photo upload against the buyer's sample with the leader's pass/rework.
 
 Next:
-- Intake agent (Lyzr): purchase order photo or voice note to `OrderIn`, leader confirms each field
-- IVR: telephony provider, Kannada/Hindi ASR+TTS (Bhashini vs Sarvam), acceptance call
-- Week 2: 7 pm check-ins, reallocation from reserve, photo quality check against the sample
-- Week 3: payout statement call with PIN, phone vote, UPI test payout, delivery record
+- Telephony adapter (provider not chosen) and Kannada/Hindi ASR+TTS (Bhashini vs Sarvam)
+- Vision checker on Lyzr behind `production.Checker` (today `ManualChecker` sends every photo to the leader)
+- Intake agent (Lyzr): purchase order photo or voice note to `OrderIn`
+- Reserve release to groups running ahead; moves across groups
+- Week 3: payout statement call with PIN, phone vote, UPI test payout, delivery record, rate/reliability update
+- Member names in Kannada/Hindi script for TTS
 - Leader/federation dashboard
