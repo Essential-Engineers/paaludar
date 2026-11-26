@@ -1,6 +1,6 @@
 import shutil
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import calls, delivery, disbursements, payers, payouts, production, services
+from .. import calls, delivery, disbursements, payers, payouts, production, scheduler, services
 from ..core.money import format_inr
 from ..db import get_session, settings
 from ..telephony import exotel
@@ -447,6 +447,14 @@ def retry_fund(order_id: int, group_id: str, body: Actor, s: DB):
     return payouts.payout_report(s, o, group_id)
 
 
+@app.get("/calls/schedule")
+def call_schedule(day: date, s: DB):
+    """Every scheduled call for the day and how it went, and whom nobody reached."""
+    return {"day": day, "calls": scheduler.jobs_for(s, day),
+            "unreached": [{"member": j.member_id, "order": j.order_id, "flow": j.flow, "attempts": j.attempt}
+                          for j in scheduler.gave_up(s, day)]}
+
+
 # ---- real phone calls (Exotel) ----
 
 class DialIn(CallStart):
@@ -476,6 +484,8 @@ async def exotel_status(request: Request, s: DB):
         s.commit()
         if call.provider_status not in ("queued", "ringing", "in-progress"):
             telephony.forget_audio(call.id)  # also when she never picked up; a mid-call status only costs speed
+            scheduler.call_ended(s, call, datetime.now(UTC))  # retry if the scheduler placed it and she missed it
+            s.commit()
     return {"ok": True}
 
 

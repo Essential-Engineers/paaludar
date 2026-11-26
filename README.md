@@ -31,6 +31,7 @@ src/paaludar/
     guard.py       rejects model-written text whose numbers differ from the source
     progress.py    projected shortfall per member, proposed moves to members with room
     delivery.py    paid pieces per member from the buyer's receipt; rate and reliability updates
+    schedule.py    when to call: the 7 pm round, retry spacing, the 9 pm cutoff (India time)
   ivr/
     dialog.py      call flows (check-in, accept, offer) as pure state machines
     numbers.py     numbers <-> spoken words in kn/hi/en; TTS gets words, ASR words are parsed back
@@ -45,6 +46,7 @@ src/paaludar/
   disbursements.py  week 3: releasing an approved payout to each member's UPI or bank account
   payers.py    who moves the money: the Payer interface and SimulatedPayer (no real money)
   calls.py     dialog <-> database; a telephony adapter only plays text and posts input
+  scheduler.py the evening round and retries: queues, re-checks and places calls, settles outcomes
   telephony/   Exotel dialling, AgentStream websocket bridge, audio endpointer (docs/telephony-exotel.md)
   api/public.py the only app exposed to the internet: Exotel stream and status callback
   api/main.py  FastAPI routes
@@ -131,7 +133,25 @@ uv run python scripts/release.py 1 SIM-SHG-03 --confirm SIM-SHG-03-M05          
 The deciding stage works once: after the yes the payout is approved and statement calls stop, so
 run `demo_setup` again to repeat it.
 
+Evening calls: at 7 pm India time the scheduler queues a check-in call for every member with
+accepted pieces in an order in production, and a statement call for every member who hasn't voted
+on an open payout. Just before placing each call it checks again, and skips anyone who has already
+reported that day (on a call or through her leader), is away, has voted, or whose PIN is locked. A
+call that isn't answered, or that ends before she got through, is tried again 20 minutes later, at
+most three times and never after 9 pm; a check-in asks about today, so there is no next-morning
+retry. After the last try the member shows as unreached in `GET /calls/schedule?day=`, so her
+leader can enter the count. Only calls the scheduler placed are retried. It simulates by default:
+calls are created and answered through the simulator; `--dial` rings one allowlisted phone.
+
+```
+uv run python scripts/scheduler.py plan --day 2026-12-01     # queue that evening's calls
+uv run python scripts/scheduler.py tick --now 2026-12-01T19:00:00+05:30   # one pass at that time
+uv run python scripts/scheduler.py status --day 2026-12-01
+uv run python scripts/scheduler.py run --dial --to <phone> --member SIM-SHG-03-M02   # real calls, one member
+```
+
 Next:
+- "She's not here, call later" when someone else answers (needs kn/hi wording)
 - Advance offer against a confirmed order (week 3; needs who offers it and on what terms)
 - Pickup delay on calls, and Kannada prompt review
 - Speech: test on real phone recordings (docs/speech-sarvam.md)

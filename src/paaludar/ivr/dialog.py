@@ -105,6 +105,7 @@ def _retry(call: dict, lead: str | None = None, **lead_values) -> Turn:
     lang = call["lang"]
     if call["tries"] > MAX_TRIES:
         call["state"] = "done"
+        call["data"]["gave_up"] = True  # she didn't get through: the scheduler calls again
         return Turn(say(lang, "goodbye_retry"), done=True)
     key, values = call["data"]["prompt"]
     parts = [say(lang, lead or ("bad_input" if call["tries"] == 1 else "bad_input_2"), **lead_values),

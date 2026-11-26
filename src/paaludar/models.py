@@ -141,6 +141,36 @@ class Absence(Base):
     reason: Mapped[str]
 
 
+class JobStatus(StrEnum):
+    PENDING = "pending"  # waiting for due_at
+    PLACING = "placing"  # claimed by one scheduler process
+    PLACED = "placed"  # the call exists; outcome not known yet
+    ANSWERED = "answered"  # the call finished cleanly
+    MISSED = "missed"  # unanswered or cut short; a retry job follows, or the leader is told
+    SKIPPED = "skipped"  # not needed any more, or could not be placed (see note)
+
+
+class CallJob(Base):
+    """A call the scheduler will place: the evening round, or a retry after a missed call. Only calls
+    placed from a job are ever retried, so a manual test call is never redialled."""
+
+    __tablename__ = "call_jobs"
+    __table_args__ = (UniqueConstraint("member_id", "order_id", "flow", "day", "attempt"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    member_id: Mapped[str] = mapped_column(ForeignKey("members.id"))
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    flow: Mapped[str]  # checkin | statement
+    ref_id: Mapped[int | None]  # payout line for a statement
+    day: Mapped[date] = mapped_column(Date)  # the working day the call is about
+    attempt: Mapped[int] = mapped_column(default=1)
+    reason: Mapped[str]  # round | retry (later: callback, when someone else answered)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[JobStatus] = mapped_column(String, default=JobStatus.PENDING)
+    call_id: Mapped[int | None] = mapped_column(ForeignKey("calls.id"), unique=True)
+    placed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str | None]
+
+
 class TransferStatus(StrEnum):
     PROPOSED = "proposed"
     ACCEPTED = "accepted"
