@@ -402,6 +402,8 @@ async def exotel_status(request: Request, s: DB):
         call.provider_status = str(form.get("Status"))
         services.record(s, "call.status", "exotel", {"call": call.id, "status": call.provider_status})
         s.commit()
+        if call.provider_status not in ("queued", "ringing", "in-progress"):
+            telephony.forget_audio(call.id)  # also when she never picked up; a mid-call status only costs speed
     return {"ok": True}
 
 

@@ -3,8 +3,9 @@ every member's share accepted. Prints the order id for calls and the simulator.
 
   uv run python scripts/demo_setup.py
   uv run python scripts/demo_setup.py --stage voting   # also: Hindi group delivered, payout vote open
+  uv run python scripts/demo_setup.py --stage voting --groups SIM-SHG-03 SIM-SHG-01   # and a Kannada one
 
-With --stage voting, SIM-SHG-03 hands everything in (the leader sends back 4 of M03's), the buyer
+With --stage voting, each group (default SIM-SHG-03) hands everything in (the leader sends back 4 of M03's), the buyer
 rejects 10 untagged, the group is closed, its payout prepared (10% fund) and the vote opened, so
 statement calls work: scripts/dial.py statement SIM-SHG-03-M02 <order> --to <phone>, PIN 1234.
 """
@@ -18,11 +19,11 @@ from paaludar.api.main import app
 from paaludar.core.money import rupees
 from paaludar.seed import seed
 
-VOTING_GROUP = "SIM-SHG-03"
+GROUPS = ("SIM-SHG-01", "SIM-SHG-02", "SIM-SHG-03", "SIM-SHG-04")  # SHG-03 speaks Hindi, the rest Kannada
 
 
-def to_voting(c: TestClient, oid: int) -> None:
-    g, leader, fed = VOTING_GROUP, f"{VOTING_GROUP}-M01", "SIM-CLF-01:office-bearer"
+def to_voting(c: TestClient, oid: int, g: str) -> None:
+    leader, fed = f"{g}-M01", "SIM-CLF-01:office-bearer"
     order = c.get(f"/orders/{oid}").json()
     passed = 0
     for a in order["assignments"]:
@@ -45,6 +46,7 @@ def to_voting(c: TestClient, oid: int) -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", choices=["production", "voting"], default="production")
+    ap.add_argument("--groups", nargs="+", choices=GROUPS, default=["SIM-SHG-03"], help="groups taken to voting")
     args = ap.parse_args()
     seed()
     c = TestClient(app)
@@ -57,10 +59,11 @@ if __name__ == "__main__":
     c.post(f"/orders/{oid}/quote", json={"daily_wage": rupees(400)})
     c.post(f"/orders/{oid}/split", json={"today": today})
     c.post(f"/orders/{oid}/split/approve", json={"approver": "SIM-CLF-01:office-bearer"})
-    for g in ("SIM-SHG-01", "SIM-SHG-02", "SIM-SHG-03", "SIM-SHG-04"):
+    for g in GROUPS:
         c.post(f"/orders/{oid}/groups/{g}/split", json={"leader": f"{g}-M01", "today": today})
     for a in c.get(f"/orders/{oid}").json()["assignments"]:
         c.post(f"/assignments/{a['id']}/respond", json={"accept": a["proposed"]})
     print(f"order {oid} in production; members accepted their shares")
     if args.stage == "voting":
-        to_voting(c, oid)
+        for g in args.groups:
+            to_voting(c, oid, g)

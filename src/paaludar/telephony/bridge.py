@@ -4,7 +4,7 @@ Protocol: https://developer.exotel.com/docs/agentstream/websocket-protocol
 In:  connected, start, media (base64 PCM), dtmf, mark (our audio finished playing), stop
 Out: media, mark, clear (drop queued audio when she presses a key mid-prompt)
 
-Turn loop: play the prompt (the greeting is rendered before the phone rings), then listen. A keypress answers at once (a count ends with # or a
+Turn loop: play the prompt (what only this call says is rendered before the phone rings), then listen. A keypress answers at once (a count ends with # or a
 3 s pause); speech is cut by the endpointer and sent to Sarvam. Silence for 8 s counts as no
 answer, and the dialog asks again. A filler sound ("hmm") is ignored and we keep listening. After the last prompt finishes, the stream is closed so the
 flow moves to its next applet (a Hangup).
@@ -22,6 +22,7 @@ from ..core.pin import PIN_LENGTH
 from ..db import SessionLocal
 from ..ivr import dialog
 from ..models import Call
+from ..speech.prompt_cache import GAP_SECONDS
 from ..services import WorkflowError
 from . import audio, service
 
@@ -56,13 +57,14 @@ class Bridge:
         await self.ws.send_json({"stream_sid": self.stream_sid, **msg})
 
     async def say(self, text: str) -> None:
+        """Each piece is sent as soon as it is made, so she hears the first while the rest is made."""
         self.mode = "playing"
-        await self.play(await asyncio.to_thread(speech.speak, text, self.lang))
-
-    async def play(self, wav: bytes) -> None:
-        self.mode = "playing"
-        for chunk in audio.chunks(audio.wav_to_pcm(wav)):
-            await self.send({"event": "media", "media": {"payload": base64.b64encode(chunk).decode()}})
+        parts = speech.speak_parts(text, self.lang, service.call_dir(self.call_id))
+        gap = b""
+        while (wav := await asyncio.to_thread(next, parts, None)) is not None:
+            for chunk in audio.chunks(gap + audio.wav_to_pcm(wav)):
+                await self.send({"event": "media", "media": {"payload": base64.b64encode(chunk).decode()}})
+            gap = b"\x00\x00" * int(GAP_SECONDS * audio.RATE)
         self.marks += 1
         self.pending_mark = f"p{self.marks}"
         await self.send({"event": "mark", "mark": {"name": self.pending_mark}})
@@ -118,18 +120,12 @@ class Bridge:
                     self.wants_number = dialog.wants_number(call.state)
                     self.secret = dialog.is_secret(call.state)
                     first = call.state["say"]
-                    pre = service.greeting_path(call.id)
                     break
             await asyncio.sleep(0.3)
         else:
             raise LookupError(f"no call for {start.get('call_sid')} {numbers}")
         log.info("call %s connected (stream %s)", self.call_id, self.stream_sid)
-        if pre.exists():
-            wav = pre.read_bytes()
-            pre.unlink()  # it holds her name; nothing personal is kept on disk
-            await self.play(wav)
-        else:
-            await self.say(first)
+        await self.say(first)  # rendered before the phone rang (service.place_call)
 
     async def on_dtmf(self, digit: str) -> None:
         log.info("call %s key %r (%s)", self.call_id, "*" * len(digit) if self.secret else digit, self.mode)
@@ -190,6 +186,13 @@ class Bridge:
     # ---- loop ----
 
     async def run(self) -> None:
+        try:
+            await self._run()
+        finally:
+            if self.call_id is not None:
+                service.forget_audio(self.call_id)
+
+    async def _run(self) -> None:
         try:
             while True:
                 try:

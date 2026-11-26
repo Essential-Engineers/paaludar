@@ -274,6 +274,12 @@ def _statement_text(call: dict) -> str:
     return " ".join(parts)
 
 
+def prepared_texts(call: dict) -> list[str]:
+    """Per-call text worth rendering before the phone rings, besides the greeting: her statement,
+    so it plays the moment her PIN is right."""
+    return [_statement_text(call)] if call["flow"] == "statement" else []
+
+
 def _statement(call, digits, speech) -> Turn:
     """PIN, then her statement, then her vote. The PIN is checked by the caller (calls.call_input)."""
     c, st = call["ctx"], call["state"]

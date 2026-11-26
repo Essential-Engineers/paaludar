@@ -1,7 +1,7 @@
 """The only app exposed through the tunnel: Exotel's call stream and status callback.
 The full API (orders, payouts, dashboard) stays on localhost.
 
-  uv run uvicorn paaludar.api.public:app --port 8100
+  uv run uvicorn paaludar.api.public:app --port 8101
 """
 
 import logging

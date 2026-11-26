@@ -4,7 +4,9 @@ hear(): audio -> transcript. The call engine parses numbers from the transcript.
 Provider: Sarvam (see docs/speech-sarvam.md). Needs SARVAM_API_KEY in .env.
 """
 
+from collections.abc import Iterator
 from functools import cache
+from pathlib import Path
 
 from ..db import settings
 from .base import SpeechError, SpeechToText, TextToSpeech, UnsupportedLanguage
@@ -12,7 +14,7 @@ from ..ivr.scripts import PROMPTS
 from .prompt_cache import CachedSpeaker, fixed_sentences
 from .sarvam import SarvamSTT, SarvamTTS
 
-__all__ = ["SpeechError", "UnsupportedLanguage", "hear", "speak", "speaker", "stt", "tts"]
+__all__ = ["SpeechError", "UnsupportedLanguage", "hear", "prepare", "speak", "speak_parts", "speaker", "stt", "tts"]
 
 
 def _key() -> str:
@@ -40,6 +42,16 @@ def speaker() -> CachedSpeaker:
 def speak(text: str, lang: str) -> bytes:
     """Numbers become words; fixed template sentences come from the cache."""
     return speaker().speak(text, lang)
+
+
+def speak_parts(text: str, lang: str, prepared: Path | None = None) -> Iterator[bytes]:
+    """The same audio as speak(), one piece at a time, so playing can start before it is all made."""
+    return speaker().parts(text, lang, prepared)
+
+
+def prepare(text: str, lang: str, folder: Path) -> None:
+    """Render what a call will say before it is placed (see telephony.service.place_call)."""
+    speaker().prepare(text, lang, folder)
 
 
 def hear(audio: bytes, lang: str, filename: str = "audio.wav") -> str:

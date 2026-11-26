@@ -64,3 +64,16 @@ def test_text_not_from_a_template_is_never_cached(speaker, tmp_path):
 def test_join_adds_short_gaps():
     with wave.open(io.BytesIO(join_wavs([_wav(0.5), _wav(0.5)]))) as w:
         assert abs(w.getnframes() / w.getframerate() - 1.15) < 0.01
+
+
+def test_parts_come_one_at_a_time_and_prepared_audio_is_used(speaker, tmp_path):
+    text = say("hi", "statement_body", made=212, paid=194, amount="4598 रुपये") + " " + say("hi", "vote_ask")
+    folder = tmp_path / "call-1"
+    speaker.prepare(text, "hi", folder)
+    assert len(list(folder.glob("*.wav"))) == 1  # her statement; the vote question went to the shared cache
+    before = len(speaker.tts.calls)
+    parts = speaker.parts(text, "hi", folder)
+    assert len(speaker.tts.calls) == before  # nothing made until asked for
+    assert len(list(parts)) > 1 and len(speaker.tts.calls) == before  # all from disk
+    list(speaker.parts(text, "hi"))  # without the folder her statement is made fresh
+    assert len(speaker.tts.calls) == before + 1 and "212" not in "".join(speaker.tts.calls)

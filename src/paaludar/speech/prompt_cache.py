@@ -10,6 +10,7 @@ import hashlib
 import io
 import re
 import wave
+from collections.abc import Iterator
 from pathlib import Path
 
 from ..ivr.numbers import verbalize
@@ -46,33 +47,62 @@ class CachedSpeaker:
             return path.read_bytes()
         self.misses += 1
         audio = self.tts.synthesize(spoken, lang)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_bytes(audio)
-        tmp.replace(path)  # atomic: a reader never sees half a file
+        _write(path, audio)
         return audio
 
-    def speak(self, text: str, lang: str) -> bytes:
+    def _groups(self, text: str, lang: str) -> list[tuple[bool, str]]:
+        """(fixed, text): each fixed sentence alone, consecutive per-call sentences joined into one
+        request."""
         fixed = self.fixed.get(lang, set())
-        parts: list[bytes] = []
-        pending: list[str] = []  # consecutive per-call sentences go out in one request
-
-        def flush() -> None:
-            if pending:
-                self.fresh += 1
-                parts.append(self.tts.synthesize(verbalize(" ".join(pending), lang), lang))
-                pending.clear()
-
+        groups: list[tuple[bool, str]] = []
         for sentence in sentences(text):
             if sentence in fixed:
-                flush()
-                parts.append(self._cached(sentence, lang))
+                groups.append((True, sentence))
+            elif groups and not groups[-1][0]:
+                groups[-1] = (False, f"{groups[-1][1]} {sentence}")
             else:
-                pending.append(sentence)
-        flush()
-        if not parts:
+                groups.append((False, sentence))
+        if not groups:
             raise SpeechError("nothing to say")
-        return join_wavs(parts)
+        return groups
+
+    def parts(self, text: str, lang: str, prepared: Path | None = None) -> Iterator[bytes]:
+        """One wav per group, made only when asked for, so the first can play while the rest is
+        made. Per-call sentences rendered before the call (see prepare) are read from `prepared`."""
+        for is_fixed, chunk in self._groups(text, lang):
+            if is_fixed:
+                yield self._cached(chunk, lang)
+                continue
+            spoken = verbalize(chunk, lang)
+            path = prepared / self._path(spoken, lang).name if prepared else None
+            if path and path.exists():
+                yield path.read_bytes()
+            else:
+                self.fresh += 1
+                yield self.tts.synthesize(spoken, lang)
+
+    def prepare(self, text: str, lang: str, folder: Path) -> None:
+        """Render a call's per-call sentences into its own folder before the phone rings (and make
+        sure its fixed ones are cached). The folder is deleted when the call ends."""
+        for is_fixed, chunk in self._groups(text, lang):
+            if is_fixed:
+                self._cached(chunk, lang)
+                continue
+            spoken = verbalize(chunk, lang)
+            path = folder / self._path(spoken, lang).name
+            if not path.exists():
+                self.fresh += 1
+                _write(path, self.tts.synthesize(spoken, lang))
+
+    def speak(self, text: str, lang: str) -> bytes:
+        return join_wavs(list(self.parts(text, lang)))
+
+
+def _write(path: Path, audio: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(audio)
+    tmp.replace(path)  # atomic: a reader never sees half a file
 
 
 def join_wavs(parts: list[bytes]) -> bytes:

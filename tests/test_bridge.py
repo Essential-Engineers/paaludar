@@ -48,7 +48,8 @@ def no_stream_token(monkeypatch):
 @pytest.fixture
 def fake_speech(monkeypatch):
     said, replies = [], []
-    monkeypatch.setattr(speech, "speak", lambda text, lang: (said.append(text), audio.pcm_to_wav(b"\x00\x00" * 2400))[1])
+    wav = audio.pcm_to_wav(b"\x00\x00" * 2400)
+    monkeypatch.setattr(speech, "speak_parts", lambda text, lang, prepared=None: (said.append(text), iter([wav]))[1])
     monkeypatch.setattr(speech, "hear", lambda wav, lang: replies.pop(0))
     return said, replies
 
@@ -132,25 +133,25 @@ def test_spoken_checkin_over_stream(order_id, fake_speech):
     assert _made(order_id) == 20 and not replies
 
 
-def test_filler_is_ignored_and_pre_rendered_greeting_is_played(order_id, fake_speech, tmp_path, monkeypatch):
+def test_filler_is_ignored_and_call_audio_is_deleted(order_id, fake_speech, tmp_path, monkeypatch):
     said, replies = fake_speech
     replies += ["ಹ್ಞೂ.", "ಇಪ್ಪತ್ತೊಂದು", "ಹೌದು"]
     monkeypatch.setattr(settings, "call_audio_dir", str(tmp_path))
     call_id = _new_call(order_id, "CA-FILLER")
-    pre = service.greeting_path(call_id)
-    pre.parent.mkdir(parents=True)
-    pre.write_bytes(audio.pcm_to_wav(b"\x00\x00" * 4000))
+    folder = service.call_dir(call_id)
+    folder.mkdir(parents=True)
+    (folder / "greeting.wav").write_bytes(audio.pcm_to_wav(b"\x00\x00" * 4000))
     with TestClient(app).websocket_connect("/exotel/stream") as ws:
         _start(ws, "CA-FILLER")
         _played(ws)
-        assert said == [] and not pre.exists()  # played from disk, no TTS, then deleted
         _speak_into(ws, _tone(0.5, 4000) + _tone(1.0, 0))  # "hmm": nothing is said back
         _speak_into(ws, _tone(0.8, 4000) + _tone(1.0, 0))
         _played(ws)
-        assert said == ["ಸರಿ, 21. ಹೌದಾ?"]
+        assert said[1:] == ["ಸರಿ, 21. ಹೌದಾ?"]  # nothing said back to the "hmm"
         _speak_into(ws, _tone(0.5, 4000) + _tone(1.0, 0))
         _played(ws)
     assert _made(order_id) == 21 and not replies
+    assert not folder.exists()  # her name and numbers are not kept after the call
 
 
 def test_pin_is_keypad_only_and_never_logged(order_id, fake_speech, caplog, monkeypatch):

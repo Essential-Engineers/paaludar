@@ -1,5 +1,6 @@
 """Placing a real call, and finding our call when Exotel's stream connects."""
 
+import shutil
 from datetime import date
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from .. import calls, speech
 from ..db import settings
+from ..ivr import dialog
 from ..models import Call, Member
 from . import exotel
 
@@ -22,18 +24,24 @@ def place_call(s: Session, flow: str, member_id: str, order_id: int, day: date,
     call, turn = calls.start_call(s, flow, member_id, order_id, day, ref_id)
     call.dialled = number
     s.commit()  # the stream may connect before dial() returns
-    # Render the greeting now, so she hears it the moment she picks up instead of after 2 to 5 s.
-    path = greeting_path(call.id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(speech.speak(turn.say, call.state["lang"]))
+    # Render what only this call says (her name, her statement) now, so she hears it the moment she
+    # picks up or enters her PIN, instead of after 2 to 5 s.
+    folder = call_dir(call.id)
+    for text in [turn.say, *dialog.prepared_texts(call.state)]:
+        speech.prepare(text, call.state["lang"], folder)
     call.provider_sid = exotel.dial(number, custom=str(call.id))
     call.provider_status = "dialled"
     s.commit()
     return call
 
 
-def greeting_path(call_id: int) -> Path:
-    return Path(settings.call_audio_dir) / str(call_id) / "greeting.wav"
+def call_dir(call_id: int) -> Path:
+    return Path(settings.call_audio_dir) / str(call_id)
+
+
+def forget_audio(call_id: int) -> None:
+    """It holds her name and money; nothing personal is kept on disk after the call."""
+    shutil.rmtree(call_dir(call_id), ignore_errors=True)
 
 
 def find_call(s: Session, call_sid: str | None, numbers: list[str]) -> Call | None:

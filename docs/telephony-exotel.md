@@ -31,13 +31,14 @@ Check credentials without placing a call: `exotel.balance()`.
 
 ## Running a test call
 
-Only `api/public.py` is exposed. It serves just `/exotel/stream` and `/exotel/status`, never the
+Only `api/public.py` is exposed. Port 8100 is taken by another local service (vLLM), so use 8101. It serves just `/exotel/stream` and `/exotel/status`, never the
 admin API.
 
 ```
-uv run uvicorn paaludar.api.public:app --host 127.0.0.1 --port 8100
-ngrok http 127.0.0.1:8100
+uv run uvicorn paaludar.api.public:app --host 127.0.0.1 --port 8101
+ngrok http 127.0.0.1:8101
 uv run python scripts/demo_setup.py            # reseed; order 1 in production
+# or: --stage voting [--groups SIM-SHG-03 SIM-SHG-01]   for statement calls, PIN 1234
 uv run python scripts/dial.py checkin SIM-SHG-03-M02 1 --to +91XXXXXXXXXX
 ```
 
@@ -46,8 +47,13 @@ The language comes from the member: SIM-SHG-03 is Hindi, the other groups are Ka
 
 ## How a call runs
 
-- `place_call` runs the dialog's first step and renders the greeting before dialling. The bridge
-  plays it as soon as the stream connects, then deletes the file, because it contains her name.
+- `place_call` runs the dialog's first step and, before dialling, renders what only this call says
+  (the greeting with her name; for a statement call, her statement) into `data/calls/<id>/`. The
+  folder is deleted when the stream ends, or on Exotel's final status if she never picks up.
+- A reply is played piece by piece: fixed sentences come from the shared cache, and the first piece
+  starts while the next is being made.
+- A statement call takes the PIN by keypad only (no audio goes to the recogniser, digits are masked
+  in logs). Four digits submit on their own.
 - Speech is cut by an energy endpointer (turn ends after 0.7 s of silence) and sent to Sarvam.
   A keypress cuts the prompt short (`clear`). A count ends with `#` or a 3 s pause.
 - Short filler sounds ("hmm", or "हाँ" while we wait for a count) are ignored twice before they
@@ -61,6 +67,10 @@ The language comes from the member: SIM-SHG-03 is Hindi, the other groups are Ka
 - Spoken check-in, call 5: "आज 25 बन गए" then "जी हाँ, सही है", saved on the first try.
 - About 1 to 1.5 s from end of speech to reply (0.7 s endpointer + STT + TTS of the read-back).
 - Cost: about Rs 0.75 per short call on the trial account, plus Sarvam per turn.
+
+Statement calls, same day: call 2 (Hindi) waited about 4 s after the PIN while the statement and an
+uncached question were made. After rendering the statement before dialling, call 3 (Kannada) moved
+from the 4th digit to the statement in 0.1 s, with no speech request in between.
 
 ## Still to do
 

@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     sarvam_speaker_en: str = "priya"
     sarvam_sample_rate: int = 8000  # phone quality
     tts_cache_dir: str = "data/tts_cache"
-    call_audio_dir: str = "data/calls"  # greetings rendered before the phone rings, deleted once played
+    call_audio_dir: str = "data/calls"  # per-call audio rendered before the phone rings, deleted after
     exotel_api_key: str = ""
     exotel_api_token: str = ""
     exotel_sid: str = ""
