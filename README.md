@@ -104,20 +104,28 @@ approve; the payout is approved when more than half of the members on it approve
 is open. A leader can resolve a dispute after talking to her. Demo: `scripts/demo_setup.py --stage
 voting`, then `scripts/dial.py statement SIM-SHG-03-M02 1 --to <phone>`, PIN 1234.
 
-Paying members (simulated): once the group approves, a federation office bearer releases the payout.
-Each member is paid her share to her UPI ID, or to her bank account (account number and IFSC) if she
-has none. The payer is simulated: no provider account and no real money. Outcomes depend only on the
-destination, so a demo is repeatable, and a real provider (RazorpayX, Cashfree Payouts) slots in as
-another `Payer`. Each attempt carries an idempotency key, and the database allows one live attempt
-per member, so releasing twice never pays twice. A failed payment is retried with a new key after her
-leader or she fixes the account. The payout is PAID only when every member is paid. Account numbers
-and UPI IDs are masked in events and responses. Demo:
+Paying members (simulated): the buyer pays the federation, which holds the group's money. Once the
+group approves and the buyer's payment is recorded, a federation office bearer releases the payout:
+each member's share to her UPI ID, or to her bank account (account number and IFSC) if she has none,
+and the group fund to the group's own bank account. Release is refused, with the shortfall, until the
+buyer's recorded payments cover every group released so far plus this one. The payer is simulated: no
+provider account and no real money. Outcomes depend only on the destination, so a demo is repeatable,
+and a real provider (RazorpayX, Cashfree Payouts) slots in as another `Payer`. Each attempt carries an
+idempotency key, and the database allows one live attempt per member and one for the group fund, so
+releasing twice never pays twice. The payout is PAID only when every member and the group fund are paid.
+
+Where a member is paid: her leader can set her first account, but a leader replacing one only
+proposes it. Nothing is paid there until she confirms it on a call after her PIN, hearing who asked
+and the last digits. Account numbers and UPI IDs are masked in events, responses and stored calls. Demo:
 
 ```
 uv run python scripts/demo_setup.py --stage deciding --groups SIM-SHG-03 SIM-SHG-01  # one approval short
 uv run python scripts/dial.py statement SIM-SHG-03-M02 1 --to <phone>               # PIN 1234, say yes
-uv run python scripts/release.py 1 SIM-SHG-03                                        # M05's UPI fails
-uv run python scripts/release.py 1 SIM-SHG-03 --fix SIM-SHG-03-M05 --upi rekha.k@okaxis  # retry: paid
+uv run python scripts/release.py 1 SIM-SHG-03                                        # refused: buyer has not paid
+uv run python scripts/release.py 1 SIM-SHG-03 --buyer-pays UTR0001                   # paid; M05's UPI fails
+uv run python scripts/release.py 1 SIM-SHG-03 --fix SIM-SHG-03-M05 --upi rekha.k@okaxis  # leader proposes
+uv run python scripts/dial.py account SIM-SHG-03-M05 1 --to <phone>                  # she confirms (or --confirm)
+uv run python scripts/release.py 1 SIM-SHG-03 --confirm SIM-SHG-03-M05               # without a call: retry, paid
 ```
 
 The deciding stage works once: after the yes the payout is approved and statement calls stop, so

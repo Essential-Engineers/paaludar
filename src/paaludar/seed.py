@@ -34,6 +34,12 @@ def _account(i: int, n: int) -> dict:
     return {"upi_id": f"failure{n:02d}@testupi" if i == 5 else f"sim{n:02d}@testupi"}
 
 
+def _group_account(k: int) -> dict:
+    """The group's own account, for its group fund. SIM-SHG-04's ends in 0000, which the simulated
+    payer fails, so a failed group-fund transfer can be shown too."""
+    return {"bank_account": f"7700000{k}" + ("0000" if k == 4 else f"{k:04d}"), "bank_ifsc": "SIMB0000001"}
+
+
 SIM_PIN = "1234"  # every simulated member; real members set theirs at onboarding
 
 
@@ -45,9 +51,10 @@ def seed() -> None:
         fed = Federation(id="SIM-CLF-01", name="Mandya Cluster Level Federation (simulated)")
         s.add(fed)
         n = 0
-        for gid, gname, village, pass_bp, checks, delivered, (lo, hi), lang in GROUPS:
+        for k, (gid, gname, village, pass_bp, checks, delivered, (lo, hi), lang) in enumerate(GROUPS, 1):
             g = Group(id=gid, federation_id=fed.id, name=gname, village=village,
-                      pass_rate_bp=pass_bp, checks_per_day=checks, delivered_orders=delivered)
+                      pass_rate_bp=pass_bp, checks_per_day=checks, delivered_orders=delivered,
+                      **_group_account(k))
             s.add(g)
             for i in range(10):
                 n += 1

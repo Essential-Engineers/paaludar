@@ -168,7 +168,7 @@ def step(call: dict, digits: str | None = None, speech: str | None = None) -> Tu
             return Turn(" ".join([say(call["lang"], "pin_keypad"), say(call["lang"], "statement_reask")]))
         if digits is None and _filler(call, speech):
             return Turn("", listen=True)
-    flows = {"checkin": _checkin, "accept": _accept, "offer": _offer, "statement": _statement}
+    flows = {"checkin": _checkin, "accept": _accept, "offer": _offer, "statement": _statement, "account": _account}
     return flows[call["flow"]](call, digits, speech)
 
 
@@ -277,7 +277,17 @@ def _statement_text(call: dict) -> str:
 def prepared_texts(call: dict) -> list[str]:
     """Per-call text worth rendering before the phone rings, besides the greeting: her statement,
     so it plays the moment her PIN is right."""
-    return [_statement_text(call)] if call["flow"] == "statement" else []
+    texts = {"statement": _statement_text, "account": _account_text}
+    return [texts[call["flow"]](call)] if call["flow"] in texts else []
+
+
+def _wrong_pin(call: dict) -> Turn:
+    call["data"]["pin_fails"] += 1
+    if call["data"]["pin_fails"] >= MAX_PIN_TRIES:
+        call["state"] = "done"
+        return Turn(say(call["lang"], "pin_locked"), done=True, effect=("pin.failed", {}))
+    call["state"], call["tries"] = "pin", 0
+    return Turn(say(call["lang"], "pin_wrong") + " " + say(call["lang"], "statement_reask"), effect=("pin.failed", {}))
 
 
 def _statement(call, digits, speech) -> Turn:
@@ -290,13 +300,7 @@ def _statement(call, digits, speech) -> Turn:
         if digits == PIN_OK:
             turn = _ask(call, "vote", "vote_ask", retry="vote_reask", hint="hint_vote")
             return Turn(_statement_text(call) + " " + turn.say, effect=("statement.heard", {}))
-        call["data"]["pin_fails"] += 1
-        if call["data"]["pin_fails"] >= MAX_PIN_TRIES:
-            call["state"] = "done"
-            return Turn(say(call["lang"], "pin_locked"), done=True, effect=("pin.failed", {}))
-        call["state"], call["tries"] = "pin", 0
-        return Turn(say(call["lang"], "pin_wrong") + " " + say(call["lang"], "statement_reask"),
-                    effect=("pin.failed", {}))
+        return _wrong_pin(call)
     if st == "vote":
         if digits == "3" or (not digits and _wants_repeat(speech)):
             return Turn(_statement_text(call) + " " + say(call["lang"], "vote_reask"))
@@ -305,5 +309,33 @@ def _statement(call, digits, speech) -> Turn:
             return _finish(call, "vote_yes", ("vote", {"vote": "approve"}))
         if k == "2":
             return _finish(call, "vote_no", ("vote", {"vote": "dispute"}))
+        return _retry(call)
+    raise ValueError(f"bad state {st}")
+
+
+def _account_text(call: dict) -> str:
+    c = call["ctx"]
+    if c["method"] == "bank":
+        return say(call["lang"], "account_bank", tail=c["tail"])
+    return say(call["lang"], "account_upi", start=c["start"], handle=c["handle"])
+
+
+def _account(call, digits, speech) -> Turn:
+    """PIN, then the account her leader proposed, then yes or no. Nothing is paid there before her yes."""
+    c, st = call["ctx"], call["state"]
+    if st == "start":
+        call["data"]["pin_fails"] = 0
+        return _ask(call, "pin", "account_ask", retry="statement_reask", name=c["name"], by=c["by"])
+    if st == "pin":
+        if digits == PIN_OK:
+            turn = _ask(call, "confirm_account", "account_confirm", retry="account_reask", hint="hint_yesno")
+            return Turn(_account_text(call) + " " + turn.say)
+        return _wrong_pin(call)
+    if st == "confirm_account":
+        k = _key(digits, speech)
+        if k == "1":
+            return _finish(call, "account_yes", ("account", {"accept": True}))
+        if k == "2":
+            return _finish(call, "account_no", ("account", {"accept": False}))
         return _retry(call)
     raise ValueError(f"bad state {st}")

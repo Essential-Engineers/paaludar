@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import payouts, production, services
+from . import disbursements, payouts, production, services
 from .core import pin
 from .core.payout import Vote
 from .ivr import dialog
@@ -46,9 +46,27 @@ def _context(s: Session, flow: str, member: Member, order: Order, day: date, ref
         if payouts.pin_locked(member):
             raise services.WorkflowError("PIN is locked; her leader must reset it")
         ctx |= {"made": line.made, "paid": line.accepted, "share": line.share}
+    elif flow == "account":
+        d = disbursements.pending(member)
+        if d is None:
+            raise services.WorkflowError("no account change is waiting for her")
+        if not member.pin_hash:
+            raise services.WorkflowError("member has no PIN")
+        if payouts.pin_locked(member):
+            raise services.WorkflowError("PIN is locked; her leader must reset it")
+        by = s.get(Member, member.pending_by)
+        ctx |= {"by": by.name if by else member.pending_by, "method": d.method} | _spoken(d)
     else:
         raise services.WorkflowError(f"unknown flow {flow}")
     return ctx
+
+
+def _spoken(d) -> dict:
+    """Enough of the proposed account for her to recognise it, never all of it: the call state is stored."""
+    if d.method == "bank":
+        return {"tail": " ".join(d.account[-4:])}
+    name, _, handle = d.upi_id.partition("@")
+    return {"start": " ".join(name[:2]), "handle": handle}
 
 
 def start_call(s: Session, flow: str, member_id: str, order_id: int, day: date, ref_id: int | None = None) -> tuple[Call, dialog.Turn]:
@@ -98,6 +116,8 @@ def _apply(s: Session, call: Call, kind: str, data: dict) -> None:
         payouts.pin_failed(s, s.get(Member, call.member_id))
     elif kind == "statement.heard":
         payouts.mark_heard(s, s.get(PayoutLine, call.ref_id), via=f"call:{call.id}")
+    elif kind == "account":
+        disbursements.confirm_account(s, s.get(Member, call.member_id), data["accept"], via=f"call:{call.id}")
     elif kind == "vote":
         payouts.record_vote(s, s.get(PayoutLine, call.ref_id), Vote(data["vote"]), via=f"call:{call.id}")
     else:

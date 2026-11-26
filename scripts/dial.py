@@ -3,6 +3,7 @@ EXOTEL_ALLOWED_NUMBERS. The telephony server and tunnel must be running.
 
   uv run python scripts/dial.py checkin SIM-SHG-01-M02 1 --to +919366407313
   uv run python scripts/dial.py statement SIM-SHG-03-M02 1 --to +919366407313   # finds her statement
+  uv run python scripts/dial.py account SIM-SHG-03-M05 1 --to +919366407313     # confirm her leader's change
 """
 
 import argparse
@@ -17,7 +18,7 @@ from paaludar.telephony import exotel, service
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("flow", choices=["checkin", "accept", "offer", "statement"])
+    ap.add_argument("flow", choices=["checkin", "accept", "offer", "statement", "account"])
     ap.add_argument("member")
     ap.add_argument("order", type=int)
     ap.add_argument("--to", help="test phone to ring instead of the member's number")

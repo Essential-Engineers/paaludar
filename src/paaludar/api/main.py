@@ -190,11 +190,12 @@ def _turn_out(call: Call, turn) -> dict:
 
 
 class CallStart(BaseModel):
-    flow: str = Field(pattern="^(checkin|accept|offer|statement)$")
+    flow: str = Field(pattern="^(checkin|accept|offer|statement|account)$")
     member_id: str
     order_id: int
     day: date | None = None
     ref_id: int | None = None  # assignment id for accept, transfer id for offer, payout line id for statement
+    # flow "account": no ref_id; the order is the one she is being paid for
 
 
 @app.post("/calls")
@@ -399,11 +400,51 @@ class AccountIn(BaseModel):
 
 @app.put("/members/{member_id}/payout-account")
 def set_payout_account(member_id: str, body: AccountIn, s: DB):
+    """Her leader replacing an existing account only proposes it: she confirms on a call (flow "account")."""
     m = s.get(Member, member_id)
     if m is None:
         raise HTTPException(404, "member not found")
-    d = _run(s, disbursements.set_account, m, body.actor, body.upi_id, body.bank_account, body.ifsc)
-    return {"member": m.id, "method": d.method, "to": d.masked}
+    d, waiting = _run(s, disbursements.set_account, m, body.actor, body.upi_id, body.bank_account, body.ifsc)
+    return {"member": m.id, "method": d.method, "to": d.masked, "pending": waiting}
+
+
+class GroupAccountIn(BaseModel):
+    actor: str
+    bank_account: str
+    ifsc: str
+
+
+@app.put("/groups/{group_id}/payout-account")
+def set_group_account(group_id: str, body: GroupAccountIn, s: DB):
+    g = s.get(Group, group_id)
+    if g is None:
+        raise HTTPException(404, "group not found")
+    d = _run(s, disbursements.set_group_account, g, body.actor, body.bank_account, body.ifsc)
+    return {"group": g.id, "to": d.masked}
+
+
+class BuyerPaymentIn(BaseModel):
+    actor: str
+    amount: int = Field(gt=0, description="paise")
+    ref: str = Field(min_length=1, description="UTR or cheque number")
+    day: date | None = None
+
+
+@app.post("/orders/{order_id}/buyer-payments")
+def record_buyer_payment(order_id: int, body: BuyerPaymentIn, s: DB):
+    """Release is refused until the buyer's money for that group is recorded here."""
+    o = _order(s, order_id)
+    bp = _run(s, disbursements.record_buyer_payment, o, body.actor, body.amount, body.ref, body.day or date.today())
+    paid = disbursements.buyer_paid(s, o.id)
+    return {"order": o.id, "payment": bp.id, "amount": bp.amount, "ref": bp.ref, "paid_total": paid,
+            "paid_total_inr": format_inr(paid)}
+
+
+@app.post("/orders/{order_id}/groups/{group_id}/payout/retry-fund")
+def retry_fund(order_id: int, group_id: str, body: Actor, s: DB):
+    o = _order(s, order_id)
+    _run(s, disbursements.retry_fund, o, group_id, body.actor, payers.payer())
+    return payouts.payout_report(s, o, group_id)
 
 
 # ---- real phone calls (Exotel) ----

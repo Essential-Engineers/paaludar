@@ -1,42 +1,140 @@
 """Week 3, last step: paying each member her share once her group has approved the payout.
 
-Release is its own step, never part of a vote: a payment error must not undo or delay a vote. The
-federation holds the buyer's money, so one of its office bearers releases it. Each member is paid
-to her UPI ID, or to her bank account if she has none. Account numbers are masked everywhere
-outside the members table: events, API responses and logs.
+The buyer pays the federation, so the federation holds the group's money and one of its office
+bearers releases it, only on the group's vote and only against the buyer's recorded payment. Each
+member is paid to her UPI ID, or to her bank account if she has none; the group fund goes to the
+group's own bank account. Release is its own step, never part of a vote: a payment error must not
+undo or delay a vote. Account numbers are masked everywhere outside the members and groups tables:
+events, API responses and logs.
 """
 
-from sqlalchemy import select
+from datetime import date
+
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .models import Disbursement, DisbursementStatus, Group, Member, Order, Payout, PayoutLine, PayoutStatus
+from .core.money import format_inr
+from .models import (BuyerPayment, Disbursement, DisbursementStatus, Group, Member, Order, Payout, PayoutLine,
+                     PayoutStatus)
 from .payers import Destination, Payer, Result, problem
 from .services import WorkflowError, record
 
 
-def destination(m: Member) -> Destination | None:
-    if m.upi_id:
+def destination(m: Member | Group) -> Destination | None:
+    if getattr(m, "upi_id", None):
         return Destination("upi", upi_id=m.upi_id)
     if m.bank_account:
         return Destination("bank", account=m.bank_account, ifsc=m.bank_ifsc)
     return None
 
 
-def set_account(s: Session, member: Member, actor: str, upi_id: str | None = None,
-                bank_account: str | None = None, ifsc: str | None = None) -> Destination:
-    """At onboarding, or to fix a failed payment. By the member or her leader. A UPI ID wins over a
-    bank account, so giving one clears the other."""
-    if actor not in (member.id, member.group.leader_id):
-        raise WorkflowError("only the member or her group leader can change where she is paid")
+def _destination(upi_id: str | None, bank_account: str | None, ifsc: str | None) -> Destination:
     if bool(upi_id) == bool(bank_account):
         raise WorkflowError("give either a UPI ID or a bank account")
     d = Destination("upi", upi_id=upi_id.strip()) if upi_id else \
         Destination("bank", account=bank_account.strip(), ifsc=(ifsc or "").strip().upper())
     if reason := problem(d):
         raise WorkflowError(reason)
-    member.upi_id, member.bank_account, member.bank_ifsc = d.upi_id, d.account, d.ifsc
-    record(s, "member.payout_account", actor, {"member": member.id, "method": d.method, "to": d.masked})
     return d
+
+
+def _store(member: Member, d: Destination) -> None:
+    member.upi_id, member.bank_account, member.bank_ifsc = d.upi_id, d.account, d.ifsc
+    member.pending_upi_id = member.pending_bank_account = member.pending_bank_ifsc = member.pending_by = None
+
+
+def pending(member: Member) -> Destination | None:
+    if member.pending_upi_id:
+        return Destination("upi", upi_id=member.pending_upi_id)
+    if member.pending_bank_account:
+        return Destination("bank", account=member.pending_bank_account, ifsc=member.pending_bank_ifsc)
+    return None
+
+
+def set_account(s: Session, member: Member, actor: str, upi_id: str | None = None,
+                bank_account: str | None = None, ifsc: str | None = None) -> tuple[Destination, bool]:
+    """Her first account (at onboarding, by her or her leader) takes effect at once. A UPI ID wins
+    over a bank account, so giving one clears the other. Replacing an existing account only proposes
+    it, whoever asks: the actor here is not proven, and her PIN on a call is the only proof she has.
+    Nothing is paid there until she confirms it on that call (confirm_account). Returns the
+    destination and whether it is still pending."""
+    if actor not in (member.id, member.group.leader_id):
+        raise WorkflowError("only the member or her group leader can change where she is paid")
+    if actor != member.id and member.pin_set_by == actor:
+        raise WorkflowError("you set her current PIN, so you cannot propose her account; "
+                            "she or the federation must set her PIN first")
+    d = _destination(upi_id, bank_account, ifsc)
+    if destination(member) is not None:
+        member.pending_upi_id, member.pending_bank_account, member.pending_bank_ifsc = d.upi_id, d.account, d.ifsc
+        member.pending_by = actor
+        record(s, "member.payout_account_proposed", actor, {"member": member.id, "method": d.method, "to": d.masked})
+        return d, True
+    _store(member, d)
+    record(s, "member.payout_account", actor, {"member": member.id, "method": d.method, "to": d.masked})
+    return d, False
+
+
+def confirm_account(s: Session, member: Member, accept: bool, via: str) -> Destination:
+    """She heard the proposed account after her PIN and said yes or no."""
+    d = pending(member)
+    if d is None:
+        raise WorkflowError("no account change is waiting for her")
+    by = member.pending_by
+    if accept:
+        _store(member, d)
+        record(s, "member.payout_account", member.id,
+               {"member": member.id, "method": d.method, "to": d.masked, "proposed_by": by, "via": via})
+    else:
+        member.pending_upi_id = member.pending_bank_account = member.pending_bank_ifsc = member.pending_by = None
+        record(s, "member.payout_account_refused", member.id,
+               {"member": member.id, "method": d.method, "to": d.masked, "proposed_by": by, "via": via})
+    return d
+
+
+def set_group_account(s: Session, group: Group, actor: str, bank_account: str, ifsc: str) -> Destination:
+    """Where the group fund goes. Set by the federation, which opened the order with the group."""
+    if not actor.startswith(f"{group.federation_id}:"):
+        raise WorkflowError("only an office bearer of the group's federation can set the group's account")
+    d = _destination(None, bank_account, ifsc)
+    group.bank_account, group.bank_ifsc = d.account, d.ifsc
+    record(s, "group.payout_account", actor, {"group": group.id, "to": d.masked})
+    return d
+
+
+def record_buyer_payment(s: Session, order: Order, actor: str, amount: int, ref: str, day: date) -> BuyerPayment:
+    if not actor.startswith(f"{order.federation_id}:"):
+        raise WorkflowError("only an office bearer of the order's federation can record the buyer's payment")
+    if amount <= 0:
+        raise WorkflowError("amount must be positive")
+    if not (ref := ref.strip()):
+        raise WorkflowError("give the bank reference (UTR or cheque number)")
+    if s.scalars(select(BuyerPayment).where(BuyerPayment.order_id == order.id, BuyerPayment.ref == ref)).first():
+        raise WorkflowError(f"payment {ref} is already recorded")
+    bp = BuyerPayment(order_id=order.id, amount=amount, ref=ref, day=day, recorded_by=actor)
+    s.add(bp)
+    record(s, "order.buyer_payment", actor, {"order": order.id, "amount": amount, "ref": ref, "day": day.isoformat()})
+    s.flush()
+    return bp
+
+
+def buyer_paid(s: Session, order_id: int) -> int:
+    return s.scalar(select(func.coalesce(func.sum(BuyerPayment.amount), 0)).where(BuyerPayment.order_id == order_id))
+
+
+def _released(s: Session, order_id: int, but: Payout) -> int:
+    """What the buyer's money already covers: payouts of this order that have been released."""
+    return s.scalar(select(func.coalesce(func.sum(Payout.received), 0)).where(
+        Payout.order_id == order_id, Payout.id != but.id, Payout.disbursements.any()))
+
+
+def _check_funds(s: Session, order: Order, p: Payout) -> None:
+    """This group's money (its accepted pieces x price) must already be in from the buyer, after
+    the groups released before it."""
+    need = _released(s, order.id, p) + p.received
+    paid = buyer_paid(s, order.id)
+    if paid < need:
+        raise WorkflowError(f"the buyer has paid Rs {format_inr(paid)} of Rs {format_inr(need)} needed; "
+                            f"Rs {format_inr(need - paid)} short")
 
 
 def _payout(s: Session, order: Order, group_id: str) -> Payout:
@@ -53,19 +151,27 @@ def _check_actor(s: Session, p: Payout, actor: str) -> None:
         raise WorkflowError("only an office bearer of the group's federation can release its money")
 
 
-def _live(line: PayoutLine) -> Disbursement | None:
-    return next((d for d in line.disbursements if d.status != DisbursementStatus.FAILED), None)
+def _live(attempts: list[Disbursement]) -> Disbursement | None:
+    return next((d for d in attempts if d.status != DisbursementStatus.FAILED), None)
 
 
-def _send(s: Session, line: PayoutLine, actor: str, payer: Payer) -> Disbursement:
-    attempt = len(line.disbursements) + 1
-    key = f"paaludar-line{line.id}-try{attempt}"
-    to = destination(s.get(Member, line.member_id))
-    d = Disbursement(line=line, attempt=attempt, key=key, amount=line.share, method=to.method if to else "none",
+def _fund_attempts(p: Payout) -> list[Disbursement]:
+    return [d for d in p.disbursements if d.line_id is None]
+
+
+def _send(s: Session, p: Payout, line: PayoutLine | None, actor: str, payer: Payer) -> Disbursement:
+    """One attempt: to her account for a line, to the group's account for the group fund (no line)."""
+    if line is None:
+        attempt = len(_fund_attempts(p)) + 1
+        key, amount, to = f"paaludar-fund{p.id}-try{attempt}", p.group_fund, destination(s.get(Group, p.group_id))
+    else:
+        attempt = len(line.disbursements) + 1
+        key, amount, to = f"paaludar-line{line.id}-try{attempt}", line.share, destination(s.get(Member, line.member_id))
+    d = Disbursement(payout=p, line=line, attempt=attempt, key=key, amount=amount, method=to.method if to else "none",
                      to=to.masked if to else "-", provider=payer.name, released_by=actor)
     s.add(d)
     s.flush()  # the unique index refuses a second live attempt before anything is sent
-    result = payer.send(key, line.share, to) if to else Result("failed", None, "no UPI ID or bank account on record")
+    result = payer.send(key, amount, to) if to else Result("failed", None, "no UPI ID or bank account on record")
     _apply(s, d, result, actor)
     return d
 
@@ -73,24 +179,30 @@ def _send(s: Session, line: PayoutLine, actor: str, payer: Payer) -> Disbursemen
 def _apply(s: Session, d: Disbursement, result: Result, actor: str) -> None:
     d.status, d.provider_ref, d.reason = DisbursementStatus(result.status), result.provider_ref, result.reason
     record(s, "payout.transfer", actor, {
-        "payout": d.line.payout_id, "member": d.line.member_id, "amount": d.amount, "method": d.method,
-        "to": d.to, "provider": d.provider, "ref": d.provider_ref, "key": d.key, "attempt": d.attempt,
-        "status": d.status, "reason": d.reason,
+        "payout": d.payout_id, "member": d.line.member_id if d.line else None, "group_fund": d.line is None,
+        "amount": d.amount, "method": d.method, "to": d.to, "provider": d.provider, "ref": d.provider_ref,
+        "key": d.key, "attempt": d.attempt, "status": d.status, "reason": d.reason,
     })
 
 
+def _due(p: Payout) -> list[list[Disbursement]]:
+    """Attempts for everything this payout must pay: each member with a share, and the group fund."""
+    return [ln.disbursements for ln in p.lines if ln.share > 0] + ([_fund_attempts(p)] if p.group_fund > 0 else [])
+
+
 def _settle(s: Session, p: Payout, actor: str) -> None:
-    due = [ln for ln in p.lines if ln.share > 0]
-    if all((d := _live(ln)) and d.status == DisbursementStatus.PROCESSED for ln in due):
+    if all((d := _live(a)) and d.status == DisbursementStatus.PROCESSED for a in _due(p)):
         p.status = PayoutStatus.PAID
-        record(s, "payout.paid", actor, {"payout": p.id, "members": len(due), "total": sum(ln.share for ln in due)})
+        due = [ln for ln in p.lines if ln.share > 0]
+        record(s, "payout.paid", actor, {"payout": p.id, "members": len(due), "total": sum(ln.share for ln in due),
+                                         "group_fund": p.group_fund})
     s.flush()
 
 
 def refresh(s: Session, p: Payout, actor: str, payer: Payer) -> None:
     """Ask the provider about transfers still processing."""
-    for ln in p.lines:
-        d = _live(ln)
+    for attempts in _due(p):
+        d = _live(attempts)
         if d and d.status == DisbursementStatus.PROCESSING and d.provider_ref:
             result = payer.status(d.provider_ref)
             if result.status != d.status:
@@ -98,40 +210,67 @@ def refresh(s: Session, p: Payout, actor: str, payer: Payer) -> None:
 
 
 def release(s: Session, order: Order, group_id: str, actor: str, payer: Payer) -> Payout:
-    """Pay every member whose payment has not been tried. Safe to call again: anyone already paid
-    or being paid is skipped, and a failed payment is tried again only through retry()."""
+    """Pay every member whose payment has not been tried, and the group fund. Safe to call again:
+    anything already paid or being paid is skipped, and a failed payment is tried again only
+    through retry()."""
+    s.refresh(order, with_for_update=True)  # two groups of one order released at once: one check at a time
     p = _payout(s, order, group_id)
     _check_actor(s, p, actor)
     if p.status == PayoutStatus.PAID:
         raise WorkflowError("payout is already paid")
     if p.status != PayoutStatus.APPROVED:
         raise WorkflowError(f"payout is {p.status}; the group has not approved it")
+    if not p.disbursements:
+        _check_funds(s, order, p)
     refresh(s, p, actor, payer)
     for ln in p.lines:
-        if ln.share > 0 and _live(ln) is None and not ln.disbursements:
-            _send(s, ln, actor, payer)
+        if ln.share > 0 and not ln.disbursements:
+            _send(s, p, ln, actor, payer)
+    if p.group_fund > 0 and not _fund_attempts(p):
+        _send(s, p, None, actor, payer)
     _settle(s, p, actor)
     return p
 
 
-def retry(s: Session, line: PayoutLine, actor: str, payer: Payer) -> Disbursement:
-    """After a failed payment, usually once her account has been corrected. A new attempt, new key."""
-    p = _payout(s, s.get(Order, line.payout.order_id), line.payout.group_id)
+def _retryable(p: Payout, actor: str, s: Session, attempts: list[Disbursement]) -> None:
     _check_actor(s, p, actor)
     if p.status != PayoutStatus.APPROVED:
         raise WorkflowError(f"payout is {p.status}")
-    if not line.disbursements:
+    if not attempts:
         raise WorkflowError("release the payout first")
-    if _live(line) is not None:
-        raise WorkflowError("her payment has not failed")
-    d = _send(s, line, actor, payer)
+    if _live(attempts) is not None:
+        raise WorkflowError("this payment has not failed")
+
+
+def retry(s: Session, line: PayoutLine, actor: str, payer: Payer) -> Disbursement:
+    """After a failed payment, usually once her account has been corrected. A new attempt, new key.
+    Paid only to her confirmed account, never to one still waiting for her confirmation."""
+    p = _payout(s, s.get(Order, line.payout.order_id), line.payout.group_id)
+    _retryable(p, actor, s, line.disbursements)
+    d = _send(s, p, line, actor, payer)
     _settle(s, p, actor)
     return d
 
 
+def retry_fund(s: Session, order: Order, group_id: str, actor: str, payer: Payer) -> Disbursement:
+    p = _payout(s, order, group_id)
+    _retryable(p, actor, s, _fund_attempts(p))
+    d = _send(s, p, None, actor, payer)
+    _settle(s, p, actor)
+    return d
+
+
+def _view(attempts: list[Disbursement]) -> dict | None:
+    if not attempts:
+        return None
+    d = attempts[-1]
+    return {"status": d.status, "method": d.method, "to": d.to, "attempt": d.attempt, "reason": d.reason}
+
+
 def paid_view(line: PayoutLine) -> dict | None:
     """What a statement shows about her payment: the latest attempt, masked."""
-    if not line.disbursements:
-        return None
-    d = line.disbursements[-1]
-    return {"status": d.status, "method": d.method, "to": d.to, "attempt": d.attempt, "reason": d.reason}
+    return _view(line.disbursements)
+
+
+def fund_view(p: Payout) -> dict | None:
+    return _view(_fund_attempts(p))

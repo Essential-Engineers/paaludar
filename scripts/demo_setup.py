@@ -8,8 +8,9 @@ every member's share accepted. Prints the order id for calls and the simulator.
 
 With --stage deciding, simulated members (not M02) have heard their statements and approved, one
 short of a majority, so M02's yes on a live statement call approves the payout. Then the federation
-releases it: scripts/release.py <order> <group>. M05's simulated UPI ID fails; fix and retry with
-scripts/release.py <order> <group> --fix <group>-M05 --upi <id>. Works once: rerun this to repeat.
+releases it once the buyer's payment is recorded: scripts/release.py <order> <group> --buyer-pays <ref>.
+M05's simulated UPI ID fails; her leader proposes a new one (--fix <group>-M05 --upi <id>) and she
+confirms it (dial.py account, or --confirm). Works once: rerun this to repeat.
 
 With --stage voting, each group (default SIM-SHG-03) hands everything in (the leader sends back 4 of M03's), the buyer
 rejects 10 untagged, the group is closed, its payout prepared (10% fund) and the vote opened, so

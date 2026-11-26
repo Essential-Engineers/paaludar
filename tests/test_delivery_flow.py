@@ -10,7 +10,7 @@ from sqlalchemy import select
 from paaludar.api.main import app
 from paaludar.core.money import rupees
 from paaludar.db import SessionLocal
-from paaludar.models import Disbursement, Event, Group, Member
+from paaludar.models import Call, Disbursement, Event, Group, Member, Payout
 from paaludar.seed import seed
 
 START = date(2026, 11, 25)
@@ -206,28 +206,80 @@ def test_release_pays_each_member_once_and_retries_a_failed_one(c):
     assert p["status"] == "approved"
     release, retry = f"/orders/{c.oid}/groups/{G}/payout/release", f"/payout-lines/{lines[M05]['line']}/retry"
     assert c.post(release, json={"actor": LEADER}).status_code == 409  # the federation holds the money
-    pay = {x["member"]: x["payment"] for x in c.post(release, json={"actor": FED}).json()["statements"]}
+    r = c.post(release, json={"actor": FED})
+    assert r.status_code == 409 and "short" in r.json()["detail"]  # the buyer has not paid
+
+    pays = f"/orders/{c.oid}/buyer-payments"
+    assert c.post(pays, json={"actor": LEADER, "amount": p["received"], "ref": "UTR1"}).status_code == 409
+    assert c.post(pays, json={"actor": FED, "amount": p["received"] - 100, "ref": "UTR1"}).status_code == 200
+    assert c.post(pays, json={"actor": FED, "amount": 100, "ref": "UTR1"}).status_code == 409  # one payment, recorded twice
+    r = c.post(release, json={"actor": FED})
+    assert r.status_code == 409 and "Rs 1 short" in r.json()["detail"]
+    assert c.post(pays, json={"actor": FED, "amount": 100, "ref": "UTR2"}).json()["paid_total"] == p["received"]
+
+    report = c.post(release, json={"actor": FED}).json()
+    pay = {x["member"]: x["payment"] for x in report["statements"]}
     assert pay[M05]["status"] == "failed" and pay[M05]["reason"]  # her UPI ID is a failing one (seed)
     assert pay[f"{G}-M04"]["method"] == "bank" and pay[f"{G}-M04"]["to"] == "XXXX0004 SIMB0000001"
     assert all(v["status"] == "processed" for m, v in pay.items() if m != M05)
+    assert report["group_fund_payment"] == {"status": "processed", "method": "bank", "to": "XXXX0001 SIMB0000001",
+                                            "attempt": 1, "reason": None}
     assert c.post(release, json={"actor": FED}).json()["status"] == "approved"  # not paid until everyone is
     with SessionLocal() as s:
-        assert len(s.scalars(select(Disbursement)).all()) == len(lines)  # the second release paid nobody
+        assert len(s.scalars(select(Disbursement)).all()) == len(lines) + 1  # the second release paid nobody
 
-    assert c.post(retry, json={"actor": FED}).json()["payment"]["status"] == "failed"  # same account, same answer
     account = f"/members/{M05}/payout-account"
     assert c.put(account, json={"actor": M03, "upi_id": "rekha.k@okaxis"}).status_code == 409
     assert c.put(account, json={"actor": LEADER, "bank_account": "12", "ifsc": "SBIN0008752"}).status_code == 409
-    assert c.put(account, json={"actor": M05, "upi_id": "rekha.k@okaxis"}).json()["to"] == "re***@okaxis"
+    r = c.put(account, json={"actor": LEADER, "upi_id": "rekha.k@okaxis"}).json()
+    assert r["pending"] and r["to"] == "re***@okaxis"  # her leader replacing it only proposes it
+    again = c.post(retry, json={"actor": FED}).json()["payment"]
+    assert again["status"] == "failed" and again["to"] == "fa***@testupi"  # never to an unconfirmed account
+
+    call = c.post("/calls", json={"flow": "account", "member_id": M05, "order_id": c.oid, "day": "2026-12-17"}).json()
+    assert "ಪಿನ್" in call["say"]
+    t = c.post(f"/calls/{call['call']}/input", json={"digits": "1234"}).json()
+    assert "r e" in t["say"] and "okaxis" in t["say"] and "rekha" not in t["say"]
+    assert c.post(f"/calls/{call['call']}/input", json={"speech": "ಹೌದು"}).json()["done"]
     paid = c.post(retry, json={"actor": FED}).json()["payment"]
-    assert paid["status"] == "processed" and paid["attempt"] == 3
+    assert paid["status"] == "processed" and paid["attempt"] == 3 and paid["to"] == "re***@okaxis"
     assert _lines(c)[0]["status"] == "paid"
     assert c.post(release, json={"actor": FED}).status_code == 409
 
     with SessionLocal() as s:
         payloads = str([e.payload for e in s.scalars(select(Event).where(Event.kind.like("%payout%")))])
-    assert "910000000004" not in payloads and "rekha.k@" not in payloads  # masked in the log
+        states = str([x.state for x in s.scalars(select(Call).where(Call.flow == "account"))])
+    assert "910000000004" not in payloads and "rekha.k@" not in payloads and "770000010001" not in payloads
+    assert "rekha" not in states  # the stored call holds only what she heard
     assert c.get("/ledger/verify").json()["intact"]
+
+
+def test_member_refuses_an_account_change_on_her_call(c):
+    member = f"{G}-M06"
+    assert c.put(f"/members/{member}/payout-account", json={"actor": LEADER, "bank_account": "123456789012",
+                                                             "ifsc": "SBIN0008752"}).json()["pending"]
+    call = c.post("/calls", json={"flow": "account", "member_id": member, "order_id": c.oid}).json()["call"]
+    assert "1 2" in c.post(f"/calls/{call}/input", json={"digits": "1234"}).json()["say"]  # ending in 9 0 1 2
+    assert c.post(f"/calls/{call}/input", json={"digits": "2"}).json()["done"]
+    with SessionLocal() as s:
+        m = s.get(Member, member)
+        assert m.upi_id and m.bank_account is None and m.pending_bank_account is None
+        assert s.scalars(select(Event).where(Event.kind == "member.payout_account_refused")).first()
+    assert c.post("/calls", json={"flow": "account", "member_id": member, "order_id": c.oid}).status_code == 409
+    me = c.put(f"/members/{member}/payout-account", json={"actor": member, "upi_id": "x1@okaxis"}).json()
+    assert me["pending"]  # anyone can claim to be her over the API; only her PIN on a call proves it
+
+
+def test_whoever_set_her_pin_cannot_also_change_her_account(c):
+    member, account = f"{G}-M07", f"/members/{G}-M07/payout-account"
+    assert c.put(account, json={"actor": LEADER, "upi_id": "leader1@okaxis"}).json()["pending"]
+    assert c.post(f"/members/{member}/pin", json={"pin": "4321", "actor": LEADER}).status_code == 200
+    with SessionLocal() as s:
+        assert s.get(Member, member).pending_upi_id is None  # her leader's proposal is dropped
+    r = c.put(account, json={"actor": LEADER, "upi_id": "leader1@okaxis"})
+    assert r.status_code == 409 and "PIN" in r.json()["detail"]
+    assert c.post(f"/members/{member}/pin", json={"pin": "1234", "actor": FED}).status_code == 200
+    assert c.put(account, json={"actor": LEADER, "upi_id": "leader1@okaxis"}).json()["pending"]
 
 
 def test_pin_locks_after_repeated_failures_and_leader_resets(c):
@@ -254,3 +306,15 @@ def test_pin_locks_after_repeated_failures_and_leader_resets(c):
     with SessionLocal() as s:
         payloads = [e.payload for e in s.scalars(select(Event).where(Event.kind.like("pin.%")))]
     assert payloads and not any("5678" in str(x) or "9999" in str(x) for x in payloads)
+
+
+def test_a_second_group_waits_for_the_buyer_money_that_covers_it(c):
+    g = GROUPS[1]
+    with SessionLocal.begin() as s:  # stands in for its members' votes
+        p = s.scalars(select(Payout).where(Payout.order_id == c.oid, Payout.group_id == g)).one()
+        p.status, received = "approved", p.received
+    release = f"/orders/{c.oid}/groups/{g}/payout/release"
+    r = c.post(release, json={"actor": FED})
+    assert r.status_code == 409 and "short" in r.json()["detail"]  # the first group's release used the money so far
+    c.post(f"/orders/{c.oid}/buyer-payments", json={"actor": FED, "amount": received, "ref": "UTR3"})
+    assert c.post(release, json={"actor": FED}).status_code == 200

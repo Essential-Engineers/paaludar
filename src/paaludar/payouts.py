@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .core import payout as core
 from .core import pin
 from .core.money import format_inr
-from .disbursements import paid_view
+from .disbursements import buyer_paid, fund_view, paid_view
 from .models import Delivery, Group, Handover, Member, Order, Payout, PayoutLine, PayoutStatus
 from .services import WorkflowError, record
 
@@ -69,15 +69,20 @@ PIN_LOCK_AFTER = 5  # wrong PINs in a row, across calls, before the leader has t
 
 
 def set_pin(s: Session, member: Member, new_pin: str, actor: str) -> None:
-    """At onboarding, or by her leader after a lock. The PIN itself is never recorded."""
-    if actor not in (member.id, member.group.leader_id):
-        raise WorkflowError("only the member or her group leader can set her PIN")
+    """At onboarding, or by her leader or the federation after a lock. The PIN itself is never
+    recorded. Whoever sets it could pass her PIN check, so an account change they proposed is
+    dropped (and disbursements.set_account refuses their proposals while their PIN stands)."""
+    if actor not in (member.id, member.group.leader_id) and not actor.startswith(f"{member.group.federation_id}:"):
+        raise WorkflowError("only the member, her group leader or the federation can set her PIN")
     try:
         member.pin_hash = pin.hash_pin(new_pin)
     except ValueError as e:
         raise WorkflowError(str(e)) from e
-    member.pin_failures = 0
+    member.pin_failures, member.pin_set_by = 0, actor
     record(s, "pin.set", actor, {"member": member.id})
+    if actor != member.id and member.pending_by == actor:
+        member.pending_upi_id = member.pending_bank_account = member.pending_bank_ifsc = member.pending_by = None
+        record(s, "member.payout_account_dropped", actor, {"member": member.id, "reason": "proposer set her PIN"})
 
 
 def pin_locked(member: Member) -> bool:
@@ -178,6 +183,7 @@ def payout_report(s: Session, order: Order, group_id: str) -> dict:
         "received": p.received, "material": p.material, "overhead": p.overhead, "fund_bp": p.fund_bp,
         "group_fund": p.group_fund, "labour_pool": p.labour_pool,
         "inr": {k: format_inr(getattr(p, k)) for k in ("received", "material", "overhead", "group_fund", "labour_pool")},
+        "group_fund_payment": fund_view(p), "buyer_paid_on_order": buyer_paid(s, order.id),
         "statements": [statement(ln) | {"name": names.get(ln.member_id)} for ln in p.lines],
         "vote": {"approvals": result.approvals, "eligible": result.eligible, "disputes": result.disputes,
                  "passes": result.passed, "reason": result.reason},

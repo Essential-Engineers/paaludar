@@ -26,6 +26,8 @@ class Group(Base):
     pass_rate_bp: Mapped[int] = mapped_column(default=9000)
     checks_per_day: Mapped[int | None]  # leader's checking/packing limit
     delivered_orders: Mapped[int] = mapped_column(default=0)
+    bank_account: Mapped[str | None]  # the group's own account; its group fund is paid here
+    bank_ifsc: Mapped[str | None]
     federation: Mapped[Federation] = relationship(back_populates="groups")
     members: Mapped[list["Member"]] = relationship(back_populates="group", order_by="Member.id")
 
@@ -40,7 +42,13 @@ class Member(Base):
     upi_id: Mapped[str | None]  # paid here if set, else to the bank account
     bank_account: Mapped[str | None]
     bank_ifsc: Mapped[str | None]
+    # A replacement set by someone else (her leader) waits here until she confirms it on a call.
+    pending_upi_id: Mapped[str | None]
+    pending_bank_account: Mapped[str | None]
+    pending_bank_ifsc: Mapped[str | None]
+    pending_by: Mapped[str | None]
     pin_hash: Mapped[str | None]
+    pin_set_by: Mapped[str | None]  # who set the current PIN; None for the seed
     pin_failures: Mapped[int] = mapped_column(default=0)  # wrong PINs since the last right one
     declared_rate: Mapped[int]  # pieces/day she said at onboarding
     measured_rate: Mapped[int | None]  # pieces/day from trial batch and real orders
@@ -248,6 +256,7 @@ class Payout(Base):
     prepared_by: Mapped[str]
     lines: Mapped[list["PayoutLine"]] = relationship(back_populates="payout", order_by="PayoutLine.member_id",
                                                       cascade="all, delete-orphan")
+    disbursements: Mapped[list["Disbursement"]] = relationship(back_populates="payout", order_by="Disbursement.id")
 
 
 class PayoutLine(Base):
@@ -268,6 +277,19 @@ class PayoutLine(Base):
     disbursements: Mapped[list["Disbursement"]] = relationship(back_populates="line", order_by="Disbursement.attempt")
 
 
+class BuyerPayment(Base):
+    """Money the buyer paid the federation for an order. A payout is released only against it."""
+
+    __tablename__ = "buyer_payments"
+    __table_args__ = (UniqueConstraint("order_id", "ref"),)  # the same bank reference twice is one payment
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    amount: Mapped[int] = mapped_column(BigInteger)
+    ref: Mapped[str]  # UTR or cheque number
+    day: Mapped[date] = mapped_column(Date)
+    recorded_by: Mapped[str]
+
+
 class DisbursementStatus(StrEnum):
     PROCESSING = "processing"  # sent; the provider has not settled it yet
     PROCESSED = "processed"  # money reached her account
@@ -275,17 +297,22 @@ class DisbursementStatus(StrEnum):
 
 
 class Disbursement(Base):
-    """One attempt to pay one member her share. At most one attempt per line is not failed, so a
-    second release can never pay her twice."""
+    """One attempt to pay one member her share, or (no line) the group fund to the group's account.
+    At most one attempt per line, and one group-fund attempt per payout, is not failed, so a second
+    release can never pay twice."""
 
     __tablename__ = "disbursements"
     __table_args__ = (
         UniqueConstraint("line_id", "attempt"),
         Index("one_live_disbursement_per_line", "line_id", unique=True, postgresql_where=text("status != 'failed'")),
+        Index("one_live_fund_transfer_per_payout", "payout_id", unique=True,
+              postgresql_where=text("line_id IS NULL AND status != 'failed'")),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
-    line_id: Mapped[int] = mapped_column(ForeignKey("payout_lines.id"))
-    line: Mapped[PayoutLine] = relationship(back_populates="disbursements")
+    payout_id: Mapped[int] = mapped_column(ForeignKey("payouts.id"))
+    payout: Mapped[Payout] = relationship(back_populates="disbursements")
+    line_id: Mapped[int | None] = mapped_column(ForeignKey("payout_lines.id"))  # None: the group fund
+    line: Mapped[PayoutLine | None] = relationship(back_populates="disbursements")
     attempt: Mapped[int]
     key: Mapped[str] = mapped_column(unique=True)  # idempotency key sent to the provider
     amount: Mapped[int] = mapped_column(BigInteger)
