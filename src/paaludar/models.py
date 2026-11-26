@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, BigInteger, Date, DateTime, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import JSON, BigInteger, Date, DateTime, ForeignKey, Index, String, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -37,7 +37,9 @@ class Member(Base):
     name: Mapped[str]
     phone: Mapped[str]
     language: Mapped[str] = mapped_column(default="kn")  # kn | hi
-    upi_id: Mapped[str | None]
+    upi_id: Mapped[str | None]  # paid here if set, else to the bank account
+    bank_account: Mapped[str | None]
+    bank_ifsc: Mapped[str | None]
     pin_hash: Mapped[str | None]
     pin_failures: Mapped[int] = mapped_column(default=0)  # wrong PINs since the last right one
     declared_rate: Mapped[int]  # pieces/day she said at onboarding
@@ -263,6 +265,37 @@ class PayoutLine(Base):
     heard: Mapped[bool] = mapped_column(default=False)  # she heard this statement after her PIN
     vote: Mapped[str | None]  # core.payout.Vote
     voted_via: Mapped[str | None]
+    disbursements: Mapped[list["Disbursement"]] = relationship(back_populates="line", order_by="Disbursement.attempt")
+
+
+class DisbursementStatus(StrEnum):
+    PROCESSING = "processing"  # sent; the provider has not settled it yet
+    PROCESSED = "processed"  # money reached her account
+    FAILED = "failed"  # final; a retry is a new attempt with a new key
+
+
+class Disbursement(Base):
+    """One attempt to pay one member her share. At most one attempt per line is not failed, so a
+    second release can never pay her twice."""
+
+    __tablename__ = "disbursements"
+    __table_args__ = (
+        UniqueConstraint("line_id", "attempt"),
+        Index("one_live_disbursement_per_line", "line_id", unique=True, postgresql_where=text("status != 'failed'")),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    line_id: Mapped[int] = mapped_column(ForeignKey("payout_lines.id"))
+    line: Mapped[PayoutLine] = relationship(back_populates="disbursements")
+    attempt: Mapped[int]
+    key: Mapped[str] = mapped_column(unique=True)  # idempotency key sent to the provider
+    amount: Mapped[int] = mapped_column(BigInteger)
+    method: Mapped[str]  # upi | bank | none
+    to: Mapped[str]  # masked destination only
+    provider: Mapped[str]
+    provider_ref: Mapped[str | None]
+    status: Mapped[DisbursementStatus] = mapped_column(String, default=DisbursementStatus.PROCESSING)
+    reason: Mapped[str | None]
+    released_by: Mapped[str]
 
 
 class Event(Base):

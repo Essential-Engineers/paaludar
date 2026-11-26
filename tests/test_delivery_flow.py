@@ -10,7 +10,7 @@ from sqlalchemy import select
 from paaludar.api.main import app
 from paaludar.core.money import rupees
 from paaludar.db import SessionLocal
-from paaludar.models import Event, Group, Member
+from paaludar.models import Disbursement, Event, Group, Member
 from paaludar.seed import seed
 
 START = date(2026, 11, 25)
@@ -198,6 +198,35 @@ def test_statement_calls_and_vote(c):
     c.post(f"/payout-lines/{lines[M02]['line']}/resolve", json={"leader": LEADER, "note": "recounted with her, 4 tagged rejects are hers"})
     p, _ = _lines(c)
     assert p["status"] == "approved" and p["vote"]["passes"]
+    assert c.get("/ledger/verify").json()["intact"]
+
+
+def test_release_pays_each_member_once_and_retries_a_failed_one(c):
+    p, lines = _lines(c)
+    assert p["status"] == "approved"
+    release, retry = f"/orders/{c.oid}/groups/{G}/payout/release", f"/payout-lines/{lines[M05]['line']}/retry"
+    assert c.post(release, json={"actor": LEADER}).status_code == 409  # the federation holds the money
+    pay = {x["member"]: x["payment"] for x in c.post(release, json={"actor": FED}).json()["statements"]}
+    assert pay[M05]["status"] == "failed" and pay[M05]["reason"]  # her UPI ID is a failing one (seed)
+    assert pay[f"{G}-M04"]["method"] == "bank" and pay[f"{G}-M04"]["to"] == "XXXX0004 SIMB0000001"
+    assert all(v["status"] == "processed" for m, v in pay.items() if m != M05)
+    assert c.post(release, json={"actor": FED}).json()["status"] == "approved"  # not paid until everyone is
+    with SessionLocal() as s:
+        assert len(s.scalars(select(Disbursement)).all()) == len(lines)  # the second release paid nobody
+
+    assert c.post(retry, json={"actor": FED}).json()["payment"]["status"] == "failed"  # same account, same answer
+    account = f"/members/{M05}/payout-account"
+    assert c.put(account, json={"actor": M03, "upi_id": "rekha.k@okaxis"}).status_code == 409
+    assert c.put(account, json={"actor": LEADER, "bank_account": "12", "ifsc": "SBIN0008752"}).status_code == 409
+    assert c.put(account, json={"actor": M05, "upi_id": "rekha.k@okaxis"}).json()["to"] == "re***@okaxis"
+    paid = c.post(retry, json={"actor": FED}).json()["payment"]
+    assert paid["status"] == "processed" and paid["attempt"] == 3
+    assert _lines(c)[0]["status"] == "paid"
+    assert c.post(release, json={"actor": FED}).status_code == 409
+
+    with SessionLocal() as s:
+        payloads = str([e.payload for e in s.scalars(select(Event).where(Event.kind.like("%payout%")))])
+    assert "910000000004" not in payloads and "rekha.k@" not in payloads  # masked in the log
     assert c.get("/ledger/verify").json()["intact"]
 
 

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import calls, delivery, payouts, production, services
+from .. import calls, delivery, disbursements, payers, payouts, production, services
 from ..core.money import format_inr
 from ..db import get_session, settings
 from ..telephony import exotel
@@ -373,6 +373,37 @@ def set_pin(member_id: str, body: PinIn, s: DB):
         raise HTTPException(404, "member not found")
     _run(s, payouts.set_pin, m, body.pin, body.actor)
     return {"member": m.id, "pin_set": True}
+
+
+@app.post("/orders/{order_id}/groups/{group_id}/payout/release")
+def release_payout(order_id: int, group_id: str, body: Actor, s: DB):
+    """Pay each member (simulated payer in the prototype). Needs the group's approval."""
+    o = _order(s, order_id)
+    _run(s, disbursements.release, o, group_id, body.actor, payers.payer())
+    return payouts.payout_report(s, o, group_id)
+
+
+@app.post("/payout-lines/{line_id}/retry")
+def retry_payment(line_id: int, body: Actor, s: DB):
+    line = _line(s, line_id)
+    _run(s, disbursements.retry, line, body.actor, payers.payer())
+    return payouts.statement(line)
+
+
+class AccountIn(BaseModel):
+    actor: str
+    upi_id: str | None = None
+    bank_account: str | None = None
+    ifsc: str | None = None
+
+
+@app.put("/members/{member_id}/payout-account")
+def set_payout_account(member_id: str, body: AccountIn, s: DB):
+    m = s.get(Member, member_id)
+    if m is None:
+        raise HTTPException(404, "member not found")
+    d = _run(s, disbursements.set_account, m, body.actor, body.upi_id, body.bank_account, body.ifsc)
+    return {"member": m.id, "method": d.method, "to": d.masked}
 
 
 # ---- real phone calls (Exotel) ----

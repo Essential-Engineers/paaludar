@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from .core import payout as core
 from .core import pin
 from .core.money import format_inr
+from .disbursements import paid_view
 from .models import Delivery, Group, Handover, Member, Order, Payout, PayoutLine, PayoutStatus
 from .services import WorkflowError, record
 
@@ -162,7 +163,7 @@ def statement(line: PayoutLine) -> dict:
         "member": line.member_id, "made": line.made, "paid_pieces": line.accepted,
         "not_paid": line.made - line.accepted, "share": line.share, "share_inr": format_inr(line.share),
         "per_piece_inr": format_inr(line.share // line.accepted) if line.accepted else None,
-        "line": line.id, "heard": line.heard, "vote": line.vote,
+        "line": line.id, "heard": line.heard, "vote": line.vote, "payment": paid_view(line),
     }
 
 

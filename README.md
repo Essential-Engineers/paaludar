@@ -42,6 +42,8 @@ src/paaludar/
   production.py week 2: check-ins, absences, moves, quality checks
   delivery.py  week 3: handover to the leader, buyer's receipt, closing a group's delivery
   payouts.py   week 3: group payout and each member's statement, from closed delivery numbers
+  disbursements.py  week 3: releasing an approved payout to each member's UPI or bank account
+  payers.py    who moves the money: the Payer interface and SimulatedPayer (no real money)
   calls.py     dialog <-> database; a telephony adapter only plays text and posts input
   telephony/   Exotel dialling, AgentStream websocket bridge, audio endpointer (docs/telephony-exotel.md)
   api/public.py the only app exposed to the internet: Exotel stream and status callback
@@ -102,8 +104,27 @@ approve; the payout is approved when more than half of the members on it approve
 is open. A leader can resolve a dispute after talking to her. Demo: `scripts/demo_setup.py --stage
 voting`, then `scripts/dial.py statement SIM-SHG-03-M02 1 --to <phone>`, PIN 1234.
 
+Paying members (simulated): once the group approves, a federation office bearer releases the payout.
+Each member is paid her share to her UPI ID, or to her bank account (account number and IFSC) if she
+has none. The payer is simulated: no provider account and no real money. Outcomes depend only on the
+destination, so a demo is repeatable, and a real provider (RazorpayX, Cashfree Payouts) slots in as
+another `Payer`. Each attempt carries an idempotency key, and the database allows one live attempt
+per member, so releasing twice never pays twice. A failed payment is retried with a new key after her
+leader or she fixes the account. The payout is PAID only when every member is paid. Account numbers
+and UPI IDs are masked in events and responses. Demo:
+
+```
+uv run python scripts/demo_setup.py --stage deciding --groups SIM-SHG-03 SIM-SHG-01  # one approval short
+uv run python scripts/dial.py statement SIM-SHG-03-M02 1 --to <phone>               # PIN 1234, say yes
+uv run python scripts/release.py 1 SIM-SHG-03                                        # M05's UPI fails
+uv run python scripts/release.py 1 SIM-SHG-03 --fix SIM-SHG-03-M05 --upi rekha.k@okaxis  # retry: paid
+```
+
+The deciding stage works once: after the yes the payout is approved and statement calls stop, so
+run `demo_setup` again to repeat it.
+
 Next:
-- Week 3: UPI test payout after approval
+- Advance offer against a confirmed order (week 3; needs who offers it and on what terms)
 - Pickup delay on calls, and Kannada prompt review
 - Speech: test on real phone recordings (docs/speech-sarvam.md)
 - Vision checker on Lyzr behind `production.Checker` (today `ManualChecker` sends every photo to the leader)

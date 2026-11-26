@@ -26,6 +26,14 @@ GROUPS = [
 ]
 
 
+def _account(i: int, n: int) -> dict:
+    """M04 of each group has only a bank account; M05's UPI ID is one the simulated payer fails
+    (see payers.SimulatedPayer), so the demo shows a failed payment being fixed and retried."""
+    if i == 4:
+        return {"upi_id": None, "bank_account": f"9100{n:08d}", "bank_ifsc": "SIMB0000001"}
+    return {"upi_id": f"failure{n:02d}@testupi" if i == 5 else f"sim{n:02d}@testupi"}
+
+
 SIM_PIN = "1234"  # every simulated member; real members set theirs at onboarding
 
 
@@ -47,7 +55,7 @@ def seed() -> None:
                 measured = None if delivered == 0 else rng.randint(lo, hi)
                 m = Member(
                     id=f"{gid}-M{i + 1:02d}", group_id=gid, name=FIRST_NAMES[n - 1],
-                    phone=f"+9190000{n:05d}", language=lang, upi_id=f"sim{n:02d}@testupi",
+                    phone=f"+9190000{n:05d}", language=lang, **_account(i + 1, n),
                     declared_rate=declared, measured_rate=measured, pin_hash=sim_pin,
                     reliability_bp=9000 if delivered == 0 else rng.randint(8200, 9800),
                 )

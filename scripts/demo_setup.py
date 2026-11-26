@@ -4,6 +4,12 @@ every member's share accepted. Prints the order id for calls and the simulator.
   uv run python scripts/demo_setup.py
   uv run python scripts/demo_setup.py --stage voting   # also: Hindi group delivered, payout vote open
   uv run python scripts/demo_setup.py --stage voting --groups SIM-SHG-03 SIM-SHG-01   # and a Kannada one
+  uv run python scripts/demo_setup.py --stage deciding   # voting, and one approval short of a majority
+
+With --stage deciding, simulated members (not M02) have heard their statements and approved, one
+short of a majority, so M02's yes on a live statement call approves the payout. Then the federation
+releases it: scripts/release.py <order> <group>. M05's simulated UPI ID fails; fix and retry with
+scripts/release.py <order> <group> --fix <group>-M05 --upi <id>. Works once: rerun this to repeat.
 
 With --stage voting, each group (default SIM-SHG-03) hands everything in (the leader sends back 4 of M03's), the buyer
 rejects 10 untagged, the group is closed, its payout prepared (10% fund) and the vote opened, so
@@ -15,7 +21,13 @@ from datetime import date
 
 from fastapi.testclient import TestClient
 
+from sqlalchemy import select
+
+from paaludar import payouts
 from paaludar.api.main import app
+from paaludar.core.payout import Vote
+from paaludar.db import SessionLocal
+from paaludar.models import Payout
 from paaludar.core.money import rupees
 from paaludar.seed import seed
 
@@ -43,9 +55,22 @@ def to_voting(c: TestClient, oid: int, g: str) -> None:
         print(f"  {x['member']} {x['name']}: made {x['made']}, paid {x['paid_pieces']}, Rs {x['share_inr']}")
 
 
+def almost_approved(oid: int, g: str) -> None:
+    """Simulated approvals, one short of a majority. Each goes through the same rules as a call:
+    she hears her statement first. M02 is left for the live call."""
+    with SessionLocal.begin() as s:
+        p = s.scalars(select(Payout).where(Payout.order_id == oid, Payout.group_id == g)).one()
+        others = [ln for ln in p.lines if ln.member_id != f"{g}-M02"]
+        for ln in others[:len(p.lines) // 2]:
+            payouts.mark_heard(s, ln, via="sim")
+            payouts.record_vote(s, ln, Vote.APPROVE, via="sim")
+        r = payouts.tally(p)
+    print(f"  {r.approvals} of {r.eligible} approved (simulated); {g}-M02's yes decides it")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stage", choices=["production", "voting"], default="production")
+    ap.add_argument("--stage", choices=["production", "voting", "deciding"], default="production")
     ap.add_argument("--groups", nargs="+", choices=GROUPS, default=["SIM-SHG-03"], help="groups taken to voting")
     args = ap.parse_args()
     seed()
@@ -64,6 +89,8 @@ if __name__ == "__main__":
     for a in c.get(f"/orders/{oid}").json()["assignments"]:
         c.post(f"/assignments/{a['id']}/respond", json={"accept": a["proposed"]})
     print(f"order {oid} in production; members accepted their shares")
-    if args.stage == "voting":
+    if args.stage in ("voting", "deciding"):
         for g in args.groups:
             to_voting(c, oid, g)
+            if args.stage == "deciding":
+                almost_approved(oid, g)
