@@ -18,6 +18,7 @@ import time
 from fastapi import WebSocket, WebSocketDisconnect
 
 from .. import calls, speech
+from ..core.pin import PIN_LENGTH
 from ..db import SessionLocal
 from ..ivr import dialog
 from ..models import Call
@@ -47,6 +48,7 @@ class Bridge:
         self.listen_deadline: float | None = None
         self.endpointer = audio.Endpointer()
         self.wants_number = False
+        self.secret = False  # waiting for a PIN: keypad only, nothing logged, no audio to the recogniser
 
     # ---- sending ----
 
@@ -67,7 +69,7 @@ class Bridge:
 
     # ---- answers ----
 
-    def _input(self, digits: str | None, heard: str | None) -> tuple[dialog.Turn, bool]:
+    def _input(self, digits: str | None, heard: str | None) -> tuple[dialog.Turn, bool, bool]:
         with SessionLocal() as s:
             call = s.get(Call, self.call_id)
             try:
@@ -77,14 +79,14 @@ class Bridge:
                 s.rollback()
                 log.warning("call %s: %s", self.call_id, e)
                 from ..ivr.scripts import say as prompt
-                return dialog.Turn(prompt(self.lang, "goodbye_retry"), done=True), False
+                return dialog.Turn(prompt(self.lang, "goodbye_retry"), done=True), False, False
             log.info("call %s -> %s", self.call_id, call.state["state"])
-            return turn, dialog.wants_number(call.state)
+            return turn, dialog.wants_number(call.state), dialog.is_secret(call.state)
 
     async def answer(self, digits: str | None = None, heard: str | None = None) -> None:
         self.mode = "busy"
         self.digits, self.digit_deadline, self.listen_deadline = "", None, None
-        turn, self.wants_number = await asyncio.to_thread(self._input, digits, heard)
+        turn, self.wants_number, self.secret = await asyncio.to_thread(self._input, digits, heard)
         if turn.listen:
             self._listen()
             return
@@ -114,6 +116,7 @@ class Bridge:
                 if call:
                     self.call_id, self.lang = call.id, call.state["lang"]
                     self.wants_number = dialog.wants_number(call.state)
+                    self.secret = dialog.is_secret(call.state)
                     first = call.state["say"]
                     pre = service.greeting_path(call.id)
                     break
@@ -129,7 +132,7 @@ class Bridge:
             await self.say(first)
 
     async def on_dtmf(self, digit: str) -> None:
-        log.info("call %s key %r (%s)", self.call_id, digit, self.mode)
+        log.info("call %s key %r (%s)", self.call_id, "*" * len(digit) if self.secret else digit, self.mode)
         if self.mode == "busy" or self.ending:
             return
         if self.mode == "playing":  # barge-in: she already knows what to press
@@ -145,9 +148,11 @@ class Bridge:
         else:
             self.digits += digit
             self.digit_deadline = time.monotonic() + DIGIT_PAUSE_S
+            if self.secret and len(self.digits) == PIN_LENGTH:
+                await self.answer(digits=self.digits)
 
     async def on_media(self, payload: str) -> None:
-        if self.mode != "listening" or self.digits:
+        if self.mode != "listening" or self.digits or self.secret:
             return
         pcm = base64.b64decode(payload)
         for i in range(0, len(pcm) - audio.FRAME_BYTES + 1, audio.FRAME_BYTES):

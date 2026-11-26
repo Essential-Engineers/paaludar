@@ -94,8 +94,16 @@ and the group fund (a share of what is left, default 10%) gives the labour pool,
 Each statement shows pieces made, paid, not paid, her share and the per-piece rate. Re-preparable
 until voting starts.
 
+Statement call and vote: the leader opens the vote, which freezes the statements. Each member is
+called, keys her 4-digit PIN (keypad only: no audio goes to the speech service and digits are never
+logged; 3 tries per call, locked after 5 in a row until her leader resets it), hears her statement
+in rupees and paise, and says yes, no or "again". Only members who heard their own statement can
+approve; the payout is approved when more than half of the members on it approve and no dispute
+is open. A leader can resolve a dispute after talking to her. Demo: `scripts/demo_setup.py --stage
+voting`, then `scripts/dial.py statement SIM-SHG-03-M02 1 --to <phone>`, PIN 1234.
+
 Next:
-- Week 3: statement call with PIN, phone vote, UPI test payout
+- Week 3: UPI test payout after approval
 - Pickup delay on calls, and Kannada prompt review
 - Speech: test on real phone recordings (docs/speech-sarvam.md)
 - Vision checker on Lyzr behind `production.Checker` (today `ManualChecker` sends every photo to the leader)

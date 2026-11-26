@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .core import payout as core
+from .core import pin
 from .core.money import format_inr
 from .models import Delivery, Group, Handover, Member, Order, Payout, PayoutLine, PayoutStatus
 from .services import WorkflowError, record
@@ -63,12 +64,105 @@ def prepare_payout(s: Session, order: Order, group_id: str, fund_bp: int, leader
     return p
 
 
+PIN_LOCK_AFTER = 5  # wrong PINs in a row, across calls, before the leader has to reset it
+
+
+def set_pin(s: Session, member: Member, new_pin: str, actor: str) -> None:
+    """At onboarding, or by her leader after a lock. The PIN itself is never recorded."""
+    if actor not in (member.id, member.group.leader_id):
+        raise WorkflowError("only the member or her group leader can set her PIN")
+    try:
+        member.pin_hash = pin.hash_pin(new_pin)
+    except ValueError as e:
+        raise WorkflowError(str(e)) from e
+    member.pin_failures = 0
+    record(s, "pin.set", actor, {"member": member.id})
+
+
+def pin_locked(member: Member) -> bool:
+    return member.pin_failures >= PIN_LOCK_AFTER
+
+
+def pin_failed(s: Session, member: Member) -> None:
+    member.pin_failures += 1
+    record(s, "pin.failed", member.id, {"member": member.id, "failures": member.pin_failures,
+                                        "locked": pin_locked(member)})
+
+
+def open_vote(s: Session, order: Order, group_id: str, leader: str) -> Payout:
+    """Freeze the statements and start the statement calls."""
+    p = _payout(s, order, group_id)
+    if p is None:
+        raise WorkflowError("payout not prepared")
+    if s.get(Group, group_id).leader_id != leader:
+        raise WorkflowError("only the group's leader can open the vote")
+    if p.status != PayoutStatus.DRAFT:
+        raise WorkflowError(f"payout is {p.status}")
+    p.status = PayoutStatus.VOTING
+    record(s, "payout.vote_opened", leader, {"order": order.id, "group": group_id, "members": len(p.lines)})
+    return p
+
+
+def _open_line(line: PayoutLine) -> Payout:
+    p = line.payout
+    if p.status != PayoutStatus.VOTING:
+        raise WorkflowError(f"payout is {p.status}; voting is not open")
+    return p
+
+
+def mark_heard(s: Session, line: PayoutLine, via: str) -> None:
+    _open_line(line)
+    line.heard = True
+    s.get(Member, line.member_id).pin_failures = 0
+    record(s, "statement.heard", line.member_id, {"payout": line.payout_id, "via": via})
+
+
+def tally(p: Payout) -> core.VoteResult:
+    return core.tally([ln.member_id for ln in p.lines],
+                      {ln.member_id: core.Vote(ln.vote) for ln in p.lines if ln.vote},
+                      {ln.member_id for ln in p.lines if ln.heard})
+
+
+def record_vote(s: Session, line: PayoutLine, vote: core.Vote, via: str) -> core.VoteResult:
+    """Her own vote, after hearing her own statement. She may change it while voting is open."""
+    p = _open_line(line)
+    if not line.heard:
+        raise WorkflowError("she has not heard her statement")
+    previous, line.vote, line.voted_via = line.vote, vote, via
+    record(s, "payout.vote", line.member_id, {"payout": p.id, "vote": vote, "replaces": previous, "via": via})
+    return _settle(s, p)
+
+
+def _settle(s: Session, p: Payout) -> core.VoteResult:
+    s.flush()
+    result = tally(p)
+    if result.passed:
+        p.status = PayoutStatus.APPROVED
+        record(s, "payout.approved", "group", {"payout": p.id, "approvals": result.approvals,
+                                               "eligible": result.eligible})
+    return result
+
+
+def resolve_dispute(s: Session, line: PayoutLine, leader: str, note: str) -> None:
+    """The leader has talked to her and she agrees the numbers stand. Her vote is cleared so
+    she can be called again. If the numbers were wrong, the payout has to be re-prepared."""
+    _open_line(line)
+    if s.get(Member, line.member_id).group.leader_id != leader:
+        raise WorkflowError("only her group leader can resolve her dispute")
+    if line.vote != core.Vote.DISPUTE:
+        raise WorkflowError("no open dispute")
+    line.vote = None
+    record(s, "payout.dispute_resolved", leader, {"payout": line.payout_id, "member": line.member_id, "note": note})
+    _settle(s, line.payout)
+
+
 def statement(line: PayoutLine) -> dict:
     """What a member hears and sees. Per-piece rate is shown for her to check, never used to compute."""
     return {
         "member": line.member_id, "made": line.made, "paid_pieces": line.accepted,
         "not_paid": line.made - line.accepted, "share": line.share, "share_inr": format_inr(line.share),
         "per_piece_inr": format_inr(line.share // line.accepted) if line.accepted else None,
+        "line": line.id, "heard": line.heard, "vote": line.vote,
     }
 
 
@@ -77,10 +171,13 @@ def payout_report(s: Session, order: Order, group_id: str) -> dict:
     if p is None:
         raise WorkflowError("payout not prepared")
     names = dict(s.execute(select(Member.id, Member.name).where(Member.group_id == group_id)).all())
+    result = tally(p)
     return {
         "group": group_id, "status": p.status, "prepared_by": p.prepared_by,
         "received": p.received, "material": p.material, "overhead": p.overhead, "fund_bp": p.fund_bp,
         "group_fund": p.group_fund, "labour_pool": p.labour_pool,
         "inr": {k: format_inr(getattr(p, k)) for k in ("received", "material", "overhead", "group_fund", "labour_pool")},
         "statements": [statement(ln) | {"name": names.get(ln.member_id)} for ln in p.lines],
+        "vote": {"approvals": result.approvals, "eligible": result.eligible, "disputes": result.disputes,
+                 "passes": result.passed, "reason": result.reason},
     }

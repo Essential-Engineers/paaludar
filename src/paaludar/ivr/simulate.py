@@ -35,11 +35,11 @@ def _voice_in(raw: str, lang: str) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("flow", choices=["checkin", "accept", "offer"])
+    ap.add_argument("flow", choices=["checkin", "accept", "offer", "statement"])
     ap.add_argument("member")
     ap.add_argument("order", type=int)
     ap.add_argument("--day", type=date.fromisoformat, default=date.today())
-    ap.add_argument("--ref", type=int, help="assignment id (accept) or transfer id (offer)")
+    ap.add_argument("--ref", type=int, help="assignment id (accept), transfer id (offer) or payout line id (statement)")
     ap.add_argument("--voice", action="store_true", help="synthesise prompts; accept @file.wav and ~text replies")
     args = ap.parse_args()
 

@@ -41,6 +41,21 @@ PROMPTS: dict[str, dict[str, str]] = {
         "bad_input_2": "Sorry, I still did not get it.",
         "no_input": "Hello, can you hear me?",
         "goodbye_retry": "It seems we cannot talk right now. I will call again in a little while. Thank you.",
+        "statement_ask": "Namaste {name}! This is Paaludar. Your account for the {product} order is ready. "
+                         "To hear it, key your four-digit PIN.",
+        "statement_reask": "Please key your four-digit PIN.",
+        "pin_wrong": "That PIN is not right.",
+        "pin_keypad": "Please do not say your PIN aloud. Key it on the phone.",
+        "pin_locked": "The PIN was wrong too many times. Please ask your group leader for help. Thank you.",
+        "statement_body": "You handed in {made} pieces. You are paid for {paid}, so your share is {amount}.",
+        "statement_rejects": "{not_paid} are not paid: they were rejected, or the buyer did not need them.",
+        "vote_ask": "Is this account right? Say yes, or say no if something is wrong. To hear it again, say again.",
+        "vote_reask": "Is this account right? Just say yes or no.",
+        "hint_vote": "Press 1 if it is right, 2 if something is wrong, 3 to hear it again.",
+        "vote_yes": "Thank you. When most of your group agrees, the money will be sent to your UPI.",
+        "vote_no": "Noted. Your leader will check your account and call you. Thank you.",
+        "money": "{r} rupees",
+        "money_paise": "{r} rupees {p} paise",
     },
     "kn": {
         "checkin_ask": "ನಮಸ್ಕಾರ {name} ಅವರೇ! ನಾನು ಪಾಲುದಾರ್ ಇಂದ ಮಾತಾಡ್ತಿದ್ದೀನಿ. {product} ಕೆಲಸ ಹೇಗೆ ನಡೀತಿದೆ? "
@@ -76,6 +91,21 @@ PROMPTS: dict[str, dict[str, str]] = {
         "bad_input_2": "ಕ್ಷಮಿಸಿ, ಇನ್ನೂ ಅರ್ಥ ಆಗಲಿಲ್ಲ.",
         "no_input": "ಹಲೋ, ಕೇಳಿಸ್ತಿದೆಯಾ?",
         "goodbye_retry": "ಈಗ ಮಾತಾಡೋಕೆ ಆಗ್ತಿಲ್ಲ ಅನ್ಸುತ್ತೆ. ಸ್ವಲ್ಪ ಹೊತ್ತಲ್ಲಿ ಮತ್ತೆ ಕರೆ ಮಾಡ್ತೀನಿ. ಧನ್ಯವಾದಗಳು.",
+        "statement_ask": "ನಮಸ್ಕಾರ {name} ಅವರೇ! ಪಾಲುದಾರ್ ಇಂದ ಮಾತಾಡ್ತಿದ್ದೀನಿ. {product} ಆರ್ಡರ್‌ನ ನಿಮ್ಮ ಲೆಕ್ಕ ಸಿದ್ಧವಾಗಿದೆ. "
+                         "ಕೇಳಲು ನಿಮ್ಮ ನಾಲ್ಕು ಅಂಕಿಯ ಪಿನ್ ಒತ್ತಿ.",
+        "statement_reask": "ನಿಮ್ಮ ನಾಲ್ಕು ಅಂಕಿಯ ಪಿನ್ ಒತ್ತಿ.",
+        "pin_wrong": "ಪಿನ್ ಸರಿ ಇಲ್ಲ.",
+        "pin_keypad": "ಪಿನ್ ಅನ್ನು ಜೋರಾಗಿ ಹೇಳಬೇಡಿ. ಫೋನ್‌ನಲ್ಲಿ ಒತ್ತಿ.",
+        "pin_locked": "ಪಿನ್ ತುಂಬಾ ಸಲ ತಪ್ಪಾಯಿತು. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಗುಂಪಿನ ಲೀಡರ್ ಸಹಾಯ ಕೇಳಿ. ಧನ್ಯವಾದಗಳು.",
+        "statement_body": "ನೀವು {made} ಕೊಟ್ಟಿದ್ದೀರಿ. ಅದರಲ್ಲಿ {paid} ಕ್ಕೆ ಹಣ ಸಿಗುತ್ತೆ, ನಿಮ್ಮ ಪಾಲು {amount}.",
+        "statement_rejects": "{not_paid} ಕ್ಕೆ ಹಣ ಇಲ್ಲ: ಅವು ತಿರಸ್ಕಾರವಾದವು, ಅಥವಾ ಖರೀದಿದಾರರಿಗೆ ಬೇಕಾಗಿರಲಿಲ್ಲ.",
+        "vote_ask": "ಈ ಲೆಕ್ಕ ಸರಿನಾ? ಸರಿ ಇದ್ದರೆ ಹೌದು ಅನ್ನಿ, ತಪ್ಪಿದ್ದರೆ ಇಲ್ಲ ಅನ್ನಿ. ಮತ್ತೆ ಕೇಳಲು ಮತ್ತೊಮ್ಮೆ ಅನ್ನಿ.",
+        "vote_reask": "ಈ ಲೆಕ್ಕ ಸರಿನಾ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಅಂತ ಹೇಳಿ.",
+        "hint_vote": "ಸರಿ ಇದ್ದರೆ 1, ತಪ್ಪಿದ್ದರೆ 2, ಮತ್ತೆ ಕೇಳಲು 3 ಒತ್ತಿ.",
+        "vote_yes": "ಧನ್ಯವಾದಗಳು. ಗುಂಪಿನ ಹೆಚ್ಚಿನವರು ಒಪ್ಪಿದ ಮೇಲೆ ಹಣ ನಿಮ್ಮ ಯುಪಿಐಗೆ ಬರುತ್ತೆ.",
+        "vote_no": "ಸರಿ, ಬರೆದುಕೊಂಡೆ. ನಿಮ್ಮ ಲೀಡರ್ ನಿಮ್ಮ ಲೆಕ್ಕ ನೋಡಿ ಕರೆ ಮಾಡ್ತಾರೆ. ಧನ್ಯವಾದಗಳು.",
+        "money": "{r} ರೂಪಾಯಿ",
+        "money_paise": "{r} ರೂಪಾಯಿ {p} ಪೈಸೆ",
     },
     "hi": {
         "checkin_ask": "नमस्ते {name} जी! मैं पालुदार से बोल रही हूँ. {product} का काम कैसा चल रहा है? "
@@ -111,6 +141,21 @@ PROMPTS: dict[str, dict[str, str]] = {
         "bad_input_2": "माफ़ कीजिए, फिर से समझ नहीं आया.",
         "no_input": "हैलो, क्या आप सुन पा रही हैं?",
         "goodbye_retry": "लगता है अभी बात नहीं हो पा रही. हम थोड़ी देर में फिर कॉल करेंगे. धन्यवाद.",
+        "statement_ask": "नमस्ते {name} जी! मैं पालुदार से बोल रही हूँ. {product} के ऑर्डर का आपका हिसाब तैयार है. "
+                         "सुनने के लिए अपना चार अंकों का पिन दबाइए.",
+        "statement_reask": "अपना चार अंकों का पिन दबाइए.",
+        "pin_wrong": "यह पिन सही नहीं है.",
+        "pin_keypad": "पिन बोलकर मत बताइए, फ़ोन पर दबाइए.",
+        "pin_locked": "पिन कई बार गलत हुआ. अपनी समूह लीडर से मदद लीजिए. धन्यवाद.",
+        "statement_body": "आपने {made} जमा किए. उनमें से {paid} के पैसे मिलेंगे, तो आपका हिस्सा {amount} है.",
+        "statement_rejects": "{not_paid} के पैसे नहीं बने: वे रिजेक्ट हुए, या खरीदार को उनकी ज़रूरत नहीं थी.",
+        "vote_ask": "क्या यह हिसाब सही है? सही है तो हाँ बोलिए, कुछ गलत लगे तो ना बोलिए. फिर से सुनना हो तो दोबारा बोलिए.",
+        "vote_reask": "क्या यह हिसाब सही है? बस हाँ या ना बोल दीजिए.",
+        "hint_vote": "सही है तो 1, गलत है तो 2, फिर से सुनने के लिए 3 दबाइए.",
+        "vote_yes": "धन्यवाद. समूह में ज़्यादातर लोगों की हाँ आने पर पैसे आपके यूपीआई में भेजे जाएँगे.",
+        "vote_no": "ठीक है, लिख लिया. आपकी लीडर आपका हिसाब देखकर आपको कॉल करेंगी. धन्यवाद.",
+        "money": "{r} रुपये",
+        "money_paise": "{r} रुपये {p} पैसे",
     },
 }
 
@@ -134,6 +179,8 @@ REASON_WORDS = {
     "3": {"शादी", "कार्यक्रम", "परिवार", "ಮದುವೆ", "ಕಾರ್ಯಕ್ರಮ", "ಕಾರ್ಯಕ್ರಮವಾ", "ಕುಟುಂಬ", "wedding", "family", "function"},
     "4": {"और", "दूसरा", "ಬೇರೆ", "other", "else"},
 }
+# "Say it again" during the statement vote
+REPEAT_WORDS = {"दोबारा", "फिर", "ಮತ್ತೊಮ್ಮೆ", "ಮತ್ತೆ", "again", "repeat"}
 # "I need days off" said instead of a count
 ABSENT_WORDS = {"छुट्टी", "छुट्टियां", "ರಜೆ", "ರಜಾ", "leave", "holiday", "off"}
 
@@ -147,3 +194,9 @@ def say(lang: str, key: str, **values) -> str:
 
 def product_name(product: str, lang: str) -> str:
     return PRODUCTS.get(product, {}).get(lang, product)
+
+
+def money(lang: str, paise: int) -> str:
+    """Rupees and paise as separate numbers, so TTS says "8870 rupees 25 paise", not "point two five"."""
+    r, p = divmod(paise, 100)
+    return say(lang, "money_paise", r=r, p=p) if p else say(lang, "money", r=r)

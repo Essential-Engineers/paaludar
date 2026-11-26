@@ -9,12 +9,13 @@ service layer to apply.
 from dataclasses import dataclass
 
 from . import numbers
-from .scripts import ABSENCE_REASONS, ABSENT_WORDS, REASON_WORDS, say
+from .scripts import ABSENCE_REASONS, ABSENT_WORDS, REASON_WORDS, REPEAT_WORDS, money, say
 
 MAX_TRIES = 2
 MAX_IGNORED = 2  # filler sounds ("hmm") in a row that are ignored before they count as a miss
 MAX_FILLER_WORDS = 2  # longer speech that we cannot use is a miss, not a filler
 MAX_ABSENT_DAYS = 30
+MAX_PIN_TRIES = 3  # per call; the service layer also locks after repeated failures across calls
 
 
 @dataclass
@@ -81,6 +82,10 @@ def _confirm(call: dict, digits: str | None, speech: str | None) -> tuple[str | 
     return _key(digits, speech), None
 
 
+def _wants_repeat(speech: str | None) -> bool:
+    return bool(speech) and bool(_words(speech) & REPEAT_WORDS)
+
+
 def _wants_leave(speech: str | None) -> bool:
     return bool(speech) and numbers.parse(speech) is None and bool(_words(speech) & ABSENT_WORDS)
 
@@ -114,12 +119,18 @@ def _finish(call: dict, key: str, effect: tuple[str, dict] | None, **values) -> 
     return Turn(say(call["lang"], key, **values), done=True, effect=effect)
 
 
-NUMBER_STATES = {"count", "absent_days", "fewer"}  # multi-digit answers, ended by # or a pause
+NUMBER_STATES = {"count", "absent_days", "fewer", "pin"}  # multi-digit answers, ended by # or a pause
+SECRET_STATES = {"pin"}  # keypad only: no audio to the speech service, digits never logged
+PIN_OK, PIN_BAD = "pin:ok", "pin:bad"  # calls.call_input checks the PIN and passes only the result
 
 
 def wants_number(call: dict) -> bool:
     """True when the call is waiting for a count; otherwise a single key answers."""
     return call["state"] in NUMBER_STATES
+
+
+def is_secret(call: dict) -> bool:
+    return call["state"] in SECRET_STATES
 
 
 def _usable(call: dict, speech: str) -> bool:
@@ -130,6 +141,8 @@ def _usable(call: dict, speech: str) -> bool:
         return _reason(None, speech) is not None
     if st == "confirm":
         return numbers.parse(speech) is not None or _key(None, speech) is not None
+    if st == "vote":
+        return _wants_repeat(speech) or _key(None, speech) is not None
     return _key(None, speech) is not None
 
 
@@ -151,9 +164,12 @@ def step(call: dict, digits: str | None = None, speech: str | None = None) -> Tu
     if call["state"] != "start":
         if digits is None and speech is None:
             return _retry(call, "no_input")
+        if digits is None and is_secret(call):  # she said her PIN aloud: ask for the keypad, no penalty
+            return Turn(" ".join([say(call["lang"], "pin_keypad"), say(call["lang"], "statement_reask")]))
         if digits is None and _filler(call, speech):
             return Turn("", listen=True)
-    return {"checkin": _checkin, "accept": _accept, "offer": _offer}[call["flow"]](call, digits, speech)
+    flows = {"checkin": _checkin, "accept": _accept, "offer": _offer, "statement": _statement}
+    return flows[call["flow"]](call, digits, speech)
 
 
 def _checkin(call, digits, speech) -> Turn:
@@ -246,5 +262,42 @@ def _offer(call, digits, speech) -> Turn:
             return _finish(call, "offer_yes", ("transfer", {"accept": True}), n=c["n"])
         if k == "2":
             return _finish(call, "offer_no", ("transfer", {"accept": False}))
+        return _retry(call)
+    raise ValueError(f"bad state {st}")
+
+
+def _statement_text(call: dict) -> str:
+    c, lang = call["ctx"], call["lang"]
+    parts = [say(lang, "statement_body", made=c["made"], paid=c["paid"], amount=money(lang, c["share"]))]
+    if c["made"] > c["paid"]:
+        parts.append(say(lang, "statement_rejects", not_paid=c["made"] - c["paid"]))
+    return " ".join(parts)
+
+
+def _statement(call, digits, speech) -> Turn:
+    """PIN, then her statement, then her vote. The PIN is checked by the caller (calls.call_input)."""
+    c, st = call["ctx"], call["state"]
+    if st == "start":
+        call["data"]["pin_fails"] = 0
+        return _ask(call, "pin", "statement_ask", retry="statement_reask", name=c["name"], product=c["product"])
+    if st == "pin":
+        if digits == PIN_OK:
+            turn = _ask(call, "vote", "vote_ask", retry="vote_reask", hint="hint_vote")
+            return Turn(_statement_text(call) + " " + turn.say, effect=("statement.heard", {}))
+        call["data"]["pin_fails"] += 1
+        if call["data"]["pin_fails"] >= MAX_PIN_TRIES:
+            call["state"] = "done"
+            return Turn(say(call["lang"], "pin_locked"), done=True, effect=("pin.failed", {}))
+        call["state"], call["tries"] = "pin", 0
+        return Turn(say(call["lang"], "pin_wrong") + " " + say(call["lang"], "statement_reask"),
+                    effect=("pin.failed", {}))
+    if st == "vote":
+        if digits == "3" or (not digits and _wants_repeat(speech)):
+            return Turn(_statement_text(call) + " " + say(call["lang"], "vote_reask"))
+        k = _key(digits, speech)
+        if k == "1":
+            return _finish(call, "vote_yes", ("vote", {"vote": "approve"}))
+        if k == "2":
+            return _finish(call, "vote_no", ("vote", {"vote": "dispute"}))
         return _retry(call)
     raise ValueError(f"bad state {st}")

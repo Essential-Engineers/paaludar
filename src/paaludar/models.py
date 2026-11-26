@@ -39,6 +39,7 @@ class Member(Base):
     language: Mapped[str] = mapped_column(default="kn")  # kn | hi
     upi_id: Mapped[str | None]
     pin_hash: Mapped[str | None]
+    pin_failures: Mapped[int] = mapped_column(default=0)  # wrong PINs since the last right one
     declared_rate: Mapped[int]  # pieces/day she said at onboarding
     measured_rate: Mapped[int | None]  # pieces/day from trial batch and real orders
     reliability_bp: Mapped[int] = mapped_column(default=9000)
@@ -243,7 +244,8 @@ class Payout(Base):
     labour_pool: Mapped[int] = mapped_column(BigInteger)
     status: Mapped[PayoutStatus] = mapped_column(String, default=PayoutStatus.DRAFT)
     prepared_by: Mapped[str]
-    lines: Mapped[list["PayoutLine"]] = relationship(order_by="PayoutLine.member_id", cascade="all, delete-orphan")
+    lines: Mapped[list["PayoutLine"]] = relationship(back_populates="payout", order_by="PayoutLine.member_id",
+                                                      cascade="all, delete-orphan")
 
 
 class PayoutLine(Base):
@@ -254,9 +256,13 @@ class PayoutLine(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     payout_id: Mapped[int] = mapped_column(ForeignKey("payouts.id"))
     member_id: Mapped[str] = mapped_column(ForeignKey("members.id"))
+    payout: Mapped[Payout] = relationship(back_populates="lines")
     made: Mapped[int]  # handed in
     accepted: Mapped[int]  # paid pieces
     share: Mapped[int] = mapped_column(BigInteger)
+    heard: Mapped[bool] = mapped_column(default=False)  # she heard this statement after her PIN
+    vote: Mapped[str | None]  # core.payout.Vote
+    voted_via: Mapped[str | None]
 
 
 class Event(Base):

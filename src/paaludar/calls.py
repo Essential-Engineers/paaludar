@@ -7,10 +7,13 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import production, services
+from . import payouts, production, services
+from .core import pin
+from .core.payout import Vote
 from .ivr import dialog
 from .ivr.scripts import MONTHS, product_name
-from .models import Assignment, AssignmentStatus, Call, Member, Order, Transfer, TransferStatus
+from .models import (Assignment, AssignmentStatus, Call, Member, Order, PayoutLine, PayoutStatus, Transfer,
+                     TransferStatus)
 
 MIN_MAX_PER_DAY = 50  # a spoken count above max(3 x her rate, this) is treated as mis-heard
 
@@ -32,6 +35,17 @@ def _context(s: Session, flow: str, member: Member, order: Order, day: date, ref
         if t is None or t.to_member != member.id or t.status != TransferStatus.PROPOSED:
             raise services.WorkflowError("no open offer for this member")
         ctx |= {"giver": s.get(Member, t.from_member).name, "n": t.pieces}
+    elif flow == "statement":
+        line = s.get(PayoutLine, ref_id)
+        if line is None or line.member_id != member.id or line.payout.order_id != order.id:
+            raise services.WorkflowError("no statement for this member")
+        if line.payout.status != PayoutStatus.VOTING:
+            raise services.WorkflowError(f"payout is {line.payout.status}; voting is not open")
+        if not member.pin_hash:
+            raise services.WorkflowError("member has no PIN")
+        if payouts.pin_locked(member):
+            raise services.WorkflowError("PIN is locked; her leader must reset it")
+        ctx |= {"made": line.made, "paid": line.accepted, "share": line.share}
     else:
         raise services.WorkflowError(f"unknown flow {flow}")
     return ctx
@@ -54,6 +68,13 @@ def call_input(s: Session, call: Call, digits: str | None = None, speech: str | 
     if call.done:
         raise services.WorkflowError("call has ended")
     state = copy.deepcopy(call.state)  # reassign so SQLAlchemy sees the JSON change
+    if dialog.is_secret(state) and digits is not None:
+        # The PIN is checked here; the dialog and the stored call state only ever see right or wrong.
+        member = s.get(Member, call.member_id)
+        right = not payouts.pin_locked(member) and pin.check(digits.rstrip("#"), member.pin_hash)
+        if not right and member.pin_failures + 1 >= payouts.PIN_LOCK_AFTER:
+            state["data"]["pin_fails"] = dialog.MAX_PIN_TRIES - 1  # this miss locks her PIN: end the call
+        digits = dialog.PIN_OK if right else dialog.PIN_BAD
     turn = dialog.step(state, digits, speech)
     if turn.effect:
         _apply(s, call, *turn.effect)
@@ -73,6 +94,12 @@ def _apply(s: Session, call: Call, kind: str, data: dict) -> None:
         services.respond(s, s.get(Assignment, call.ref_id), data["accept"])
     elif kind == "transfer":
         production.respond_transfer(s, s.get(Transfer, call.ref_id), data["accept"])
+    elif kind == "pin.failed":
+        payouts.pin_failed(s, s.get(Member, call.member_id))
+    elif kind == "statement.heard":
+        payouts.mark_heard(s, s.get(PayoutLine, call.ref_id), via=f"call:{call.id}")
+    elif kind == "vote":
+        payouts.record_vote(s, s.get(PayoutLine, call.ref_id), Vote(data["vote"]), via=f"call:{call.id}")
     else:
         raise ValueError(f"unknown effect {kind}")
 

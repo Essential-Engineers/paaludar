@@ -14,7 +14,7 @@ from paaludar.api.main import app
 from paaludar.calls import start_call
 from paaludar.core.money import rupees
 from paaludar.db import SessionLocal, settings
-from paaludar.models import CheckIn
+from paaludar.models import CheckIn, Payout, PayoutLine, PayoutStatus
 from paaludar.seed import seed
 from paaludar.telephony import audio, exotel, service
 
@@ -151,6 +151,34 @@ def test_filler_is_ignored_and_pre_rendered_greeting_is_played(order_id, fake_sp
         _speak_into(ws, _tone(0.5, 4000) + _tone(1.0, 0))
         _played(ws)
     assert _made(order_id) == 21 and not replies
+
+
+def test_pin_is_keypad_only_and_never_logged(order_id, fake_speech, caplog, monkeypatch):
+    said, replies = fake_speech
+    replies += ["हाँ"]
+    heard = []
+    monkeypatch.setattr(speech, "hear", lambda wav, lang: (heard.append(1), replies.pop(0))[1])
+    with SessionLocal() as s:
+        p = Payout(order_id=order_id, group_id="SIM-SHG-01", received=0, material=0, overhead=0, fund_bp=0,
+                   group_fund=0, labour_pool=249_600, status=PayoutStatus.VOTING, prepared_by="SIM-SHG-01-M01")
+        p.lines = [PayoutLine(member_id=MEMBER, made=212, accepted=208, share=249_600)]
+        s.add(p)
+        s.flush()
+        call, _ = start_call(s, "statement", MEMBER, order_id, DAY, p.lines[0].id)
+        call.dialled, call.provider_sid = TEST_PHONE, "CA-PIN"
+        s.commit()
+    caplog.set_level("INFO", logger="paaludar.bridge")
+    with TestClient(app).websocket_connect("/exotel/stream") as ws:
+        _start(ws, "CA-PIN")
+        _played(ws)
+        _speak_into(ws, _tone(0.5, 4000) + _tone(1.0, 0))  # saying it aloud: never sent to the recogniser
+        for key in "1234":  # no # needed: four digits submit
+            ws.send_json({"event": "dtmf", "stream_sid": "S1", "dtmf": {"digit": key}})
+        _played(ws)
+        assert "2496" in said[-1] and heard == []
+        _speak_into(ws, _tone(0.5, 4000) + _tone(1.0, 0))
+        _played(ws)
+    assert heard == [1] and "1234" not in caplog.text and "'1'" not in caplog.text
 
 
 def test_barge_in_clears_queued_audio(order_id, fake_speech):

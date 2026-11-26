@@ -15,7 +15,7 @@ from ..db import get_session, settings
 from ..telephony import exotel
 from ..telephony import service as telephony
 from ..telephony.bridge import Bridge
-from ..models import Assignment, Call, Group, Order, QualityCheck, QualityDecision, Transfer
+from ..models import Assignment, Call, Group, Member, Order, PayoutLine, QualityCheck, QualityDecision, Transfer
 
 app = FastAPI(title="Paaludar", description="Bulk orders for SHG federations. Money in integer paise.")
 DB = Annotated[Session, Depends(get_session)]
@@ -190,11 +190,11 @@ def _turn_out(call: Call, turn) -> dict:
 
 
 class CallStart(BaseModel):
-    flow: str = Field(pattern="^(checkin|accept|offer)$")
+    flow: str = Field(pattern="^(checkin|accept|offer|statement)$")
     member_id: str
     order_id: int
     day: date | None = None
-    ref_id: int | None = None  # assignment id for accept, transfer id for offer
+    ref_id: int | None = None  # assignment id for accept, transfer id for offer, payout line id for statement
 
 
 @app.post("/calls")
@@ -329,6 +329,50 @@ def payout_report(order_id: int, group_id: str, s: DB):
         return payouts.payout_report(s, _order(s, order_id), group_id)
     except services.WorkflowError as e:
         raise HTTPException(404, str(e))
+
+
+class LeaderIn(BaseModel):
+    leader: str
+
+
+@app.post("/orders/{order_id}/groups/{group_id}/payout/vote")
+def open_vote(order_id: int, group_id: str, body: LeaderIn, s: DB):
+    o = _order(s, order_id)
+    _run(s, payouts.open_vote, o, group_id, body.leader)
+    return payouts.payout_report(s, o, group_id)
+
+
+def _line(s: Session, line_id: int) -> PayoutLine:
+    line = s.get(PayoutLine, line_id)
+    if line is None:
+        raise HTTPException(404, "statement not found")
+    return line
+
+
+class ResolveIn(BaseModel):
+    leader: str
+    note: str
+
+
+@app.post("/payout-lines/{line_id}/resolve")
+def resolve_dispute(line_id: int, body: ResolveIn, s: DB):
+    line = _line(s, line_id)
+    _run(s, payouts.resolve_dispute, line, body.leader, body.note)
+    return payouts.statement(line)
+
+
+class PinIn(BaseModel):
+    pin: str = Field(pattern=r"^\d{4}$")
+    actor: str
+
+
+@app.post("/members/{member_id}/pin")
+def set_pin(member_id: str, body: PinIn, s: DB):
+    m = s.get(Member, member_id)
+    if m is None:
+        raise HTTPException(404, "member not found")
+    _run(s, payouts.set_pin, m, body.pin, body.actor)
+    return {"member": m.id, "pin_set": True}
 
 
 # ---- real phone calls (Exotel) ----

@@ -2,8 +2,14 @@
 every member's share accepted. Prints the order id for calls and the simulator.
 
   uv run python scripts/demo_setup.py
+  uv run python scripts/demo_setup.py --stage voting   # also: Hindi group delivered, payout vote open
+
+With --stage voting, SIM-SHG-03 hands everything in (the leader sends back 4 of M03's), the buyer
+rejects 10 untagged, the group is closed, its payout prepared (10% fund) and the vote opened, so
+statement calls work: scripts/dial.py statement SIM-SHG-03-M02 <order> --to <phone>, PIN 1234.
 """
 
+import argparse
 from datetime import date
 
 from fastapi.testclient import TestClient
@@ -12,7 +18,34 @@ from paaludar.api.main import app
 from paaludar.core.money import rupees
 from paaludar.seed import seed
 
+VOTING_GROUP = "SIM-SHG-03"
+
+
+def to_voting(c: TestClient, oid: int) -> None:
+    g, leader, fed = VOTING_GROUP, f"{VOTING_GROUP}-M01", "SIM-CLF-01:office-bearer"
+    order = c.get(f"/orders/{oid}").json()
+    passed = 0
+    for a in order["assignments"]:
+        if a["member"].startswith(g) and a["accepted"]:
+            ok = a["accepted"] - (4 if a["member"] == f"{g}-M03" else 0)
+            passed += ok
+            c.post(f"/orders/{oid}/handovers", json={"member_id": a["member"], "handed_in": a["accepted"],
+                                                     "passed": ok, "leader": leader})
+    sent = min(passed, next(x["proposed"] for x in order["shares"] if x["group"] == g))
+    c.post(f"/orders/{oid}/groups/{g}/receipt", json={"day": date.today().isoformat(), "sent": sent,
+                                                      "accepted": sent - 10, "buyer_ref": "GRN-DEMO-1", "actor": fed})
+    c.post(f"/orders/{oid}/groups/{g}/close", json={"actor": fed})
+    c.post(f"/orders/{oid}/groups/{g}/payout", json={"leader": leader, "fund_bp": 1000})
+    p = c.post(f"/orders/{oid}/groups/{g}/payout/vote", json={"leader": leader}).json()
+    print(f"{g}: payout {p['status']}, labour pool Rs {p['inr']['labour_pool']}")
+    for x in p["statements"][:3]:
+        print(f"  {x['member']} {x['name']}: made {x['made']}, paid {x['paid_pieces']}, Rs {x['share_inr']}")
+
+
 if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--stage", choices=["production", "voting"], default="production")
+    args = ap.parse_args()
     seed()
     c = TestClient(app)
     today = date.today().isoformat()
@@ -29,3 +62,5 @@ if __name__ == "__main__":
     for a in c.get(f"/orders/{oid}").json()["assignments"]:
         c.post(f"/assignments/{a['id']}/respond", json={"accept": a["proposed"]})
     print(f"order {oid} in production; members accepted their shares")
+    if args.stage == "voting":
+        to_voting(c, oid)

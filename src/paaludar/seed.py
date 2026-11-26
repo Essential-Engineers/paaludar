@@ -5,6 +5,7 @@ Run: uv run python -m paaludar.seed
 
 import random
 
+from .core import pin
 from .db import SessionLocal, init_db
 from .models import Federation, Group, Member
 from .services import record
@@ -25,9 +26,13 @@ GROUPS = [
 ]
 
 
+SIM_PIN = "1234"  # every simulated member; real members set theirs at onboarding
+
+
 def seed() -> None:
     init_db(drop=True)
     rng = random.Random(8_1)
+    sim_pin = pin.hash_pin(SIM_PIN)  # hashed once: PBKDF2 is slow on purpose
     with SessionLocal.begin() as s:
         fed = Federation(id="SIM-CLF-01", name="Mandya Cluster Level Federation (simulated)")
         s.add(fed)
@@ -43,7 +48,7 @@ def seed() -> None:
                 m = Member(
                     id=f"{gid}-M{i + 1:02d}", group_id=gid, name=FIRST_NAMES[n - 1],
                     phone=f"+9190000{n:05d}", language=lang, upi_id=f"sim{n:02d}@testupi",
-                    declared_rate=declared, measured_rate=measured,
+                    declared_rate=declared, measured_rate=measured, pin_hash=sim_pin,
                     reliability_bp=9000 if delivered == 0 else rng.randint(8200, 9800),
                 )
                 s.add(m)

@@ -5,11 +5,12 @@ from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from paaludar.api.main import app
 from paaludar.core.money import rupees
 from paaludar.db import SessionLocal
-from paaludar.models import Group, Member
+from paaludar.models import Event, Group, Member
 from paaludar.seed import seed
 
 START = date(2026, 11, 25)
@@ -152,3 +153,75 @@ def test_payout_statements_from_closed_delivery(c):
     assert smaller_fund["labour_pool"] > p["labour_pool"] and len(smaller_fund["statements"]) == len(st)
     assert c.get(f"/orders/{c.oid}/groups/{GROUPS[1]}/payout").status_code == 404
     assert c.get("/ledger/verify").json()["intact"]
+
+
+def _statement_call(c, member, line):
+    r = c.post("/calls", json={"flow": "statement", "member_id": member, "order_id": c.oid,
+                               "day": "2026-12-16", "ref_id": line})
+    return r
+
+
+def _lines(c):
+    p = c.get(f"/orders/{c.oid}/groups/{G}/payout").json()
+    return p, {x["member"]: x for x in p["statements"]}
+
+
+def test_statement_calls_and_vote(c):
+    _, lines = _lines(c)
+    assert _statement_call(c, M02, lines[M02]["line"]).status_code == 409  # voting not open yet
+    assert c.post(f"/orders/{c.oid}/groups/{G}/payout/vote", json={"leader": M02}).status_code == 409
+    assert c.post(f"/orders/{c.oid}/groups/{G}/payout/vote", json={"leader": LEADER}).json()["status"] == "voting"
+    assert c.post(f"/orders/{c.oid}/groups/{G}/payout", json={"leader": LEADER}).status_code == 409  # frozen
+
+    # M02: wrong PIN, then right; hears her statement; disputes
+    call = _statement_call(c, M02, lines[M02]["line"]).json()
+    assert "ಪಿನ್" in call["say"]
+    assert "ಸರಿ ಇಲ್ಲ" in c.post(f"/calls/{call['call']}/input", json={"digits": "0000#"}).json()["say"]
+    t = c.post(f"/calls/{call['call']}/input", json={"digits": "1234"}).json()
+    assert f"{lines[M02]['share'] // 100} ರೂಪಾಯಿ" in t["say"]
+    assert c.post(f"/calls/{call['call']}/input", json={"speech": "ಇಲ್ಲ"}).json()["done"]
+    with SessionLocal() as s:
+        assert s.get(Member, M02).pin_failures == 0  # reset by the right PIN
+
+    # everyone else approves: still blocked by her dispute
+    for m, x in lines.items():
+        if m == M02:
+            continue
+        call = _statement_call(c, m, x["line"]).json()["call"]
+        c.post(f"/calls/{call}/input", json={"digits": "1234"})
+        c.post(f"/calls/{call}/input", json={"digits": "1"})
+    p, _ = _lines(c)
+    assert p["status"] == "voting" and p["vote"]["approvals"] == 9 and p["vote"]["disputes"] == [M02]
+
+    # her leader talks to her; the numbers stand; resolving the dispute settles the vote
+    assert c.post(f"/payout-lines/{lines[M02]['line']}/resolve", json={"leader": M03, "note": "x"}).status_code == 409
+    c.post(f"/payout-lines/{lines[M02]['line']}/resolve", json={"leader": LEADER, "note": "recounted with her, 4 tagged rejects are hers"})
+    p, _ = _lines(c)
+    assert p["status"] == "approved" and p["vote"]["passes"]
+    assert c.get("/ledger/verify").json()["intact"]
+
+
+def test_pin_locks_after_repeated_failures_and_leader_resets(c):
+    g = GROUPS[1]
+    leader = f"{g}-M01"
+    c.post(f"/orders/{c.oid}/groups/{g}/payout", json={"leader": leader})
+    p = c.post(f"/orders/{c.oid}/groups/{g}/payout/vote", json={"leader": leader}).json()
+    member, line = next((x["member"], x["line"]) for x in p["statements"] if x["member"] != leader)
+    ended = 0
+    for _ in range(2):  # 3 + 2 wrong PINs over two calls
+        call = _statement_call(c, member, line).json()["call"]
+        for _ in range(3):
+            t = c.post(f"/calls/{call}/input", json={"digits": "9999"}).json()
+            if t["done"]:
+                ended += 1
+                break
+    assert ended == 2
+    r = _statement_call(c, member, line)
+    assert r.status_code == 409 and "locked" in r.json()["detail"]
+    assert c.post(f"/members/{member}/pin", json={"pin": "5678", "actor": f"{GROUPS[0]}-M01"}).status_code == 409
+    assert c.post(f"/members/{member}/pin", json={"pin": "5678", "actor": leader}).status_code == 200
+    call = _statement_call(c, member, line).json()["call"]
+    assert not c.post(f"/calls/{call}/input", json={"digits": "5678"}).json()["done"]
+    with SessionLocal() as s:
+        payloads = [e.payload for e in s.scalars(select(Event).where(Event.kind.like("pin.%")))]
+    assert payloads and not any("5678" in str(x) or "9999" in str(x) for x in payloads)
