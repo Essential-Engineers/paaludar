@@ -31,3 +31,10 @@ def check(text: str, required: list[int | str]) -> tuple[bool, str]:
     if missing:
         return False, f"missing numbers {missing}"
     return True, "ok"
+
+
+def unsupported(text: str, source: list[int | str]) -> list[str]:
+    """Numbers in a model-written text that no source states. For text that need not repeat every
+    source number (a list of differences, a note), only this half of check() applies."""
+    allowed = {n for r in source for n in numbers_in(str(r))}
+    return [n for n in numbers_in(text) if n not in allowed]

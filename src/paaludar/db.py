@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     exotel_allowed_numbers: str = ""  # comma-separated; nothing else is ever dialled
     public_base_url: str = ""  # https tunnel to this server, for Exotel callbacks
     exotel_stream_token: str = ""  # if set, the Voicebot applet URL must carry ?token=<this>
+    lyzr_api_key: str = ""
+    lyzr_intake_agent_id: str = ""  # printed by scripts/lyzr_agents.py
+    lyzr_quality_agent_id: str = ""
+    lyzr_reader_agent_id: str = ""
 
 
 settings = Settings()

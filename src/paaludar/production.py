@@ -189,7 +189,7 @@ class Checker(Protocol):
 
 
 class ManualChecker:
-    """Used until a vision model is configured: every photo goes to the leader to compare by eye."""
+    """Used when no vision agent is configured (quality.LyzrChecker): every photo goes to the leader to compare by eye."""
 
     name = "manual"
 

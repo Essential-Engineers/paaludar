@@ -44,6 +44,9 @@ src/paaludar/
   delivery.py  week 3: handover to the leader, buyer's receipt, closing a group's delivery
   payouts.py   week 3: group payout and each member's statement, from closed delivery numbers
   disbursements.py  week 3: releasing an approved payout to each member's UPI or bank account
+  intake.py    a purchase order (text, voice note or photo) read into draft order fields, each checked against the source
+  quality.py   the photo check: a Lyzr vision agent lists how a piece differs from the sample; the leader decides
+  lyzr.py      Lyzr Agent Studio client (agents, chat, image upload); scripts/lyzr_agents.py creates the agents
   payers.py    who moves the money: the Payer interface and SimulatedPayer (no real money)
   calls.py     dialog <-> database; a telephony adapter only plays text and posts input
   scheduler.py the evening round and retries: queues, re-checks and places calls, settles outcomes
@@ -52,6 +55,7 @@ src/paaludar/
   telephony/   Exotel dialling, AgentStream websocket bridge, audio endpointer (docs/telephony-exotel.md)
   api/public.py the only app exposed to the internet: Exotel stream and status callback
   api/main.py  FastAPI routes
+  api/intake.py order intake routes (local API only)
   seed.py      simulated demo data
 ```
 
@@ -161,12 +165,34 @@ uv run python scripts/scheduler.py status --day 2026-12-01
 uv run python scripts/scheduler.py run --dial --to <phone> --member SIM-SHG-03-M02   # real calls, one member
 ```
 
+Order intake: an office bearer sends the buyer's purchase order as text (`POST /intake/text`), a
+voice note of up to 30 seconds in Kannada, Hindi or English (`POST /intake/voice`; Sarvam
+transcribes it), or a photo (`POST /intake/photo`; a Lyzr reader agent copies its text out word for
+word, marking what it can't read, and the response says to check that copy against the photo). A Lyzr agent reads it into the order fields and quotes, for each, the words it
+read. Code then checks each one: the quote must be in the source, the number in the value must be the
+number in the quote (digits or spoken words), amounts must be whole paise, the due date must be in
+the future and its day in the quote, and the buyer can't be the federation itself. A field that fails
+is left out of the draft and marked; fields the order never states (usually the material cost) are
+marked too. The agent's notes are dropped if they bring in a number the order doesn't state. Nothing
+creates an order: she checks the draft and sends it to `POST /orders`.
+
+Photo check: when a leader uploads a photo of a member's piece (`POST /orders/{id}/photos`), a Lyzr
+vision agent compares it with the buyer-approved sample and lists what looks different (a missing
+print, a crooked handle, loose threads), and whether the photo is too dark or blurred to show
+defects. It never passes or fails a piece; the leader decides, and "no difference found" still asks
+her to check by hand. Differences that give a measurement not in the order's spec are dropped (the
+leader measures). If Lyzr can't be reached, the photo still goes to her to compare by eye.
+
+Lyzr setup: `LYZR_API_KEY` in `.env`, then `uv run python scripts/lyzr_agents.py` once; it creates or
+updates the three agents (intake, reader, quality) by name and prints their ids for `.env`. Tests
+never call Lyzr. Photos sent to Lyzr stay in its storage: photograph the piece or the page only, no
+faces or hands. The model is gpt-4o-mini; tested on synthetic images, not yet on real pieces.
+
 Next:
 - "She's not here, call later" when someone else answers (needs kn/hi wording)
 - Advance offer against a confirmed order (week 3; needs who offers it and on what terms)
 - Pickup delay on calls, and Kannada prompt review
 - Speech: test on real phone recordings (docs/speech-sarvam.md)
-- Vision checker on Lyzr behind `production.Checker` (today `ManualChecker` sends every photo to the leader)
-- Intake agent (Lyzr): purchase order photo or voice note to `OrderIn`
+- Photo check on real pieces with known defects (only synthetic images so far)
 - Reserve release to groups running ahead; moves across groups
 - Member names in Kannada/Hindi script for TTS

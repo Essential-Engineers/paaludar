@@ -10,16 +10,18 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import calls, dashboard, delivery, disbursements, payers, payouts, production, scheduler, services
+from .. import calls, dashboard, delivery, disbursements, payers, payouts, production, quality, scheduler, services
 from ..core.money import format_inr
 from ..db import get_session, settings
 from ..telephony import exotel
 from ..telephony import service as telephony
 from ..telephony.bridge import Bridge
+from .intake import router as intake_router
 from ..models import Assignment, Call, Group, Member, Order, PayoutLine, QualityCheck, QualityDecision, Transfer
 
 app = FastAPI(title="Paaludar", description="Bulk orders for SHG federations. Money in integer paise.")
 DB = Annotated[Session, Depends(get_session)]
+app.include_router(intake_router)
 
 
 def _order(s: Session, order_id: int) -> Order:
@@ -297,7 +299,7 @@ def upload_sample(order_id: int, s: DB, actor: Annotated[str, Form()], photo: Up
 @app.post("/orders/{order_id}/photos")
 def upload_photo(order_id: int, s: DB, member_id: Annotated[str, Form()], photo: UploadFile = File()):
     o = _order(s, order_id)
-    qc = _run(s, production.add_photo, o, member_id, _save_upload(order_id, photo), production.ManualChecker())
+    qc = _run(s, production.add_photo, o, member_id, _save_upload(order_id, photo), quality.checker())
     return {"id": qc.id, "checker": qc.checker, "flags": qc.flags, "decision": qc.decision}
 
 
