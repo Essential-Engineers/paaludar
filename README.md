@@ -47,6 +47,8 @@ src/paaludar/
   payers.py    who moves the money: the Payer interface and SimulatedPayer (no real money)
   calls.py     dialog <-> database; a telephony adapter only plays text and posts input
   scheduler.py the evening round and retries: queues, re-checks and places calls, settles outcomes
+  dashboard.py what the leader and federation screens show, one read per screen (accounts masked)
+  web/dashboard.html the leader and federation screens: plain HTML and JS, no build step
   telephony/   Exotel dialling, AgentStream websocket bridge, audio endpointer (docs/telephony-exotel.md)
   api/public.py the only app exposed to the internet: Exotel stream and status callback
   api/main.py  FastAPI routes
@@ -133,6 +135,15 @@ uv run python scripts/release.py 1 SIM-SHG-03 --confirm SIM-SHG-03-M05          
 The deciding stage works once: after the yes the payout is approved and statement calls stop, so
 run `demo_setup` again to repeat it.
 
+Dashboard: `uv run uvicorn paaludar.api.main:app --port 8102`, then open
+http://127.0.0.1:8102/dashboard (localhost only; the tunnelled app does not serve it). Pick the order
+and whom to view as. A leader sees each member's number, progress against where she should be by
+now, today's count, tonight's call and who couldn't be reached; enters a count or an absence for a
+member; moves pieces between members before they are asked (the total stays the same); and follows
+and settles the payout vote. The federation sees every group's progress, delivery and payout, records
+the buyer's payments, releases approved payouts and retries failed payments. The view picker is a
+demo switcher, not a sign-in, and members never act on it: their consent stays on their own calls.
+
 Evening calls: at 7 pm India time the scheduler queues a check-in call for every member with
 accepted pieces in an order in production, and a statement call for every member who hasn't voted
 on an open payout. Just before placing each call it checks again, and skips anyone who has already
@@ -159,4 +170,3 @@ Next:
 - Intake agent (Lyzr): purchase order photo or voice note to `OrderIn`
 - Reserve release to groups running ahead; moves across groups
 - Member names in Kannada/Hindi script for TTS
-- Leader/federation dashboard

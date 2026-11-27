@@ -5,11 +5,12 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import calls, delivery, disbursements, payers, payouts, production, scheduler, services
+from .. import calls, dashboard, delivery, disbursements, payers, payouts, production, scheduler, services
 from ..core.money import format_inr
 from ..db import get_session, settings
 from ..telephony import exotel
@@ -109,6 +110,17 @@ class Response(BaseModel):
     accept: int = Field(ge=0)
 
 
+class SplitAdjustIn(BaseModel):
+    leader: str
+    numbers: dict[str, int]  # member -> new number; must add up to the same total
+
+
+@app.post("/orders/{order_id}/groups/{group_id}/split/adjust")
+def adjust_member_split(order_id: int, group_id: str, body: SplitAdjustIn, s: DB):
+    over = _run(s, services.adjust_member_split, _order(s, order_id), group_id, body.leader, body.numbers)
+    return {"over_capacity": over}
+
+
 @app.post("/assignments/{assignment_id}/respond")
 def respond(assignment_id: int, body: Response, s: DB):
     a = s.get(Assignment, assignment_id)
@@ -127,6 +139,30 @@ def get_order(order_id: int, s: DB):
         "assignments": [{"id": a.id, "member": a.member_id, "proposed": a.proposed, "accepted": a.accepted, "status": a.status} for a in assignments],
         "progress": services.group_progress(s, order_id),
     }
+
+
+@app.get("/orders")
+def list_orders(s: DB):
+    return dashboard.orders(s)
+
+
+@app.get("/dashboard/leader")
+def leader_view(order_id: int, group_id: str, day: date, s: DB):
+    try:
+        return dashboard.leader_view(s, _order(s, order_id), group_id, day)
+    except services.WorkflowError as e:
+        raise HTTPException(404, str(e))
+
+
+@app.get("/dashboard/federation")
+def federation_view(order_id: int, day: date, s: DB):
+    return dashboard.federation_view(s, _order(s, order_id), day)
+
+
+@app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
+def dashboard_page():
+    """The leader and federation screens. Served by this (localhost) app only, never by api/public.py."""
+    return (Path(__file__).parent.parent / "web" / "dashboard.html").read_text()
 
 
 @app.get("/groups")
@@ -154,6 +190,21 @@ class CheckInIn(BaseModel):
 def checkin(order_id: int, body: CheckInIn, s: DB):
     row = _run(s, production.record_checkin, _order(s, order_id), body.member_id, body.day, body.made, body.channel)
     return {"id": row.id, "made": row.made}
+
+
+class AbsenceIn(BaseModel):
+    member_id: str
+    start: date
+    days: int = Field(ge=1, le=30)
+    reason: str = Field(pattern="^(illness|farm work|family event|other)$")
+    actor: str  # the member, or her leader when she told the leader in person
+
+
+@app.post("/orders/{order_id}/absences")
+def record_absence(order_id: int, body: AbsenceIn, s: DB):
+    row = _run(s, production.record_absence, _order(s, order_id), body.member_id, body.start, body.days,
+               body.reason, body.actor)
+    return {"id": row.id, "start": row.start, "days": row.days}
 
 
 @app.get("/orders/{order_id}/progress")

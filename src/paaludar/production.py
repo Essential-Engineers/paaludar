@@ -64,11 +64,18 @@ def record_checkin(s: Session, order: Order, member_id: str, day: date, made: in
     return row
 
 
-def record_absence(s: Session, order: Order, member_id: str, start: date, days: int, reason: str) -> Absence:
+def record_absence(s: Session, order: Order, member_id: str, start: date, days: int, reason: str,
+                   actor: str | None = None) -> Absence:
+    """By her own call, or by her leader when she told the leader in person."""
     _assignment(s, order.id, member_id)
+    if actor not in (None, member_id) and actor != s.get(Member, member_id).group.leader_id:
+        raise WorkflowError("only the member or her group leader can record her absence")
+    if not 1 <= days <= 30:
+        raise WorkflowError("an absence is 1 to 30 days")
     row = Absence(order_id=order.id, member_id=member_id, start=start, days=days, reason=reason)
     s.add(row)
-    record(s, "absence", member_id, {"order": order.id, "start": start.isoformat(), "days": days, "reason": reason})
+    record(s, "absence", actor or member_id, {"order": order.id, "member": member_id, "start": start.isoformat(),
+                                               "days": days, "reason": reason})
     s.flush()
     return row
 

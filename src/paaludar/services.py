@@ -154,6 +154,31 @@ def propose_member_split(s: Session, order: Order, group_id: str, leader: str, t
     return shares
 
 
+def adjust_member_split(s: Session, order: Order, group_id: str, leader: str, numbers: dict[str, int]) -> list[str]:
+    """The leader moves pieces between members before they are asked: only numbers still waiting for
+    the member's answer, and the group's total stays the same. She hears her new number on her
+    accept call. Returns members now asked for more than their measured capacity (allowed: the
+    leader may know better, but she should see it)."""
+    group = s.get(Group, group_id)
+    if group is None or group.leader_id != leader:
+        raise WorkflowError("only the group's leader can change its members' numbers")
+    rows = {a.member_id: a for a in s.scalars(select(Assignment).join(Member).where(
+        Assignment.order_id == order.id, Member.group_id == group_id, Assignment.member_id.in_(numbers)))}
+    if missing := sorted(set(numbers) - set(rows)):
+        raise WorkflowError(f"not in this group's split: {', '.join(missing)}")
+    if answered := sorted(m for m, a in rows.items() if a.status != AssignmentStatus.PROPOSED):
+        raise WorkflowError(f"already answered, so her number can't change: {', '.join(answered)}")
+    if any(n < 0 for n in numbers.values()):
+        raise WorkflowError("a number cannot be negative")
+    before = {m: a.proposed for m, a in rows.items()}
+    if sum(numbers.values()) != sum(before.values()):
+        raise WorkflowError(f"the numbers must still add up to {sum(before.values())}, not {sum(numbers.values())}")
+    for m, n in numbers.items():
+        rows[m].proposed = n
+    record(s, "group.split_adjusted", leader, {"order": order.id, "group": group_id, "before": before, "after": numbers})
+    return sorted(m for m, n in numbers.items() if n > rows[m].capacity)
+
+
 def respond(s: Session, a: Assignment, accept: int) -> dict[str, int]:
     """Member accepts her number, or a smaller one. The difference is offered to members with
     spare capacity; their assignments go back to PROPOSED until they accept."""

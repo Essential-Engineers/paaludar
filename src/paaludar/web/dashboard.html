@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paaludar dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,100..800&family=Anek+Kannada:wdth,wght@75..125,300..700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --cotton: #fafaf7; --paper: #ffffff; --ink: #1e2b63; --ink-soft: #e7eaf5; --slate: #59617a;
+  --rule: #dcdfe8; --turmeric: #d99a0b; --focus: #b77f00; --text: #1c2340; --bad: #a3361f; --good: #2f6b3a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --cotton: #121730; --paper: #181e3a; --ink: #c9d1ff; --ink-soft: #232b52; --slate: #a3aac4;
+    --rule: #2c3459; --turmeric: #f0b429; --focus: #f0b429; --text: #e6e8f2; --bad: #ff9b85; --good: #8fd19e;
+  }
+}
+:root[data-theme="dark"] {
+  --cotton: #121730; --paper: #181e3a; --ink: #c9d1ff; --ink-soft: #232b52; --slate: #a3aac4;
+  --rule: #2c3459; --turmeric: #f0b429; --focus: #f0b429; --text: #e6e8f2; --bad: #ff9b85; --good: #8fd19e;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+body { margin: 0; background: var(--cotton); color: var(--text); font-family: "Anek Latin", system-ui, sans-serif;
+  font-size: 1.0625rem; line-height: 1.5; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+.wrap { max-width: 74rem; margin: 0 auto; padding: 0 1.5rem; }
+
+/* top bar */
+.bar { border-bottom: 1px solid var(--rule); background: var(--paper); }
+.bar .wrap { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1.5rem; padding-top: .9rem; padding-bottom: .9rem; }
+.mark { font-weight: 700; font-stretch: 75%; font-size: 1.7rem; color: var(--ink); line-height: 1; margin-right: auto;
+  align-self: center; }
+.field { display: flex; flex-direction: column; gap: .15rem; font-size: .88rem; color: var(--slate); }
+.field select, .field input { font-size: 1rem; color: var(--text); background: var(--cotton); border: 1px solid var(--rule);
+  border-radius: 6px; padding: .4rem .6rem; min-height: 2.4rem; }
+.demo-note { flex-basis: 100%; margin: 0; font-size: .88rem; color: var(--slate); }
+.stitch { height: 3px; background: repeating-linear-gradient(90deg, var(--turmeric) 0 16px, transparent 16px 27px); }
+
+/* heading */
+.head { padding: 2rem 0 1.25rem; }
+.head h1 { margin: 0; color: var(--ink); font-weight: 680; font-stretch: 75%; font-size: clamp(2rem, 4.5vw, 3.1rem);
+  line-height: 1; }
+.head .sub { margin: .5rem 0 0; color: var(--slate); max-width: 70ch; }
+.facts { display: flex; flex-wrap: wrap; gap: .5rem 2.25rem; margin: 1.25rem 0 0; padding: 0; list-style: none; }
+.facts li { display: flex; flex-direction: column; }
+.facts b { font-weight: 650; font-size: 1.45rem; color: var(--ink); font-stretch: 85%; line-height: 1.15; }
+.facts span { color: var(--slate); font-size: .92rem; }
+.facts .warn b { color: var(--bad); }
+
+section.panel { margin: 1.5rem 0 2.5rem; }
+.panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem;
+  margin-bottom: .75rem; }
+.panel h2 { margin: 0; color: var(--ink); font-weight: 650; font-stretch: 80%; font-size: 1.6rem; line-height: 1.1; }
+.panel .hint { color: var(--slate); font-size: .95rem; margin: .25rem 0 0; max-width: 70ch; }
+
+/* tables */
+.table { width: 100%; border-collapse: collapse; }
+.table th { text-align: left; font-weight: 600; font-size: .9rem; color: var(--slate); padding: .5rem .75rem .5rem 0;
+  border-bottom: 1px solid var(--rule); }
+.table td { padding: .75rem .75rem .75rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.table td.num, .table th.num { text-align: right; }
+.who b { font-weight: 620; color: var(--ink); display: block; }
+.who small { color: var(--slate); font-size: .88rem; }
+.tag { display: inline-block; font-size: .8rem; padding: 0 .45rem; border-radius: 999px; background: var(--ink-soft);
+  color: var(--ink); margin-left: .35rem; vertical-align: .1em; }
+.muted { color: var(--slate); }
+.bad { color: var(--bad); }
+.good { color: var(--good); }
+.note { display: block; color: var(--slate); font-size: .88rem; }
+
+/* progress: made against committed, with a tick where she should be by now */
+.prog { min-width: 9rem; }
+.prog .nums { display: flex; justify-content: space-between; gap: .5rem; font-size: .95rem; }
+.prog .track { position: relative; height: .45rem; margin-top: .3rem; border-radius: 999px; background: var(--ink-soft); }
+.prog .fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--ink); }
+.prog .exp { position: absolute; top: -.25rem; width: 2px; height: .95rem; background: var(--turmeric); margin-left: -1px; }
+
+/* buttons */
+.btn { border: 1px solid var(--ink); background: var(--ink); color: var(--paper); border-radius: 6px;
+  padding: .4rem .8rem; cursor: pointer; font-weight: 560; min-height: 2.3rem; }
+.btn.quiet { background: transparent; color: var(--ink); border-color: var(--rule); }
+.btn.quiet:hover { border-color: var(--ink); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.actions { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: flex-end; }
+input.n { width: 5.5rem; text-align: right; padding: .35rem .5rem; border: 1px solid var(--rule); border-radius: 6px;
+  background: var(--paper); }
+.total { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin-top: 1rem; }
+
+/* vote chips */
+.chip { display: inline-block; font-size: .85rem; padding: .05rem .5rem; border-radius: 999px; border: 1px solid var(--rule); }
+.chip.yes { border-color: var(--good); color: var(--good); }
+.chip.no { border-color: var(--bad); color: var(--bad); }
+.voteline { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: 0 0 1rem; }
+.meter { flex: 1 1 14rem; max-width: 26rem; height: .6rem; border-radius: 999px; background: var(--ink-soft); position: relative; }
+.meter i { position: absolute; inset: 0 auto 0 0; background: var(--ink); border-radius: 999px; }
+.meter b { position: absolute; top: -.3rem; bottom: -.3rem; width: 2px; background: var(--turmeric); }
+
+/* federation */
+.money { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.25rem 2.5rem; }
+.box { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 1.1rem 1.25rem; }
+.box h3 { margin: 0 0 .5rem; font-size: 1.1rem; color: var(--ink); font-weight: 640; }
+.box ul { margin: .25rem 0 0; padding-left: 1.1rem; }
+.box form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-top: .75rem; }
+.box form .field input { background: var(--cotton); }
+
+/* dialog and toast */
+dialog { border: 1px solid var(--rule); border-radius: 12px; padding: 1.25rem 1.5rem; background: var(--paper);
+  color: var(--text); width: min(26rem, calc(100vw - 2rem)); }
+dialog::backdrop { background: rgb(18 23 48 / .45); }
+dialog h3 { margin: 0 0 .25rem; color: var(--ink); font-weight: 650; font-stretch: 85%; font-size: 1.35rem; }
+dialog form { display: flex; flex-direction: column; gap: .8rem; margin-top: .75rem; }
+dialog .field input, dialog .field select, dialog .field textarea { font-size: 1rem; background: var(--cotton);
+  border: 1px solid var(--rule); border-radius: 6px; padding: .45rem .6rem; color: var(--text); }
+dialog .row { display: flex; gap: .5rem; justify-content: flex-end; }
+.toast { position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); max-width: calc(100vw - 2rem);
+  background: var(--ink); color: var(--paper); padding: .65rem 1rem; border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); }
+.toast.err { background: var(--bad); color: #fff; }
+.empty { padding: 1.5rem 0; color: var(--slate); }
+
+@media (max-width: 820px) {
+  .wrap { padding: 0 1rem; }
+  .table thead { display: none; }
+  .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
+  .table tr { border-bottom: 1px solid var(--rule); padding: .75rem 0; }
+  .table td { border: 0; padding: .2rem 0; }
+  .table td.num { text-align: left; }
+  .table td[data-l]::before { content: attr(data-l) ": "; color: var(--slate); font-size: .9rem; }
+  .actions { justify-content: flex-start; margin-top: .35rem; }
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <span class="mark">Paaludar</span>
+    <label class="field">Order<select id="order"></select></label>
+    <label class="field">View as<select id="role"></select></label>
+    <label class="field">Day<input id="day" type="date"></label>
+    <p class="demo-note">This picker switches between people for the demo; it is not a sign-in. Members never act here:
+      they accept, report, vote and confirm their accounts on their own calls.</p>
+  </div>
+  <div class="stitch" aria-hidden="true"></div>
+</header>
+
+<main class="wrap" id="main" aria-live="polite"><p class="empty">Loading</p></main>
+
+<dialog id="dlg"><h3 id="dlg-title"></h3><p class="muted" id="dlg-sub"></p><form id="dlg-form" method="dialog"></form></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const state = { orders: [], groups: [], view: null };
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts,
+    body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const d = data.detail;
+    throw new Error(Array.isArray(d) ? d.map(x => x.msg).join("; ") : (d || `Request failed (${r.status})`));
+  }
+  return data;
+}
+
+let toastTimer;
+function toast(msg, err = false) {
+  const t = $("#toast");
+  t.textContent = msg; t.className = "toast" + (err ? " err" : ""); t.hidden = false;
+  t.setAttribute("role", err ? "alert" : "status");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, err ? 7000 : 3500);
+}
+
+async function act(fn, ok) {
+  try { await fn(); if (ok) toast(ok); await load(); }
+  catch (e) { toast(e.message, true); }
+}
+
+function ask({ title, sub = "", fields, submit, onSubmit }) {
+  const d = $("#dlg");
+  $("#dlg-title").textContent = title; $("#dlg-sub").textContent = sub;
+  const f = $("#dlg-form");
+  f.innerHTML = fields.map(x => `<label class="field">${esc(x.label)}${x.html}</label>`).join("") +
+    `<div class="row"><button class="btn quiet" value="cancel" formnovalidate>Cancel</button>
+     <button class="btn" value="ok">${esc(submit)}</button></div>`;
+  f.onsubmit = async e => {
+    if (e.submitter?.value !== "ok") return;
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(f));
+    try { await onSubmit(data); d.close(); toast(submit.replace(/^Save /, "Saved ").replace(/^Record /, "Recorded ")); await load(); }
+    catch (err) { toast(err.message, true); }
+  };
+  d.showModal();
+  f.querySelector("input, select, textarea")?.focus();
+}
+
+const day = () => $("#day").value;
+const order = () => state.orders.find(o => String(o.id) === $("#order").value);
+const fedActor = () => `${state.view?.order?.federation || "SIM-CLF-01"}:office-bearer`;
+const fmtDate = d => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+const rupees = paise => (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+
+function callText(m) {
+  if (m.unreached) return `<span class="bad">Not reached after every try</span><span class="note">Enter her count for her</span>`;
+  const c = m.call_tonight;
+  if (!c) return `<span class="muted">No call</span>`;
+  const t = { pending: c.attempt > 1 ? `Trying again (try ${c.attempt})` : "Call at 7 pm", placing: "Calling",
+    placed: "Calling now", answered: "Answered", missed: "Missed", skipped: "No call needed" }[c.status] || c.status;
+  return `${esc(t)}${c.note && c.status === "skipped" ? `<span class="note">${esc(c.note)}</span>` : ""}`;
+}
+
+function prog(made, committed, expected) {
+  if (!committed) return `<span class="muted">-</span>`;
+  const pct = Math.min(100, made / committed * 100), ex = expected == null ? null : Math.min(100, expected / committed * 100);
+  return `<div class="prog"><div class="nums"><span><b>${made}</b> of ${committed}</span>${expected != null
+    ? `<span class="muted">${expected} by now</span>` : ""}</div><div class="track"><i class="fill" style="width:${pct}%"></i>${
+    ex != null ? `<i class="exp" style="left:${ex}%" title="Where she should be by now"></i>` : ""}</div></div>`;
+}
+
+/* ---------- leader ---------- */
+function leader(v) {
+  const g = v.group, o = v.order, ms = v.members;
+  const working = ms.filter(m => m.assignment?.accepted > 0);
+  const made = working.reduce((a, m) => a + (m.handed_in ? m.handed_in.handed_in : m.made), 0), committed = working.reduce((a, m) => a + m.assignment.accepted, 0);
+  const behind = ms.filter(m => m.short > 0), away = ms.filter(m => m.away), unreached = ms.filter(m => m.unreached);
+  const proposed = ms.filter(m => m.assignment?.status === "proposed");
+  let html = `<div class="head"><h1>${esc(g.name)}</h1>
+    <p class="sub">${esc(g.village)}. Leader ${esc(g.leader_name)}. ${esc(cap(o.product))} for ${esc(o.buyer)}: the group's share is
+    ${g.share.toLocaleString("en-IN")} pieces, due ${fmtDate(o.due)}${o.days_left != null ? `, ${o.days_left} working days left` : ""}.</p>
+    <ul class="facts">
+      <li><b>${made.toLocaleString("en-IN")} / ${committed.toLocaleString("en-IN")}</b><span>made so far</span></li>
+      <li class="${behind.length ? "warn" : ""}"><b>${behind.length}</b><span>falling behind</span></li>
+      <li><b>${away.length}</b><span>away on ${fmtDate(v.day)}</span></li>
+      <li class="${unreached.length ? "warn" : ""}"><b>${unreached.length}</b><span>not reached tonight</span></li>
+      <li><b>${v.photos_waiting}</b><span>photos waiting for your check</span></li>
+    </ul></div>`;
+
+  html += `<section class="panel"><div class="panel-head"><div><h2>Members</h2>
+    <p class="hint">The yellow tick is where she should be by now. Enter a count when someone told you in person or
+    could not be reached.</p></div>
+    ${proposed.length > 1 ? `<button class="btn quiet" id="adjust">Change numbers before they are asked</button>` : ""}</div>
+    <table class="table"><thead><tr><th>Member</th><th>Her number</th><th>Progress</th><th class="num">${fmtDate(v.day)}</th>
+    <th>Tonight's call</th><th class="num"><span class="vh">Actions</span></th></tr></thead><tbody>`;
+  for (const m of ms) {
+    const a = m.assignment;
+    const num = !a ? `<span class="muted">Not in this order</span>` : a.status === "proposed"
+      ? `${a.proposed}<span class="note">Asked, waiting for her yes</span>`
+      : a.status === "declined" ? `<span class="muted">Declined</span>` : `${a.accepted}`;
+    const today = m.away ? `<span class="muted">Away: ${esc(m.away.reason)}</span>`
+      : m.made_today != null ? `<b>${m.made_today}</b>` : `<span class="muted">-</span>`;
+    const canWork = a?.accepted > 0 && !m.handed_in;
+    html += `<tr><td class="who"><b>${esc(m.name)}${m.is_leader ? `<span class="tag">You</span>` : ""}</b>
+        <small>${esc(m.id)}, ${m.language === "kn" ? "Kannada" : m.language === "hi" ? "Hindi" : "English"}${m.pin_locked ? `, <span class="bad">PIN locked</span>` : ""}</small></td>
+      <td data-l="Her number">${num}</td>
+      <td data-l="Progress">${m.handed_in ? `Handed in ${m.handed_in.handed_in}, ${m.handed_in.passed} passed` : prog(m.made, a?.accepted, m.expected)}${
+        m.short > 0 ? `<span class="note bad">${m.short} short at her pace</span>` : ""}</td>
+      <td class="num" data-l="${fmtDate(v.day)}">${today}</td>
+      <td data-l="Tonight's call">${canWork ? callText(m) : `<span class="muted">-</span>`}</td>
+      <td class="num">${canWork ? `<div class="actions">
+        <button class="btn quiet" data-count="${esc(m.id)}">Enter count</button>
+        <button class="btn quiet" data-away="${esc(m.id)}">Record absence</button></div>` : ""}</td></tr>`;
+  }
+  html += `</tbody></table></section>`;
+
+  const p = v.payout;
+  if (p) {
+    const need = Math.floor(p.vote.eligible / 2) + 1;
+    html += `<section class="panel"><div class="panel-head"><div><h2>Payout vote</h2>
+      <p class="hint">Each member hears her own statement after her PIN and votes on her call. More than half must
+      approve, and every dispute must be settled with her.</p></div></div>
+      <div class="voteline"><div class="meter" role="img" aria-label="${p.vote.approvals} of ${p.vote.eligible} approved">
+        <i style="width:${p.vote.eligible ? p.vote.approvals / p.vote.eligible * 100 : 0}%"></i>
+        <b style="left:${p.vote.eligible ? need / p.vote.eligible * 100 : 0}%"></b></div>
+        <span><b>${p.vote.approvals}</b> of ${p.vote.eligible} approved; ${need} needed.
+        ${p.status === "approved" ? `<span class="good">Approved</span>` : p.status === "paid" ? `<span class="good">Paid</span>` : ""}</span></div>
+      <table class="table"><thead><tr><th>Member</th><th class="num">Made</th><th class="num">Paid for</th>
+      <th class="num">Share</th><th>Vote</th><th>Payment</th><th></th></tr></thead><tbody>`;
+    for (const st of p.statements) {
+      const vote = st.vote === "approve" ? `<span class="chip yes">Approved</span>` : st.vote === "dispute"
+        ? `<span class="chip no">Disputed</span>` : st.heard ? `<span class="chip">Heard, not voted</span>` : `<span class="muted">Not heard yet</span>`;
+      const pay = st.payment ? `${st.payment.status === "processed" ? `<span class="good">Paid</span>` : st.payment.status === "failed"
+        ? `<span class="bad">Failed</span>` : esc(st.payment.status)} to ${esc(st.payment.to)}${st.payment.reason ? `<span class="note">${esc(st.payment.reason)}</span>` : ""}`
+        : `<span class="muted">-</span>`;
+      html += `<tr><td class="who"><b>${esc(st.name)}</b></td><td class="num" data-l="Made">${st.made}</td>
+        <td class="num" data-l="Paid for">${st.paid_pieces}</td><td class="num" data-l="Share">Rs ${esc(st.share_inr)}</td>
+        <td data-l="Vote">${vote}</td><td data-l="Payment">${pay}</td>
+        <td class="num">${st.vote === "dispute" && p.status === "voting" ? `<button class="btn quiet" data-resolve="${st.line}" data-name="${esc(st.name)}">Settle dispute</button>` : ""}</td></tr>`;
+    }
+    html += `</tbody></table></section>`;
+  }
+  $("#main").innerHTML = html;
+
+  document.querySelectorAll("[data-count]").forEach(b => b.onclick = () => {
+    const m = ms.find(x => x.id === b.dataset.count);
+    ask({ title: `${m.name}'s count`, sub: `Pieces she finished on ${fmtDate(v.day)}. This replaces any count for that day, and the old one stays in the log.`,
+      fields: [{ label: "Pieces", html: `<input name="made" type="number" min="0" max="999" required value="${m.made_today ?? ""}">` }],
+      submit: "Save count",
+      onSubmit: d => api(`/orders/${o.id}/checkins`, { method: "POST", body: { member_id: m.id, day: v.day, made: +d.made, channel: "leader" } }) });
+  });
+  document.querySelectorAll("[data-away]").forEach(b => b.onclick = () => {
+    const m = ms.find(x => x.id === b.dataset.away);
+    ask({ title: `${m.name} is away`, sub: "An absence she reported does not count against her record.",
+      fields: [{ label: "From", html: `<input name="start" type="date" required value="${v.day}">` },
+               { label: "Days", html: `<input name="days" type="number" min="1" max="30" required value="1">` },
+               { label: "Reason", html: `<select name="reason"><option>illness</option><option>farm work</option><option>family event</option><option>other</option></select>` }],
+      submit: "Record absence",
+      onSubmit: d => api(`/orders/${o.id}/absences`, { method: "POST", body: { member_id: m.id, start: d.start, days: +d.days, reason: d.reason, actor: g.leader } }) });
+  });
+  document.querySelectorAll("[data-resolve]").forEach(b => b.onclick = () => ask({
+    title: `Settle ${b.dataset.name}'s dispute`, sub: "Only after you have talked it through with her. The numbers stay as they are; your note is kept in the log.",
+    fields: [{ label: "What you agreed", html: `<textarea name="note" rows="3" required></textarea>` }],
+    submit: "Save settlement",
+    onSubmit: d => api(`/payout-lines/${b.dataset.resolve}/resolve`, { method: "POST", body: { leader: g.leader, note: d.note } }) }));
+  $("#adjust")?.addEventListener("click", () => adjust(v, proposed));
+}
+
+function adjust(v, proposed) {
+  const total = proposed.reduce((a, m) => a + m.assignment.proposed, 0);
+  let html = `<div class="head"><h1>Change numbers</h1><p class="sub">Move pieces between members who haven't answered yet.
+    The total stays ${total}, so the group still covers its share. Each member hears her new number on her call.</p></div>
+    <section class="panel"><table class="table"><thead><tr><th>Member</th><th class="num">Suggested</th>
+    <th class="num">Measured capacity</th><th class="num">New number</th></tr></thead><tbody>`;
+  for (const m of proposed) html += `<tr><td class="who"><b>${esc(m.name)}</b><small>${esc(m.id)}</small></td>
+    <td class="num" data-l="Suggested">${m.assignment.proposed}</td><td class="num" data-l="Measured capacity">${m.assignment.capacity}</td>
+    <td class="num" data-l="New number"><input class="n" type="number" min="0" data-m="${esc(m.id)}" value="${m.assignment.proposed}"
+      aria-label="New number for ${esc(m.name)}"></td></tr>`;
+  html += `</tbody></table><div class="total"><span id="sum"></span>
+    <button class="btn" id="save">Save numbers</button><button class="btn quiet" id="back">Cancel</button></div></section>`;
+  $("#main").innerHTML = html;
+  const inputs = [...document.querySelectorAll("input.n")];
+  const upd = () => {
+    const s = inputs.reduce((a, i) => a + (+i.value || 0), 0), over = inputs.filter(i => +i.value > proposed.find(m => m.id === i.dataset.m).assignment.capacity);
+    $("#sum").innerHTML = s === total ? `Adds up to ${total}.${over.length ? ` <span class="bad">${over.length} above measured capacity.</span>` : ""}`
+      : `<span class="bad">Adds up to ${s}; it must be ${total} (${s > total ? "remove" : "add"} ${Math.abs(s - total)}).</span>`;
+    $("#save").disabled = s !== total;
+  };
+  inputs.forEach(i => i.addEventListener("input", upd)); upd();
+  $("#back").onclick = () => load();
+  $("#save").onclick = () => act(() => api(`/orders/${v.order.id}/groups/${v.group.id}/split/adjust`, { method: "POST",
+    body: { leader: v.group.leader, numbers: Object.fromEntries(inputs.map(i => [i.dataset.m, +i.value])) } }), "Saved numbers");
+}
+
+/* ---------- federation ---------- */
+function federation(v) {
+  const o = v.order, gs = v.groups;
+  const live = gs.filter(g => !g.delivery);
+  const made = live.reduce((a, g) => a + g.made, 0), committed = live.reduce((a, g) => a + g.committed, 0);
+  const calls = v.calls_tonight, callsTotal = Object.values(calls).reduce((a, b) => a + b, 0);
+  let html = `<div class="head"><h1>${esc(cap(o.product))} for ${esc(o.buyer)}</h1>
+    <p class="sub">${o.quantity.toLocaleString("en-IN")} pieces at Rs ${esc(o.price_inr)}, due ${fmtDate(o.due)}${o.days_left != null ? `, ${o.days_left} working days left` : ""}.
+    Split across ${gs.length} groups.</p>
+    <ul class="facts"><li><b>${made.toLocaleString("en-IN")} / ${committed.toLocaleString("en-IN")}</b><span>made so far by groups still working</span></li>
+      <li><b>${gs.length - live.length} of ${gs.length}</b><span>groups delivered</span></li>
+      <li class="${gs.some(g => g.short) ? "warn" : ""}"><b>${gs.reduce((a, g) => a + g.short, 0)}</b><span>pieces short at today's pace</span></li>
+      <li><b>Rs ${esc(v.buyer.paid_inr)}</b><span>paid by the buyer</span></li>
+      <li class="${v.unreached.length ? "warn" : ""}"><b>${v.unreached.length}</b><span>members not reached tonight</span></li></ul></div>`;
+
+  html += `<section class="panel"><div class="panel-head"><div><h2>Groups</h2>
+    <p class="hint">Release a group's payout once its members have approved and the buyer's money covers it.</p></div></div>
+    <table class="table"><thead><tr><th>Group</th><th>Progress</th><th>Delivery</th><th>Payout</th><th></th></tr></thead><tbody>`;
+  for (const g of gs) {
+    const p = g.payout;
+    const del = g.delivery ? `${g.delivery.accepted} of ${g.delivery.sent} accepted${g.delivery.closed ? "" : `<span class="note">Not closed</span>`}` : `<span class="muted">Not delivered</span>`;
+    let pay = `<span class="muted">Not prepared</span>`, btns = "";
+    if (p) {
+      const st = { draft: "Statements ready", voting: `Voting: ${p.vote.approvals} of ${p.vote.eligible}`, approved: "Approved", paid: "Paid" }[p.status];
+      pay = `${esc(st)}<span class="note">Rs ${esc(p.received_inr)} for accepted pieces; fund Rs ${esc(p.group_fund_inr)}</span>`;
+      if (p.paid_members) pay += `<span class="note">${p.paid_members} of ${p.members} members paid</span>`;
+      for (const f of p.failed) pay += `<span class="note bad">${esc(f.member)}: ${esc(f.reason)}</span>`;
+      if (p.fund_payment?.status === "failed") pay += `<span class="note bad">Group fund: ${esc(p.fund_payment.reason)}</span>`;
+      if (p.status === "approved" && !p.paid_members && !p.failed.length) btns += `<button class="btn" data-release="${esc(g.id)}">Release</button>`;
+      for (const f of p.failed) btns += `<button class="btn quiet" data-retry="${f.line}" data-name="${esc(f.member)}">Retry ${esc(f.member.split("-").pop())}</button>`;
+      if (p.fund_payment?.status === "failed") btns += `<button class="btn quiet" data-fund="${esc(g.id)}">Retry fund</button>`;
+    }
+    html += `<tr><td class="who"><b>${esc(g.name)}</b><small>${esc(g.id)}, ${esc(g.village)}. Share ${g.share.toLocaleString("en-IN")}</small></td>
+      <td data-l="Progress">${g.delivery ? `<span class="muted">Handed over to the buyer</span>` : prog(g.made, g.committed, g.expected)}${!g.delivery && g.behind.length ? `<span class="note bad">Behind: ${esc(g.behind.join(", "))}</span>` : ""}</td>
+      <td data-l="Delivery">${del}</td><td data-l="Payout">${pay}</td><td class="num"><div class="actions">${btns}</div></td></tr>`;
+  }
+  html += `</tbody></table></section>
+    <section class="panel"><div class="money">
+      <div class="box"><h3>Buyer's payments</h3>
+        ${v.buyer.payments.length ? `<ul>${v.buyer.payments.map(bp => `<li>Rs ${esc(bp.amount_inr)}, ref ${esc(bp.ref)}, ${fmtDate(bp.day)}</li>`).join("")}</ul>` : `<p class="muted">Nothing recorded yet. No payout can be released before the buyer pays.</p>`}
+        <form id="pay"><label class="field">Amount (Rs)<input name="amount" inputmode="decimal" required pattern="[0-9,]+(\\.[0-9]{1,2})?" placeholder="99,360"></label>
+          <label class="field">Bank reference<input name="ref" required placeholder="UTR number"></label>
+          <button class="btn">Record payment</button></form></div>
+      <div class="box"><h3>Tonight's calls</h3>
+        ${callsTotal ? `<ul>${Object.entries(calls).map(([k, n]) => `<li>${n} ${esc({ pending: "waiting", placed: "in progress", answered: "answered", missed: "missed", skipped: "not needed", placing: "being placed" }[k] || k)}</li>`).join("")}</ul>` : `<p class="muted">No calls scheduled for ${fmtDate(v.day)}.</p>`}
+        ${v.unreached.length ? `<p class="bad">Not reached: ${esc(v.unreached.map(u => u.member).join(", "))}. Their leaders can enter the counts.</p>` : ""}</div>
+    </div></section>`;
+  $("#main").innerHTML = html;
+
+  $("#pay").onsubmit = e => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    const paise = Math.round(parseFloat(d.amount.replace(/,/g, "")) * 100);
+    act(() => api(`/orders/${o.id}/buyer-payments`, { method: "POST", body: { actor: fedActor(), amount: paise, ref: d.ref, day: v.day } }),
+      `Recorded Rs ${rupees(paise)}`);
+  };
+  document.querySelectorAll("[data-release]").forEach(b => b.onclick = () =>
+    act(() => api(`/orders/${o.id}/groups/${b.dataset.release}/payout/release`, { method: "POST", body: { actor: fedActor() } }), "Released"));
+  document.querySelectorAll("[data-retry]").forEach(b => b.onclick = () =>
+    act(() => api(`/payout-lines/${b.dataset.retry}/retry`, { method: "POST", body: { actor: fedActor() } }), `Tried ${b.dataset.name} again`));
+  document.querySelectorAll("[data-fund]").forEach(b => b.onclick = () =>
+    act(() => api(`/orders/${o.id}/groups/${b.dataset.fund}/payout/retry-fund`, { method: "POST", body: { actor: fedActor() } }), "Tried the group fund again"));
+}
+
+/* ---------- loading ---------- */
+async function load() {
+  const o = order();
+  if (!o) { $("#main").innerHTML = `<p class="empty">No orders yet. Create one with POST /orders or scripts/demo_setup.py.</p>`; return; }
+  const role = $("#role").value;
+  try {
+    if (role === "federation") { state.view = await api(`/dashboard/federation?order_id=${o.id}&day=${day()}`); federation(state.view); }
+    else { state.view = await api(`/dashboard/leader?order_id=${o.id}&group_id=${encodeURIComponent(role)}&day=${day()}`); leader(state.view); }
+  } catch (e) { $("#main").innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+  const u = new URL(location); u.searchParams.set("order", o.id); u.searchParams.set("as", role); u.searchParams.set("day", day());
+  history.replaceState(null, "", u);
+}
+
+function fillRoles() {
+  const o = order(), keep = $("#role").value || new URL(location).searchParams.get("as");
+  const gs = state.groups.filter(g => o?.groups.includes(g.id));
+  $("#role").innerHTML = `<option value="federation">Federation office bearer</option>` +
+    gs.map(g => `<option value="${esc(g.id)}">Leader of ${esc(g.name)}</option>`).join("");
+  if ([...$("#role").options].some(x => x.value === keep)) $("#role").value = keep;
+}
+
+(async () => {
+  const q = new URL(location).searchParams;
+  $("#day").value = q.get("day") || new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);  // India date
+  [state.orders, state.groups] = await Promise.all([api("/orders"), api("/groups")]);
+  $("#order").innerHTML = state.orders.map(o => `<option value="${o.id}">#${o.id} ${esc(o.product)}, ${esc(o.buyer)}</option>`).join("");
+  if (q.get("order")) $("#order").value = q.get("order");
+  fillRoles();
+  $("#order").onchange = () => { fillRoles(); load(); };
+  $("#role").onchange = load; $("#day").onchange = load;
+  load();
+})();
+</script>
+</body>
+</html>
