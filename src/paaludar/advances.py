@@ -13,8 +13,17 @@ from sqlalchemy.orm import Session
 
 from .core.money import format_inr
 from .disbursements import destination
-from .models import (Advance, AdvanceStatus, Assignment, Group, Member, Order, OrderStatus, Payout,
-                     PayoutStatus)
+from .models import (
+    Advance,
+    AdvanceStatus,
+    Assignment,
+    Delivery,
+    Group,
+    Member,
+    Order,
+    OrderStatus,
+    Payout,
+)
 from .payers import Payer
 from .services import WorkflowError, record
 
@@ -39,9 +48,8 @@ def cap(s: Session, o: Order, group_id: str) -> int:
     return pieces * o.material_per_piece
 
 
-def _payout_open(s: Session, o: Order, group_id: str) -> bool:
-    p = s.scalars(select(Payout).where(Payout.order_id == o.id, Payout.group_id == group_id)).first()
-    return p is None or p.status == PayoutStatus.DRAFT
+def _delivered(s: Session, o: Order, group_id: str) -> bool:
+    return s.scalar(select(Delivery.id).where(Delivery.order_id == o.id, Delivery.group_id == group_id)) is not None
 
 
 def offer(s: Session, o: Order, group_id: str, amount: int, actor: str) -> Advance:
@@ -50,8 +58,8 @@ def offer(s: Session, o: Order, group_id: str, amount: int, actor: str) -> Advan
         raise WorkflowError("only the order's federation can offer an advance")
     if o.status not in OPEN:
         raise WorkflowError(f"order is {o.status}; an advance is for starting work")
-    if not _payout_open(s, o, group_id):
-        raise WorkflowError("the group's payout vote has started")
+    if _delivered(s, o, group_id):
+        raise WorkflowError("the group has delivered; an advance is for starting work")
     limit = cap(s, o, group_id)
     if limit <= 0:
         raise WorkflowError("no pieces accepted in this group yet")
@@ -77,8 +85,8 @@ def respond(s: Session, o: Order, group_id: str, accept: bool, leader: str, paye
         raise WorkflowError("only the group's leader can answer the advance")
     if a is None or a.status != AdvanceStatus.OFFERED:
         raise WorkflowError("no advance is waiting for an answer")
-    if not _payout_open(s, o, group_id):
-        raise WorkflowError("the group's payout vote has started")
+    if _delivered(s, o, group_id):
+        raise WorkflowError("the group has delivered; the offer has lapsed")
     a.status, a.answered_by = (AdvanceStatus.ACCEPTED if accept else AdvanceStatus.DECLINED), leader
     record(s, "advance.accepted" if accept else "advance.declined", leader,
            {"order": o.id, "group": group_id, "amount": a.amount})
@@ -123,7 +131,7 @@ def view(s: Session, o: Order, group_id: str) -> dict:
     a = get(s, o, group_id)
     p = s.scalars(select(Payout).where(Payout.order_id == o.id, Payout.group_id == group_id)).first()
     out = {"cap": cap(s, o, group_id), "cap_inr": format_inr(cap(s, o, group_id)), "can_offer": False}
-    out["can_offer"] = o.status in OPEN and _payout_open(s, o, group_id) and out["cap"] > 0 and (
+    out["can_offer"] = o.status in OPEN and not _delivered(s, o, group_id) and out["cap"] > 0 and (
         a is None or a.status == AdvanceStatus.DECLINED)
     if a is None:
         return out | {"advance": None}

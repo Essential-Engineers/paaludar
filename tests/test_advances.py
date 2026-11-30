@@ -115,7 +115,7 @@ def test_repaid_from_material_so_no_share_changes(c):
     assert prepared["advance_repaid"] == material
 
 
-def test_no_offer_once_the_vote_has_started(c):
+def test_no_offer_once_the_group_has_delivered(c):
     c.post(f"/orders/{c.oid}/groups/{G}/payout/vote", json={"leader": LEADER})
     v = c.get("/dashboard/federation", params={"order_id": c.oid, "day": "2026-12-14"}).json()
     g = next(x for x in v["groups"] if x["id"] == G)
