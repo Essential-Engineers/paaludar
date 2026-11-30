@@ -200,6 +200,13 @@ defects. It never passes or fails a piece; the leader decides, and "no differenc
 her to check by hand. Differences that give a measurement not in the order's spec are dropped (the
 leader measures). If Lyzr can't be reached, the photo still goes to her to compare by eye.
 
+Buyer deductions (O-20): when the buyer pays less for a group's pieces than they are worth, the federation
+records the amount and reason for that group (`POST /orders/{id}/groups/{gid}/buyer-deduction`, or
+Record deduction on its screen). The group's payout is worked out again from the lower amount and goes
+back to its members: votes on the old numbers are dropped, so nobody is paid on numbers they didn't hear.
+Refused once release has started. The federation screen shows, for each group, how much the buyer's
+money would be short if that group were released next.
+
 Shared accounts (X-10): when one UPI ID or bank account is on two members, both are flagged on the
 leader's and federation's screens, and payment to that account is held: release marks those lines
 failed with the reason, and a retry is refused, until the federation clears it with a note (`POST

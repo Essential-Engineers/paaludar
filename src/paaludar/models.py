@@ -320,6 +320,19 @@ class BuyerPayment(Base):
     recorded_by: Mapped[str]
 
 
+class BuyerDeduction(Base):
+    """The buyer paid less than the accepted pieces are worth, for one group (a penalty, a dispute).
+    It lowers that group's payout, which then goes back to its members for a new vote (O-20)."""
+
+    __tablename__ = "buyer_deductions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    group_id: Mapped[str] = mapped_column(ForeignKey("groups.id"))
+    amount: Mapped[int] = mapped_column(BigInteger)  # paise
+    reason: Mapped[str]
+    recorded_by: Mapped[str]
+
+
 class AdvanceStatus(StrEnum):
     OFFERED = "offered"
     ACCEPTED = "accepted"

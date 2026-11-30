@@ -126,7 +126,11 @@ def federation_view(s: Session, o: Order, day: date) -> dict:
                 "members": len([ln for ln in p.lines if ln.share > 0]), "paid_members": paid_members,
                 "failed": failed, "fund_payment": disbursements.fund_view(p),
                 "vote": asdict(payouts.tally(p)),
+                # what the buyer's money lacks if this group were released next (the release check)
+                "short_inr": None if p.disbursements else format_inr(max(
+                    disbursements.released_except(s, o.id, p) + p.received - disbursements.buyer_paid(s, o.id), 0)),
             },
+            "deducted_inr": format_inr(payouts.deducted(s, o, g.id)),
         })
     payments = s.scalars(select(BuyerPayment).where(BuyerPayment.order_id == o.id).order_by(BuyerPayment.id)).all()
     paid = sum(bp.amount for bp in payments)

@@ -366,7 +366,9 @@ function leader(v) {
     const need = Math.floor(p.vote.eligible / 2) + 1;
     html += `<section class="panel"><div class="panel-head"><div><h2>Payout vote</h2>
       <p class="hint">Each member hears her own statement after her PIN and votes on her call. More than half must
-      approve, and every dispute must be settled with her.</p></div></div>
+      approve, and every dispute must be settled with her.</p>${p.deductions.length ? `<p class="note bad">The buyer held back
+      ${p.deductions.map(x => `Rs ${esc(x.amount_inr)} (${esc(x.reason)})`).join(" and ")}, so these numbers are lower and
+      the vote started again.</p>` : ""}</div></div>
       <div class="voteline"><div class="meter" role="img" aria-label="${p.vote.approvals} of ${p.vote.eligible} approved">
         <i style="width:${p.vote.eligible ? p.vote.approvals / p.vote.eligible * 100 : 0}%"></i>
         <b style="left:${p.vote.eligible ? need / p.vote.eligible * 100 : 0}%"></b></div>
@@ -469,7 +471,7 @@ function federation(v) {
     Split across ${gs.length} groups.</p>
     <ul class="facts"><li><b>${made.toLocaleString("en-IN")} / ${committed.toLocaleString("en-IN")}</b><span>made so far by groups still working</span></li>
       <li><b>${gs.length - live.length} of ${gs.length}</b><span>groups delivered</span></li>
-      <li class="${gs.some(g => g.short) ? "warn" : ""}"><b>${gs.reduce((a, g) => a + g.short, 0)}</b><span>pieces short at today's pace</span></li>
+      <li class="${live.some(g => g.short) ? "warn" : ""}"><b>${live.reduce((a, g) => a + g.short, 0)}</b><span>pieces short at today's pace</span></li>
       <li><b>Rs ${esc(v.buyer.paid_inr)}</b><span>paid by the buyer</span></li>
       <li class="${v.unreached.length ? "warn" : ""}"><b>${v.unreached.length}</b><span>members not reached tonight</span></li></ul></div>`;
 
@@ -489,11 +491,15 @@ function federation(v) {
       if (seen.has(x.name)) return false; [x.name, ...x.shared_with].forEach(n => seen.add(n)); return true; });
     const sharedNote = sets.map(x => `<span class="note${x.shared_allowed ? "" : " bad"}">One account: ${esc([x.name, ...x.shared_with].join(", "))}${x.shared_allowed ? " (cleared)" : ", payments held"}</span>`).join("");
     for (const x of sets.filter(x => !x.shared_allowed)) btns += `<button class="btn quiet" data-allow="${esc(x.member)}" data-name="${esc(x.name)}" data-with="${esc(x.shared_with.join(", "))}">Clear shared account</button>`;
+    if (g.delivery && !(p && (p.paid_members || p.failed.length || p.status === "paid")))
+      btns += `<button class="btn quiet" data-deduct="${esc(g.id)}" data-name="${esc(g.name)}">Record deduction</button>`;
     if (g.advance.can_offer) btns += `<button class="btn quiet" data-advance="${esc(g.id)}">Offer advance</button>`;
     if (adv?.paid === "failed") btns += `<button class="btn quiet" data-advance-retry="${esc(g.id)}">Retry advance</button>`;
     if (p) {
       const st = { draft: "Statements ready", voting: `Voting: ${p.vote.approvals} of ${p.vote.eligible}`, approved: "Approved", paid: "Paid" }[p.status];
       pay = `${esc(st)}<span class="note">Rs ${esc(p.received_inr)} for accepted pieces; fund Rs ${esc(p.group_fund_inr)}</span>`;
+      if (g.deducted_inr !== "0") pay += `<span class="note">Buyer deducted Rs ${esc(g.deducted_inr)}</span>`;
+      if (p.short_inr && p.short_inr !== "0" && p.status !== "paid") pay += `<span class="note bad">Buyer's money is Rs ${esc(p.short_inr)} short for this group</span>`;
       if (p.paid_members) pay += `<span class="note">${p.paid_members} of ${p.members} members paid</span>`;
       for (const f of p.failed) pay += `<span class="note bad">${esc(f.member)}: ${esc(f.reason)}</span>`;
       if (p.fund_payment?.status === "failed") pay += `<span class="note bad">Group fund: ${esc(p.fund_payment.reason)}</span>`;
@@ -574,6 +580,13 @@ function federation(v) {
       onSubmit: d => api(`/orders/${o.id}/groups/${g.id}/advance`, { method: "POST",
         body: { actor: fedActor(), amount: Math.round(parseFloat(d.amount.replace(/,/g, "")) * 100) } }) });
   });
+  document.querySelectorAll("[data-deduct]").forEach(b => b.onclick = () => ask({
+    title: `Buyer paid less for ${b.dataset.name}`, sub: "Record what the buyer held back for this group's pieces. The group's payout is worked out again from the lower amount and its members hear and vote on the new numbers; votes on the old ones are dropped.",
+    fields: [{ label: "Amount held back (Rs)", html: `<input name="amount" inputmode="decimal" required pattern="[0-9,]+(\\.[0-9]{1,2})?">` },
+             { label: "Why", html: `<textarea name="reason" rows="2" required placeholder="Late delivery penalty, per the buyer's note"></textarea>` }],
+    submit: "Record deduction", done: "Recorded; the group votes again",
+    onSubmit: d => api(`/orders/${o.id}/groups/${b.dataset.deduct}/buyer-deduction`, { method: "POST",
+      body: { actor: fedActor(), amount: Math.round(parseFloat(d.amount.replace(/,/g, "")) * 100), reason: d.reason } }) }));
   document.querySelectorAll("[data-allow]").forEach(b => b.onclick = () => ask({
     title: `Clear ${b.dataset.name}'s account`, sub: `It is also ${b.dataset.with}'s account, so payments to it are held. Clear it only after checking, for example one household's account. It needs clearing again if anyone else is added to it or it changes.`,
     fields: [{ label: "What you checked", html: `<textarea name="note" rows="3" required></textarea>` }],

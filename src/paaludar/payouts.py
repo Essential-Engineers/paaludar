@@ -12,7 +12,7 @@ from .core import payout as core
 from .core import pin
 from .core.money import format_inr
 from .disbursements import buyer_paid, fund_view, paid_view, shared_with
-from .models import Delivery, Group, Handover, Member, Order, Payout, PayoutLine, PayoutStatus
+from .models import BuyerDeduction, Delivery, Group, Handover, Member, Order, Payout, PayoutLine, PayoutStatus
 from .services import WorkflowError, record
 
 
@@ -40,7 +40,7 @@ def prepare_payout(s: Session, order: Order, group_id: str, fund_bp: int, leader
     work = [core.MemberWork(h.member_id, h.handed_in, h.paid or 0) for h in handovers]
     try:
         plan = core.plan_payout(
-            received=d.accepted * order.price_per_piece,
+            received=d.accepted * order.price_per_piece - deducted(s, order, group_id),
             material=sum(h.handed_in for h in handovers) * order.material_per_piece,
             overhead=order.overhead_total * d.accepted // order.quantity,
             group_fund_bp=fund_bp, work=work,
@@ -65,6 +65,45 @@ def prepare_payout(s: Session, order: Order, group_id: str, fund_bp: int, leader
     })
     s.flush()
     return p
+
+
+def deducted(s: Session, order: Order, group_id: str) -> int:
+    return sum(x.amount for x in deductions(s, order, group_id))
+
+
+def deductions(s: Session, order: Order, group_id: str) -> list[BuyerDeduction]:
+    return list(s.scalars(select(BuyerDeduction).where(BuyerDeduction.order_id == order.id,
+                                                      BuyerDeduction.group_id == group_id).order_by(BuyerDeduction.id)))
+
+
+def record_deduction(s: Session, order: Order, group_id: str, amount: int, reason: str, actor: str) -> Payout | None:
+    """The buyer paid less for this group's pieces than they are worth (O-20). Its payout is worked
+    out again from the lower amount and goes back to the members: every vote on the old numbers is
+    dropped, so nobody is paid on numbers they didn't hear. Refused once release has started."""
+    if not actor.startswith(f"{order.federation_id}:"):
+        raise WorkflowError("only an office bearer of the order's federation can record a deduction")
+    d = s.scalars(select(Delivery).where(Delivery.order_id == order.id, Delivery.group_id == group_id)).first()
+    if d is None:
+        raise WorkflowError("the group hasn't delivered")
+    if amount <= 0:
+        raise WorkflowError("amount must be positive")
+    if not (reason := reason.strip()):
+        raise WorkflowError("say why the buyer deducted it")
+    if deducted(s, order, group_id) + amount > d.accepted * order.price_per_piece:
+        raise WorkflowError("deductions can't be more than the accepted pieces are worth")
+    p = _payout(s, order, group_id)
+    if p is not None and (p.disbursements or p.status == PayoutStatus.PAID):
+        raise WorkflowError("the group's payout has been released; settle this with the group outside the app")
+    s.add(BuyerDeduction(order_id=order.id, group_id=group_id, amount=amount, reason=reason, recorded_by=actor))
+    record(s, "order.buyer_deduction", actor, {"order": order.id, "group": group_id, "amount": amount, "reason": reason})
+    s.flush()
+    if p is None:
+        return None  # the leader's payout will start from the lower amount
+    if p.status != PayoutStatus.DRAFT:
+        record(s, "payout.reopened", actor, {"order": order.id, "group": group_id, "was": p.status,
+                                             "votes_dropped": sum(1 for ln in p.lines if ln.vote)})
+        p.status = PayoutStatus.DRAFT
+    return prepare_payout(s, order, group_id, p.fund_bp, p.prepared_by)
 
 
 PIN_LOCK_AFTER = 5  # wrong PINs in a row, across calls, before the leader has to reset it
@@ -187,6 +226,7 @@ def payout_report(s: Session, order: Order, group_id: str) -> dict:
         "inr": {k: format_inr(getattr(p, k)) for k in ("received", "material", "overhead", "group_fund", "labour_pool")},
         "group_fund_payment": fund_view(p), "buyer_paid_on_order": buyer_paid(s, order.id),
         "advance": advances.view(s, order, group_id)["advance"],
+        "deductions": [{"amount_inr": format_inr(x.amount), "reason": x.reason} for x in deductions(s, order, group_id)],
         "statements": [statement(ln) | {"name": names.get(ln.member_id),
                                         "shared_with": [o.name for o in shared_with(s, s.get(Member, ln.member_id))]}
                        for ln in p.lines],

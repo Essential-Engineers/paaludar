@@ -128,7 +128,7 @@ def buyer_paid(s: Session, order_id: int) -> int:
     return s.scalar(select(func.coalesce(func.sum(BuyerPayment.amount), 0)).where(BuyerPayment.order_id == order_id))
 
 
-def _released(s: Session, order_id: int, but: Payout) -> int:
+def released_except(s: Session, order_id: int, but: Payout) -> int:
     """What the buyer's money already covers: payouts of this order that have been released."""
     return s.scalar(select(func.coalesce(func.sum(Payout.received), 0)).where(
         Payout.order_id == order_id, Payout.id != but.id, Payout.disbursements.any()))
@@ -137,7 +137,7 @@ def _released(s: Session, order_id: int, but: Payout) -> int:
 def _check_funds(s: Session, order: Order, p: Payout) -> None:
     """This group's money (its accepted pieces x price) must already be in from the buyer, after
     the groups released before it."""
-    need = _released(s, order.id, p) + p.received
+    need = released_except(s, order.id, p) + p.received
     paid = buyer_paid(s, order.id)
     if paid < need:
         raise WorkflowError(f"the buyer has paid Rs {format_inr(paid)} of Rs {format_inr(need)} needed; "

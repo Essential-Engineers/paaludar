@@ -502,6 +502,20 @@ def set_payout_account(member_id: str, body: AccountIn, s: DB):
     return {"member": m.id, "method": d.method, "to": d.masked, "pending": waiting}
 
 
+class DeductionIn(BaseModel):
+    actor: str  # the federation
+    amount: int  # paise
+    reason: str
+
+
+@app.post("/orders/{order_id}/groups/{group_id}/buyer-deduction")
+def buyer_deduction(order_id: int, group_id: str, body: DeductionIn, s: DB):
+    """O-20: the buyer paid less for this group's pieces. Its payout is worked out again and voted again."""
+    o = _order(s, order_id)
+    p = _run(s, payouts.record_deduction, o, group_id, body.amount, body.reason, body.actor)
+    return payouts.payout_report(s, o, group_id) if p is not None else {"group": group_id, "payout": None}
+
+
 class AllowShared(BaseModel):
     actor: str  # the federation
     note: str  # what was checked, e.g. "mother and daughter, one household account"
