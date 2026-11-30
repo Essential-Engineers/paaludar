@@ -200,6 +200,15 @@ defects. It never passes or fails a piece; the leader decides, and "no differenc
 her to check by hand. Differences that give a measurement not in the order's spec are dropped (the
 leader measures). If Lyzr can't be reached, the photo still goes to her to compare by eye.
 
+Shared accounts (X-10): when one UPI ID or bank account is on two members, both are flagged on the
+leader's and federation's screens, and payment to that account is held: release marks those lines
+failed with the reason, and a retry is refused, until the federation clears it with a note (`POST
+/members/{id}/shared-account/allow`), say for a household account. A clearance covers exactly those
+members on that account, so anyone else added to it needs clearing again. Matching is loose on purpose:
+UPI IDs ignore case and spaces, and a bank account matches on the bank (first four letters of the IFSC)
+and the number. Two UPI IDs for one bank account (name@ybl and a phone number @paytm), or a UPI ID and the
+bank account behind it, can't be matched without the provider's name lookup.
+
 Advances (D4, provisional defaults): the federation can offer a group money for material once its
 members have accepted pieces, up to those pieces x material per piece (`POST
 /orders/{id}/groups/{gid}/advance`). Nothing moves until the group's leader accepts (`.../advance/answer`);

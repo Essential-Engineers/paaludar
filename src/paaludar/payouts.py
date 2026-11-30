@@ -11,7 +11,7 @@ from . import advances
 from .core import payout as core
 from .core import pin
 from .core.money import format_inr
-from .disbursements import buyer_paid, fund_view, paid_view
+from .disbursements import buyer_paid, fund_view, paid_view, shared_with
 from .models import Delivery, Group, Handover, Member, Order, Payout, PayoutLine, PayoutStatus
 from .services import WorkflowError, record
 
@@ -187,7 +187,9 @@ def payout_report(s: Session, order: Order, group_id: str) -> dict:
         "inr": {k: format_inr(getattr(p, k)) for k in ("received", "material", "overhead", "group_fund", "labour_pool")},
         "group_fund_payment": fund_view(p), "buyer_paid_on_order": buyer_paid(s, order.id),
         "advance": advances.view(s, order, group_id)["advance"],
-        "statements": [statement(ln) | {"name": names.get(ln.member_id)} for ln in p.lines],
+        "statements": [statement(ln) | {"name": names.get(ln.member_id),
+                                        "shared_with": [o.name for o in shared_with(s, s.get(Member, ln.member_id))]}
+                       for ln in p.lines],
         "vote": {"approvals": result.approvals, "eligible": result.eligible, "disputes": result.disputes,
                  "passes": result.passed, "reason": result.reason},
     }

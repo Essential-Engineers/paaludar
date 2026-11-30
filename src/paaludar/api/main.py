@@ -502,6 +502,20 @@ def set_payout_account(member_id: str, body: AccountIn, s: DB):
     return {"member": m.id, "method": d.method, "to": d.masked, "pending": waiting}
 
 
+class AllowShared(BaseModel):
+    actor: str  # the federation
+    note: str  # what was checked, e.g. "mother and daughter, one household account"
+
+
+@app.post("/members/{member_id}/shared-account/allow")
+def allow_shared_account(member_id: str, body: AllowShared, s: DB):
+    """X-10: one account behind two members holds their payments until the federation clears it."""
+    m = s.get(Member, member_id)
+    if m is None:
+        raise HTTPException(404, "member not found")
+    return _run(s, disbursements.allow_shared, m, body.actor, body.note)
+
+
 class GroupAccountIn(BaseModel):
     actor: str
     bank_account: str

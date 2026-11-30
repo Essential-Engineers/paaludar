@@ -14,8 +14,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .core.money import format_inr
-from .models import (BuyerPayment, Disbursement, DisbursementStatus, Group, Member, Order, Payout, PayoutLine,
-                     PayoutStatus)
+from .models import (BuyerPayment, Disbursement, DisbursementStatus, Event, Group, Member, Order, Payout,
+                     PayoutLine, PayoutStatus)
 from .payers import Destination, Payer, Result, problem
 from .services import WorkflowError, record
 
@@ -68,10 +68,17 @@ def set_account(s: Session, member: Member, actor: str, upi_id: str | None = Non
         member.pending_upi_id, member.pending_bank_account, member.pending_bank_ifsc = d.upi_id, d.account, d.ifsc
         member.pending_by = actor
         record(s, "member.payout_account_proposed", actor, {"member": member.id, "method": d.method, "to": d.masked})
+        _flag(s, member, d, actor)
         return d, True
     _store(member, d)
     record(s, "member.payout_account", actor, {"member": member.id, "method": d.method, "to": d.masked})
+    _flag(s, member, d, actor)
     return d, False
+
+
+def _flag(s: Session, member: Member, d: Destination, actor: str) -> None:
+    if others := shared_with(s, member, d):
+        record(s, "account.shared_flagged", actor, {"member": member.id, "with": [o.id for o in others], "to": d.masked})
 
 
 def confirm_account(s: Session, member: Member, accept: bool, via: str) -> Destination:
@@ -171,7 +178,9 @@ def _send(s: Session, p: Payout, line: PayoutLine | None, actor: str, payer: Pay
                      to=to.masked if to else "-", provider=payer.name, released_by=actor)
     s.add(d)
     s.flush()  # the unique index refuses a second live attempt before anything is sent
-    result = payer.send(key, amount, to) if to else Result("failed", None, "no UPI ID or bank account on record")
+    why = held(s, s.get(Member, line.member_id)) if line is not None and to else None
+    result = (Result("failed", None, why) if why else payer.send(key, amount, to)) if to \
+        else Result("failed", None, "no UPI ID or bank account on record")
     _apply(s, d, result, actor)
     return d
 
@@ -232,6 +241,71 @@ def release(s: Session, order: Order, group_id: str, actor: str, payer: Payer) -
     return p
 
 
+# ---- one account behind two members (X-10) ----
+# Matched loosely on purpose: a false match costs the federation one click, a miss lets a leader
+# collect several shares. UPI IDs ignore case and spaces; a bank account matches on the bank (the
+# first four letters of the IFSC) and the number, so another branch's code doesn't hide it. A UPI
+# alias of the same bank account (name@ybl and phone@paytm) can't be seen without a provider lookup.
+
+def _same(s: Session, d: Destination):
+    if d.method == "upi":
+        return func.lower(func.trim(Member.upi_id)) == d.upi_id.strip().lower()
+    return (Member.upi_id.is_(None) & (func.trim(Member.bank_account) == d.account.strip())
+            & (func.upper(func.substr(Member.bank_ifsc, 1, 4)) == (d.ifsc or "")[:4].upper()))
+
+
+def shared_with(s: Session, member: Member, d: Destination | None = None) -> list[Member]:
+    """Other members whose confirmed account is the same as hers (or as `d`, a proposal)."""
+    d = d or destination(member)
+    if d is None:
+        return []
+    return list(s.scalars(select(Member).where(_same(s, d), Member.id != member.id).order_by(Member.id)))
+
+
+def _allowance(member: Member, others: list[Member]) -> dict:
+    """What the federation clears: exactly these members on this (masked) account. Anyone joining,
+    or any account changing, needs clearing again. Never the account itself, nor a hash of it."""
+    d = destination(member)
+    to = Destination("upi", upi_id=d.upi_id.strip().lower()) if d.method == "upi" else \
+        Destination("bank", account=d.account.strip(), ifsc=(d.ifsc or "")[:4].upper())  # matched as _same does
+    return {"members": sorted([member.id] + [o.id for o in others]), "to": to.masked}
+
+
+def _allowed(s: Session, member: Member, others: list[Member]) -> bool:
+    key = _allowance(member, others)
+    return any({"members": p["members"], "to": p["to"]} == key
+               for p in s.scalars(select(Event.payload).where(Event.kind == "account.shared_allowed")))
+
+
+def held(s: Session, member: Member) -> str | None:
+    """Why a payment to her must wait, if her account is also another member's and isn't cleared."""
+    others = shared_with(s, member)
+    if not others or _allowed(s, member, others):
+        return None
+    return (f"same account as {', '.join(f'{o.name} ({o.id})' for o in others)}; "
+            f"held until the federation checks it")
+
+
+def shared_view(s: Session, member: Member) -> dict:
+    others, d = shared_with(s, member), pending(member)
+    return {"shared_with": [o.name for o in others], "shared_allowed": bool(others) and _allowed(s, member, others),
+            "proposed_shared_with": [o.name for o in shared_with(s, member, d)] if d else []}
+
+
+def allow_shared(s: Session, member: Member, actor: str, note: str) -> dict:
+    """The federation checked (a household account, say) and lets these members be paid there."""
+    if not actor.startswith(f"{member.group.federation_id}:"):
+        raise WorkflowError("only the federation can clear a shared account")
+    if not note.strip():
+        raise WorkflowError("say what you checked")
+    others = shared_with(s, member)
+    if not others:
+        raise WorkflowError("her account isn't shared with another member")
+    key = _allowance(member, others)
+    record(s, "account.shared_allowed", actor, key | {"note": note.strip()})
+    return key
+
+
 def _retryable(p: Payout, actor: str, s: Session, attempts: list[Disbursement]) -> None:
     _check_actor(s, p, actor)
     if p.status != PayoutStatus.APPROVED:
@@ -247,6 +321,8 @@ def retry(s: Session, line: PayoutLine, actor: str, payer: Payer) -> Disbursemen
     Paid only to her confirmed account, never to one still waiting for her confirmation."""
     p = _payout(s, s.get(Order, line.payout.order_id), line.payout.group_id)
     _retryable(p, actor, s, line.disbursements)
+    if why := held(s, s.get(Member, line.member_id)):
+        raise WorkflowError(why)  # no new failed attempt until the federation has looked
     d = _send(s, p, line, actor, payer)
     _settle(s, p, actor)
     return d

@@ -32,10 +32,10 @@ def _order_head(o: Order, day: date) -> dict:
             "price_inr": format_inr(o.price_per_piece), "material_inr": format_inr(o.material_per_piece)}
 
 
-def _account(m: Member) -> dict:
+def _account(s: Session, m: Member) -> dict:
     d, p = disbursements.destination(m), disbursements.pending(m)
     return {"to": d.masked if d else None, "method": d.method if d else None,
-            "proposed": p.masked if p else None}
+            "proposed": p.masked if p else None} | disbursements.shared_view(s, m)
 
 
 def _absent(absences: list[Absence], day: date) -> Absence | None:
@@ -84,7 +84,7 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
             "call_tonight": None if j is None else {"status": j.status, "attempt": j.attempt, "note": j.note},
             "unreached": m.id in unreached,
             "handed_in": None if h is None else {"handed_in": h.handed_in, "passed": h.passed},
-            "pin_locked": payouts.pin_locked(m), "account": _account(m),
+            "pin_locked": payouts.pin_locked(m), "account": _account(s, m),
         })
     return {"order": _order_head(o, day), "day": day,
             "group": {"id": g.id, "name": g.name, "village": g.village, "leader": g.leader_id,
@@ -116,6 +116,8 @@ def federation_view(s: Session, o: Order, day: date) -> dict:
             "committed": sum(r["committed"] for r in rows), "made": sum(r["made"] for r in rows),
             "expected": sum(r["expected"] for r in rows), "short": sum(r["short"] for r in rows),
             "behind": sorted(r["name"] for r in rows if r["short"] > 0),
+            "shared_accounts": [{"member": m.id, "name": m.name, **v} for m in g.members
+                                if (v := disbursements.shared_view(s, m))["shared_with"]],
             "delivery": None if d is None else {"sent": d.sent, "accepted": d.accepted, "closed": d.closed_by is not None},
             "advance": advances.view(s, o, g.id),
             "payout": None if p is None else {
