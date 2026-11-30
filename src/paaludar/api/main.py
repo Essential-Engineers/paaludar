@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import alerts, buyer_update, calls, dashboard, delivery, disbursements, payers, payouts, production, quality, scheduler, services
+from .. import advances, alerts, buyer_update, calls, dashboard, delivery, disbursements, payers, payouts, production, quality, scheduler, services
 from ..core.money import format_inr
 from ..db import get_session, settings
 from ..telephony import exotel
@@ -551,6 +551,38 @@ def retry_fund(order_id: int, group_id: str, body: Actor, s: DB):
     o = _order(s, order_id)
     _run(s, disbursements.retry_fund, o, group_id, body.actor, payers.payer())
     return payouts.payout_report(s, o, group_id)
+
+
+class AdvanceOffer(BaseModel):
+    actor: str  # the federation, as "<federation id>:<role>"
+    amount: int  # paise
+
+
+class AdvanceAnswer(BaseModel):
+    leader: str
+    accept: bool
+
+
+@app.post("/orders/{order_id}/groups/{group_id}/advance")
+def offer_advance(order_id: int, group_id: str, body: AdvanceOffer, s: DB):
+    """Money for material before the buyer pays (D4, provisional). Nothing moves until her leader says yes."""
+    o = _order(s, order_id)
+    _run(s, advances.offer, o, group_id, body.amount, body.actor)
+    return advances.view(s, o, group_id)
+
+
+@app.post("/orders/{order_id}/groups/{group_id}/advance/answer")
+def answer_advance(order_id: int, group_id: str, body: AdvanceAnswer, s: DB):
+    o = _order(s, order_id)
+    _run(s, advances.respond, o, group_id, body.accept, body.leader, payers.payer())
+    return advances.view(s, o, group_id)
+
+
+@app.post("/orders/{order_id}/groups/{group_id}/advance/retry")
+def retry_advance(order_id: int, group_id: str, body: Actor, s: DB):
+    o = _order(s, order_id)
+    _run(s, advances.retry, o, group_id, body.actor, payers.payer())
+    return advances.view(s, o, group_id)
 
 
 @app.get("/calls/schedule")

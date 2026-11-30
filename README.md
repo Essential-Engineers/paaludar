@@ -48,6 +48,7 @@ src/paaludar/
   quality.py   the photo check: a Lyzr vision agent lists how a piece differs from the sample; the leader decides
   buyer_update.py progress updates for the buyer: facts from the log, wording from a model, numbers by code
   alerts.py    what a leader hasn't been told yet about her members: absences, behind, not reached
+  advances.py  an advance for material before the buyer pays, repaid from the payout's material line (D4, provisional)
   lyzr.py      Lyzr Agent Studio client (agents, chat, image upload); scripts/lyzr_agents.py creates the agents
   payers.py    who moves the money: the Payer interface and SimulatedPayer (no real money)
   calls.py     dialog <-> database; a telephony adapter only plays text and posts input
@@ -198,6 +199,14 @@ print, a crooked handle, loose threads), and whether the photo is too dark or bl
 defects. It never passes or fails a piece; the leader decides, and "no difference found" still asks
 her to check by hand. Differences that give a measurement not in the order's spec are dropped (the
 leader measures). If Lyzr can't be reached, the photo still goes to her to compare by eye.
+
+Advances (D4, provisional defaults): the federation can offer a group money for material once its
+members have accepted pieces, up to those pieces x material per piece (`POST
+/orders/{id}/groups/{gid}/advance`). Nothing moves until the group's leader accepts (`.../advance/answer`);
+then it is paid to the group's account through the same simulated payer as the group fund, and the
+federation can retry a failed payment. It is repaid out of the material cost the payout already deducts
+from the buyer's payment, never on top of it, so no member's share changes; the payout shows what was
+repaid and what is still owed (material for pieces never handed in), which the group owes, not its members.
 
 Buyer updates: `POST /orders/{id}/buyer-update` (or Write update on the federation screen) drafts a
 short progress message for the buyer; nothing is sent, the office bearer edits and sends it herself.

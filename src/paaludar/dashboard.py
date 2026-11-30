@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import alerts, disbursements, payouts, scheduler
+from . import advances, alerts, disbursements, payouts, scheduler
 from .core.money import format_inr
 from .models import (Absence, Assignment, BuyerPayment, CallJob, CheckIn, Delivery, Group, Handover, Member, Order,
                      Payout, QualityCheck, QualityDecision)
@@ -92,7 +92,8 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
             "members": members, "photos_waiting": len(pending_photos),
             "photos": [{"id": q.id, "member": q.member_id, "name": names.get(q.member_id), "checker": q.checker,
                         "flags": q.flags, "at": q.created_at} for q in pending_photos],
-            "payout": _payout(s, o, group_id), "not_told": alerts.pending(s, o, group_id, day)}
+            "payout": _payout(s, o, group_id), "not_told": alerts.pending(s, o, group_id, day),
+            "advance": advances.view(s, o, group_id)}
 
 
 def federation_view(s: Session, o: Order, day: date) -> dict:
@@ -116,6 +117,7 @@ def federation_view(s: Session, o: Order, day: date) -> dict:
             "expected": sum(r["expected"] for r in rows), "short": sum(r["short"] for r in rows),
             "behind": sorted(r["name"] for r in rows if r["short"] > 0),
             "delivery": None if d is None else {"sent": d.sent, "accepted": d.accepted, "closed": d.closed_by is not None},
+            "advance": advances.view(s, o, g.id),
             "payout": None if p is None else {
                 "status": p.status, "received": p.received, "received_inr": format_inr(p.received),
                 "labour_pool_inr": format_inr(p.labour_pool), "group_fund_inr": format_inr(p.group_fund),

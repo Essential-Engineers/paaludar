@@ -300,6 +300,17 @@ function leader(v) {
     <button class="btn quiet" id="seen">Mark as read</button></div>
     <ul class="flags">${told.map(n => `<li>${line(n)}</li>`).join("")}</ul></section>`;
 
+  const adv = v.advance.advance;
+  if (adv) html += `<section class="panel"><div class="panel-head"><div><h2>Advance for material</h2>
+    <p class="hint">The federation lends Rs ${esc(adv.amount_inr)} for material now. It is repaid from the material
+    cost taken out of the buyer's payment, so no member's share changes. Material bought for pieces that are
+    never handed in stays owed by the group.</p></div>
+    ${adv.status === "offered" ? `<div class="actions"><button class="btn" data-adv="yes">Accept advance</button>
+      <button class="btn quiet" data-adv="no">Decline</button></div>` : ""}</div>
+    <p>${esc(adv.status === "offered" ? "Waiting for your answer." : adv.status === "declined" ? "You declined it."
+      : adv.paid === "processed" ? `Paid to the group's account ${adv.to}.` : adv.paid === "failed" ? `Not paid: ${adv.reason}. The federation can try again.` : "Being paid.")}${
+      adv.repaid_inr != null ? ` Rs ${esc(adv.repaid_inr)} repaid from material; Rs ${esc(adv.outstanding_inr)} outstanding.` : ""}</p></section>`;
+
   html += `<section class="panel"><div class="panel-head"><div><h2>Members</h2>
     <p class="hint">The yellow tick is where she should be by now. Enter a count when someone told you in person or
     could not be reached.</p></div>
@@ -412,6 +423,9 @@ function leader(v) {
     submit: "Send back for rework", done: "Sent back for rework",
     onSubmit: d => api(`/quality/${b.dataset.rework}/decide`, { method: "POST", body: { leader: g.leader, decision: "rework", note: d.note } }) }));
   $("#adjust")?.addEventListener("click", () => adjust(v, proposed));
+  document.querySelectorAll("[data-adv]").forEach(b => b.onclick = () =>
+    act(() => api(`/orders/${o.id}/groups/${g.id}/advance/answer`, { method: "POST", body: { leader: g.leader, accept: b.dataset.adv === "yes" } }),
+      b.dataset.adv === "yes" ? "Accepted the advance" : "Declined the advance"));
   $("#seen")?.addEventListener("click", () => act(() => api(`/orders/${o.id}/groups/${g.id}/alerts/seen`,
     { method: "POST", body: { day: v.day, keys: told.map(n => n.key) } }), "Marked as read"));
 }
@@ -464,6 +478,13 @@ function federation(v) {
     const p = g.payout;
     const del = g.delivery ? `${g.delivery.accepted} of ${g.delivery.sent} accepted${g.delivery.closed ? "" : `<span class="note">Not closed</span>`}` : `<span class="muted">Not delivered</span>`;
     let pay = `<span class="muted">Not prepared</span>`, btns = "";
+    const adv = g.advance.advance;
+    const advNote = !adv ? "" : `<span class="note${adv.paid === "failed" ? " bad" : ""}">Advance Rs ${esc(adv.amount_inr)}: ${esc(
+      adv.status === "offered" ? "waiting for the leader" : adv.status === "declined" ? "declined"
+      : adv.paid === "processed" ? `paid to ${adv.to}` : adv.paid === "failed" ? `not paid, ${adv.reason}` : "being paid")}${
+      adv.repaid_inr != null ? `; Rs ${adv.repaid_inr} repaid from material, Rs ${adv.outstanding_inr} outstanding` : ""}</span>`;
+    if (g.advance.can_offer) btns += `<button class="btn quiet" data-advance="${esc(g.id)}">Offer advance</button>`;
+    if (adv?.paid === "failed") btns += `<button class="btn quiet" data-advance-retry="${esc(g.id)}">Retry advance</button>`;
     if (p) {
       const st = { draft: "Statements ready", voting: `Voting: ${p.vote.approvals} of ${p.vote.eligible}`, approved: "Approved", paid: "Paid" }[p.status];
       pay = `${esc(st)}<span class="note">Rs ${esc(p.received_inr)} for accepted pieces; fund Rs ${esc(p.group_fund_inr)}</span>`;
@@ -476,7 +497,7 @@ function federation(v) {
     }
     html += `<tr><td class="who"><b>${esc(g.name)}</b><small>${esc(g.id)}, ${esc(g.village)}. Share ${g.share.toLocaleString("en-IN")}</small></td>
       <td data-l="Progress">${g.delivery ? `<span class="muted">Handed over to the buyer</span>` : prog(g.made, g.committed, g.expected)}${!g.delivery && g.behind.length ? `<span class="note bad">Behind: ${esc(g.behind.join(", "))}</span>` : ""}</td>
-      <td data-l="Delivery">${del}</td><td data-l="Payout">${pay}</td><td class="num"><div class="actions">${btns}</div></td></tr>`;
+      <td data-l="Delivery">${del}</td><td data-l="Payout">${pay}${advNote}</td><td class="num"><div class="actions">${btns}</div></td></tr>`;
   }
   html += `</tbody></table></section>
     <section class="panel"><div class="money">
@@ -539,6 +560,16 @@ function federation(v) {
     act(() => api(`/payout-lines/${b.dataset.retry}/retry`, { method: "POST", body: { actor: fedActor() } }), `Tried ${b.dataset.name} again`));
   document.querySelectorAll("[data-fund]").forEach(b => b.onclick = () =>
     act(() => api(`/orders/${o.id}/groups/${b.dataset.fund}/payout/retry-fund`, { method: "POST", body: { actor: fedActor() } }), "Tried the group fund again"));
+  document.querySelectorAll("[data-advance]").forEach(b => b.onclick = () => {
+    const g = gs.find(x => x.id === b.dataset.advance);
+    ask({ title: `Advance for ${g.name}`, sub: `Money for material now, paid to the group's account once its leader says yes. It is repaid from the material cost in the buyer's payment, so members' shares don't change. At most Rs ${g.advance.cap_inr}, the material for the pieces its members accepted.`,
+      fields: [{ label: "Amount (Rs)", html: `<input name="amount" inputmode="decimal" required pattern="[0-9,]+(\\.[0-9]{1,2})?" value="${esc(g.advance.cap_inr)}">` }],
+      submit: "Offer advance", done: "Offered; waiting for the leader",
+      onSubmit: d => api(`/orders/${o.id}/groups/${g.id}/advance`, { method: "POST",
+        body: { actor: fedActor(), amount: Math.round(parseFloat(d.amount.replace(/,/g, "")) * 100) } }) });
+  });
+  document.querySelectorAll("[data-advance-retry]").forEach(b => b.onclick = () =>
+    act(() => api(`/orders/${o.id}/groups/${b.dataset.advanceRetry}/advance/retry`, { method: "POST", body: { actor: fedActor() } }), "Tried the advance again"));
 }
 
 /* ---------- new order ---------- */

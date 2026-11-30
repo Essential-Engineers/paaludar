@@ -320,6 +320,34 @@ class BuyerPayment(Base):
     recorded_by: Mapped[str]
 
 
+class AdvanceStatus(StrEnum):
+    OFFERED = "offered"
+    ACCEPTED = "accepted"
+    DECLINED = "declined"
+
+
+class Advance(Base):
+    """Money for material before the buyer pays (D4, provisional): the federation lends it to the
+    group's account, and it is repaid out of the material line of the group's payout, never on top
+    of it, so no member's share changes because of it."""
+
+    __tablename__ = "advances"
+    __table_args__ = (UniqueConstraint("order_id", "group_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    group_id: Mapped[str] = mapped_column(ForeignKey("groups.id"))
+    lender: Mapped[str]  # federation (a bank later)
+    amount: Mapped[int] = mapped_column(BigInteger)  # paise, at most the group's accepted pieces x material
+    status: Mapped[AdvanceStatus] = mapped_column(String, default=AdvanceStatus.OFFERED)
+    offered_by: Mapped[str]
+    answered_by: Mapped[str | None]
+    attempts: Mapped[int] = mapped_column(default=0)  # payments tried; the key is per attempt
+    pay_status: Mapped[str | None]  # processing | processed | failed
+    pay_ref: Mapped[str | None]
+    pay_to: Mapped[str | None]  # masked destination only
+    pay_reason: Mapped[str | None]
+
+
 class DisbursementStatus(StrEnum):
     PROCESSING = "processing"  # sent; the provider has not settled it yet
     PROCESSED = "processed"  # money reached her account

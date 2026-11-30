@@ -7,6 +7,7 @@ it. The money is split by core.payout; nothing here invents or rounds a number o
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import advances
 from .core import payout as core
 from .core import pin
 from .core.money import format_inr
@@ -60,6 +61,7 @@ def prepare_payout(s: Session, order: Order, group_id: str, fund_bp: int, leader
         "order": order.id, "group": group_id, "received": plan.received, "material": plan.material,
         "overhead": plan.overhead, "fund_bp": fund_bp, "group_fund": plan.group_fund,
         "labour_pool": plan.labour_pool, "shares": {st.member_id: st.share for st in plan.statements},
+        "advance_repaid": advances.repaid(advances.get(s, order, group_id), plan.material),  # from material, not shares
     })
     s.flush()
     return p
@@ -184,6 +186,7 @@ def payout_report(s: Session, order: Order, group_id: str) -> dict:
         "group_fund": p.group_fund, "labour_pool": p.labour_pool,
         "inr": {k: format_inr(getattr(p, k)) for k in ("received", "material", "overhead", "group_fund", "labour_pool")},
         "group_fund_payment": fund_view(p), "buyer_paid_on_order": buyer_paid(s, order.id),
+        "advance": advances.view(s, order, group_id)["advance"],
         "statements": [statement(ln) | {"name": names.get(ln.member_id)} for ln in p.lines],
         "vote": {"approvals": result.approvals, "eligible": result.eligible, "disputes": result.disputes,
                  "passes": result.passed, "reason": result.reason},
