@@ -23,6 +23,7 @@ from .telephony import exotel
 
 Placer = Callable[[Session, CallJob], Call]
 GAVE_UP = "no answer after every try; her leader can enter it"
+LEADER_GAVE_UP = "no answer after every try; the news stays on her screen"
 LIVE = ("queued", "ringing", "in-progress", "dialled", None)  # anything else from Exotel is final
 
 
@@ -180,7 +181,7 @@ def call_ended(s: Session, call: Call, now: datetime) -> CallJob | None:
                     "day": job.day, "attempt": job.attempt + 1, "reason": "retry", "due_at": when,
                     "status": JobStatus.PENDING}])
     else:
-        job.note = GAVE_UP
+        job.note = LEADER_GAVE_UP if job.flow == "leader" else GAVE_UP
         record(s, "call.gave_up", "scheduler", {"member": job.member_id, "order": job.order_id, "flow": job.flow,
                                                 "day": job.day.isoformat(), "attempts": job.attempt})
     return job
@@ -221,6 +222,7 @@ def jobs_for(s: Session, day: date) -> list[dict]:
 
 
 def gave_up(s: Session, day: date) -> list[CallJob]:
-    """Calls nobody answered after every try: her leader can enter the count for her (L-08)."""
+    """Calls nobody answered after every try: for a check-in her leader can enter the count (L-08)."""
     return list(s.scalars(select(CallJob).where(CallJob.day == day, CallJob.status == JobStatus.MISSED,
-                                                CallJob.note == GAVE_UP).order_by(CallJob.member_id)))
+                                                CallJob.note.in_((GAVE_UP, LEADER_GAVE_UP)))
+                          .order_by(CallJob.member_id)))

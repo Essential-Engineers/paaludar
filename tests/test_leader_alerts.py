@@ -78,6 +78,7 @@ def test_the_leader_hears_the_evening_on_a_morning_call(oid):
         assert all(i["member"] != M[1] for i in items)  # never about herself
 
         assert scheduler.tick(s, at(8, 0, NEXT))["planned"] == 0  # not time yet
+        assert not schedule.in_leader_round(at(19, 0, NEXT))  # never beside her own evening call
         assert scheduler.tick(s, at(8, 30, NEXT))["planned"] == 1
         job = _leader_jobs(s)[0]
         assert job.member_id == M[1] and job.status == "placed"
@@ -100,6 +101,8 @@ def test_the_leader_hears_the_evening_on_a_morning_call(oid):
         assert told.payload["actor"] == M[1] and "illness" not in json.dumps(told.payload)
         scheduler.tick(s, at(9, 20, NEXT))
         assert _leader_jobs(s)[1].status == "answered"
+    fed = TestClient(app).get("/dashboard/federation", params={"order_id": oid, "day": NEXT.isoformat()}).json()
+    assert fed["calls_tonight"] == {} and fed["leaders_unreached"] == []  # her morning call isn't "tonight"
 
 
 def test_behind_is_told_again_only_when_it_grows_and_once_when_she_catches_up(oid, monkeypatch):
@@ -150,6 +153,23 @@ def test_leader_call_words():
     assert "Roopa has caught up." in first and "could not reach Shanta, Kamala and Rani last" in first
     assert "Gowri is 12" in dialog.step(call, digits="3").say  # again
     assert not dialog.step(call, digits="2").done  # not a yes: asked again
+    for said in ("one", "three", "twelve"):  # a number said back is never a keypress
+        assert dialog.step(call, speech=said).effect is None and call["state"] == "heard"
+        call["tries"] = 0
     assert dialog.step(call, speech="yes").effect == ("leader.told", {})
     for lang in ("kn", "hi"):
         assert {k for k in PROMPTS["en"] if k.startswith("leader") or k == "hint_heard"} <= set(PROMPTS[lang])
+
+
+def test_a_leader_not_reached_is_shown_apart_from_members(oid):
+    later = NEXT + timedelta(days=2)
+    with SessionLocal() as s:
+        production.record_absence(s, s.get(Order, oid), M[6], later, 1, "farm work")
+        s.commit()
+        for h, m in [(8, 30), (8, 41), (9, 1), (9, 12), (9, 32), (9, 43)]:  # she never answers
+            scheduler.tick(s, at(h, m, later))
+        assert [j.note for j in _leader_jobs(s, later)][-1] == scheduler.LEADER_GAVE_UP
+    fed = TestClient(app).get("/dashboard/federation", params={"order_id": oid, "day": later.isoformat()}).json()
+    assert fed["leaders_unreached"] == [{"member": M[1], "group": G}] and fed["unreached"] == []
+    v = TestClient(app).get("/dashboard/leader", params={"order_id": oid, "group_id": G, "day": later.isoformat()}).json()
+    assert not any(m["unreached"] for m in v["members"])

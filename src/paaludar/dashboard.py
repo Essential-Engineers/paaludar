@@ -127,12 +127,15 @@ def federation_view(s: Session, o: Order, day: date) -> dict:
     payments = s.scalars(select(BuyerPayment).where(BuyerPayment.order_id == o.id).order_by(BuyerPayment.id)).all()
     paid = sum(bp.amount for bp in payments)
     calls = scheduler.jobs_for(s, day)
+    missed = [j for j in scheduler.gave_up(s, day) if j.order_id == o.id]
     tally: dict[str, int] = {}
     for c in calls:
-        if c["order"] == o.id:
+        if c["order"] == o.id and c["flow"] != "leader":  # the leaders' calls are in the morning
             tally[c["status"]] = tally.get(c["status"], 0) + 1
     return {"order": _order_head(o, day), "day": day, "groups": groups,
             "buyer": {"paid": paid, "paid_inr": format_inr(paid),
                       "payments": [{"ref": bp.ref, "amount_inr": format_inr(bp.amount), "day": bp.day} for bp in payments]},
             "calls_tonight": tally,
-            "unreached": [{"member": j.member_id, "flow": j.flow} for j in scheduler.gave_up(s, day) if j.order_id == o.id]}
+            "unreached": [{"member": j.member_id, "flow": j.flow} for j in missed if j.flow != "leader"],
+            "leaders_unreached": [{"member": j.member_id, "group": s.get(Member, j.member_id).group_id}
+                                  for j in missed if j.flow == "leader"]}

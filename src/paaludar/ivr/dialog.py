@@ -142,8 +142,10 @@ def _usable(call: dict, speech: str) -> bool:
         return _reason(None, speech) is not None
     if st == "confirm":
         return numbers.parse(speech) is not None or _key(None, speech) is not None
-    if st in ("vote", "heard"):
+    if st == "vote":
         return _wants_repeat(speech) or _key(None, speech) is not None
+    if st == "heard":
+        return _wants_repeat(speech) or bool(_words(speech) & (YES | NO))
     return _key(None, speech) is not None
 
 
@@ -371,7 +373,8 @@ def _leader(call, digits, speech) -> Turn:
     if st == "heard":
         if digits == "3" or (not digits and _wants_repeat(speech)):
             return Turn(_leader_text(call) + " " + say(call["lang"], "leader_heard_reask"))
-        if _key(digits, speech) == "1":
+        # Words only: a name or count she says back ("ಒಂದು", "three") must not count as a keypress.
+        if (digits or "")[:1] == "1" or (not digits and speech and _words(speech) & YES and not _words(speech) & NO):
             return _finish(call, "leader_bye", ("leader.told", {}))
         return _retry(call)
     raise ValueError(f"bad state {st}")

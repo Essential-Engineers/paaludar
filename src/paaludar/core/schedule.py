@@ -42,7 +42,8 @@ def in_round(now: datetime) -> bool:
 
 
 def in_leader_round(now: datetime) -> bool:
-    return leader_at(today(now)) <= now < cutoff(today(now))
+    """Morning to the evening round: never planned alongside her own check-in call."""
+    return leader_at(today(now)) <= now < round_at(today(now))
 
 
 def next_try(ended: datetime, attempt: int, day: date) -> datetime | None:
