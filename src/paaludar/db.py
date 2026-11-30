@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     lyzr_intake_agent_id: str = ""  # printed by scripts/lyzr_agents.py
     lyzr_quality_agent_id: str = ""
     lyzr_reader_agent_id: str = ""
+    lyzr_update_agent_id: str = ""
 
 
 settings = Settings()

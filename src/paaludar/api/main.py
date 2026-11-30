@@ -2,7 +2,7 @@ import shutil
 import uuid
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse
@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import calls, dashboard, delivery, disbursements, payers, payouts, production, quality, scheduler, services
+from .. import buyer_update, calls, dashboard, delivery, disbursements, payers, payouts, production, quality, scheduler, services
 from ..core.money import format_inr
 from ..db import get_session, settings
 from ..telephony import exotel
@@ -517,6 +517,18 @@ def record_buyer_payment(order_id: int, body: BuyerPaymentIn, s: DB):
     paid = disbursements.buyer_paid(s, o.id)
     return {"order": o.id, "payment": bp.id, "amount": bp.amount, "ref": bp.ref, "paid_total": paid,
             "paid_total_inr": format_inr(paid)}
+
+
+class BuyerUpdateIn(BaseModel):
+    day: date
+    language: Literal["en", "hi", "kn"] = "en"
+
+
+@app.post("/orders/{order_id}/buyer-update")
+def draft_buyer_update(order_id: int, body: BuyerUpdateIn, s: DB):
+    """A progress update for the buyer, from the logged numbers. Nothing is sent: the office bearer
+    reads it, edits it if she wants, and sends it herself."""
+    return _run(s, buyer_update.draft, _order(s, order_id), body.day, body.language)
 
 
 @app.post("/orders/{order_id}/groups/{group_id}/payout/retry-fund")

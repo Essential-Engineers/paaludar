@@ -20,11 +20,13 @@ def numbers_in(text: str) -> list[str]:
     return out
 
 
-def check(text: str, required: list[int | str]) -> tuple[bool, str]:
-    """Every number in the text must be a source number, and every source number must appear."""
+def check(text: str, required: list[int | str], allowed: list[int | str] = ()) -> tuple[bool, str]:
+    """Every number in the text must be a source number, and every source number must appear.
+    Numbers in allowed (a name such as "A4 folder") may appear but need not."""
     want = {n for r in required for n in numbers_in(str(r))}
+    may = want | {n for r in allowed for n in numbers_in(str(r))}
     got = numbers_in(text)
-    extra = [n for n in got if n not in want]
+    extra = [n for n in got if n not in may]
     missing = sorted(want - set(got))
     if extra:
         return False, f"unexpected numbers {extra}"

@@ -46,6 +46,7 @@ src/paaludar/
   disbursements.py  week 3: releasing an approved payout to each member's UPI or bank account
   intake.py    a purchase order (text, voice note or photo) read into draft order fields, each checked against the source
   quality.py   the photo check: a Lyzr vision agent lists how a piece differs from the sample; the leader decides
+  buyer_update.py progress updates for the buyer: facts from the log, wording from a model, numbers by code
   lyzr.py      Lyzr Agent Studio client (agents, chat, image upload); scripts/lyzr_agents.py creates the agents
   payers.py    who moves the money: the Payer interface and SimulatedPayer (no real money)
   calls.py     dialog <-> database; a telephony adapter only plays text and posts input
@@ -189,8 +190,20 @@ defects. It never passes or fails a piece; the leader decides, and "no differenc
 her to check by hand. Differences that give a measurement not in the order's spec are dropped (the
 leader measures). If Lyzr can't be reached, the photo still goes to her to compare by eye.
 
+Buyer updates: `POST /orders/{id}/buyer-update` (or Write update on the federation screen) drafts a
+short progress message for the buyer; nothing is sent, the office bearer edits and sends it herself.
+Code works out the facts from the log: pieces made, delivered and accepted, and how many each group's
+members can't finish by the last working day at their pace even with work moved between them. A
+Lyzr agent writes the wording with placeholders such as {made} and {due}, never a number, so it
+can't change or swap one; code fills them in and the result must pass `guard.check` (every fact's
+number, no other). A draft with a digit, a number word, a missing or unknown placeholder is dropped
+for a plain English template, and so is one naming a month (dates come in through placeholders). Not
+caught: a count as एक, दो or "one", which are left out of the word check because they are also everyday
+words; the office bearer reads every draft. English and Hindi are written by the model; Kannada uses the English
+template until a native speaker gives the wording (both gpt-4o-mini and gpt-4o wrote broken Kannada).
+
 Lyzr setup: `LYZR_API_KEY` in `.env`, then `uv run python scripts/lyzr_agents.py` once; it creates or
-updates the three agents (intake, reader, quality) by name and prints their ids for `.env`. Tests
+updates the four agents (intake, reader, quality, buyer update) by name and prints their ids for `.env`. Tests
 never call Lyzr. Photos sent to Lyzr stay in its storage: photograph the piece or the page only, no
 faces or hands. The model is gpt-4o-mini; tested on synthetic images, not yet on real pieces.
 

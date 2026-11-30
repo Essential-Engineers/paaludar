@@ -8,10 +8,10 @@ Prints the .env lines to add. Agent ids are not secrets; the key stays in .env.
 
 import argparse
 
-from paaludar import intake, lyzr, quality
+from paaludar import buyer_update, intake, lyzr, quality
 
 AGENTS = {"LYZR_INTAKE_AGENT_ID": intake.AGENT, "LYZR_READER_AGENT_ID": intake.READER,
-          "LYZR_QUALITY_AGENT_ID": quality.AGENT}
+          "LYZR_QUALITY_AGENT_ID": quality.AGENT, "LYZR_UPDATE_AGENT_ID": buyer_update.AGENT}
 
 
 def main() -> None:

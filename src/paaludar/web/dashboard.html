@@ -475,6 +475,14 @@ function federation(v) {
       <div class="box"><h3>Tonight's calls</h3>
         ${callsTotal ? `<ul>${Object.entries(calls).map(([k, n]) => `<li>${n} ${esc({ pending: "waiting", placed: "in progress", answered: "answered", missed: "missed", skipped: "not needed", placing: "being placed" }[k] || k)}</li>`).join("")}</ul>` : `<p class="muted">No calls scheduled for ${fmtDate(v.day)}.</p>`}
         ${v.unreached.length ? `<p class="bad">Not reached: ${esc(v.unreached.map(u => u.member).join(", "))}. Their leaders can enter the counts.</p>` : ""}</div>
+      <div class="box"><h3>Update for the buyer</h3>
+        <p class="muted">A short progress message from the numbers so far. Nothing is sent: read it, edit it, then
+          send it from your phone or email.</p>
+        <form id="update"><label class="field">Language<select name="language"><option value="en">English</option>
+          <option value="hi">Hindi</option></select></label>
+          <button class="btn"${o.started_on ? "" : " disabled"}>Write update</button></form>
+        ${o.started_on ? "" : `<p class="note">Available once production starts.</p>`}
+        <div id="update-out"></div></div>
       <div class="box"><h3>Buyer's sample</h3>
         ${o.has_sample ? `<img class="sample" src="/orders/${o.id}/sample/photo" alt="The buyer-approved sample">`
           : `<p class="muted">Not uploaded. Leaders can't check members' pieces until the buyer-approved sample is here.</p>`}
@@ -490,6 +498,20 @@ function federation(v) {
     const paise = Math.round(parseFloat(d.amount.replace(/,/g, "")) * 100);
     act(() => api(`/orders/${o.id}/buyer-payments`, { method: "POST", body: { actor: fedActor(), amount: paise, ref: d.ref, day: v.day } }),
       `Recorded Rs ${rupees(paise)}`);
+  };
+  $("#update").onsubmit = async e => {
+    e.preventDefault();
+    const b = e.target.querySelector("button"), lang = new FormData(e.target).get("language");
+    b.disabled = true; b.textContent = "Writing";
+    try {
+      const u = await api(`/orders/${o.id}/buyer-update`, { method: "POST", body: { day: v.day, language: lang } });
+      $("#update-out").innerHTML = `<label class="field">Message<textarea id="update-text" rows="7">${esc(u.message)}</textarea></label>
+        ${u.notes.map(n => `<p class="note">${esc(n)}</p>`).join("")}
+        <button class="btn quiet" type="button" id="copy">Copy message</button>`;
+      $("#copy").onclick = () => navigator.clipboard.writeText($("#update-text").value)
+        .then(() => toast("Copied"), () => toast("Couldn't copy: select the text and copy it", true));
+    } catch (err) { toast(err.message, true); }
+    finally { b.disabled = false; b.textContent = "Write update"; }
   };
   $("#sample").onsubmit = e => {
     e.preventDefault();
