@@ -1,5 +1,5 @@
 """The leader and federation screens: the leader changing members' numbers, recording an absence
-for a member, and what the two views show (and never show)."""
+for a member, checking photos against the sample, and what the two views show (and never show)."""
 
 from datetime import date
 
@@ -91,4 +91,33 @@ def test_views_show_progress_but_never_full_accounts(c):
 
 def test_the_page_is_never_on_the_public_app(c):
     assert c.get("/dashboard").status_code == 200 and "<html" in c.get("/dashboard").text
-    assert TestClient(public.app).get("/dashboard").status_code == 404
+    pub = TestClient(public.app)
+    for path in ("/dashboard", "/federations", f"/orders/{c.oid}/sample/photo", "/quality/1/photo"):
+        assert pub.get(path).status_code == 404
+
+
+def test_leader_sees_each_photo_beside_the_sample_and_decides(c):
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+    view = lambda: c.get("/dashboard/leader", params={"order_id": c.oid, "group_id": G, "day": DAY.isoformat()}).json()
+    assert view()["order"]["has_sample"] is False and view()["photos"] == []
+    assert c.get(f"/orders/{c.oid}/sample/photo").status_code == 404
+    c.post(f"/orders/{c.oid}/sample", data={"actor": "SIM-CLF-01:office-bearer"}, files={"photo": ("s.png", png, "image/png")})
+    qc = c.post(f"/orders/{c.oid}/photos", data={"member_id": M[6]}, files={"photo": ("p.png", png[:-1], "image/png")}).json()
+    v = view()
+    assert v["order"]["has_sample"] and v["photos_waiting"] == 1
+    p = v["photos"][0]
+    assert p["id"] == qc["id"] and p["member"] == M[6] and p["name"] and p["checker"] == "manual" and p["flags"]
+    assert c.get(f"/orders/{c.oid}/sample/photo").content == png
+    assert c.get(f"/quality/{qc['id']}/photo").content == png[:-1]
+    assert c.get("/quality/999999/photo").status_code == 404
+    c.post(f"/quality/{qc['id']}/decide", json={"leader": LEADER, "decision": "rework", "note": "print faded"})
+    assert view()["photos"] == []
+
+
+def test_a_new_order_opens_before_it_is_quoted(c):
+    assert "SIM-CLF-01" in {f["id"] for f in c.get("/federations").json()}
+    oid = c.post("/orders", json={"federation_id": "SIM-CLF-01", "buyer": "Simulated Buyer", "product": "file folder",
+                                  "quantity": 500, "price_per_piece": rupees(30), "material_per_piece": rupees(9),
+                                  "due": "2026-12-20"}).json()["id"]
+    r = c.get("/dashboard/federation", params={"order_id": oid, "day": DAY.isoformat()})
+    assert r.status_code == 200 and r.json()["groups"] == [] and r.json()["order"]["days_left"] is None

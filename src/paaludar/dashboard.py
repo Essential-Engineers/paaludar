@@ -27,7 +27,7 @@ def orders(s: Session) -> list[dict]:
 def _order_head(o: Order, day: date) -> dict:
     end = last_work_day(o)
     return {"id": o.id, "federation": o.federation_id, "buyer": o.buyer, "product": o.product, "quantity": o.quantity, "due": o.due,
-            "status": o.status, "started_on": o.started_on, "last_work_day": end,
+            "status": o.status, "started_on": o.started_on, "last_work_day": end, "has_sample": o.sample_photo is not None,
             "days_left": max((end - day).days, 0) if o.started_on else None,
             "price_inr": format_inr(o.price_per_piece), "material_inr": format_inr(o.material_per_piece)}
 
@@ -66,7 +66,8 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
     unreached = {j.member_id for j in scheduler.gave_up(s, day) if j.order_id == o.id}
     pending_photos = s.scalars(select(QualityCheck).join(Member).where(
         QualityCheck.order_id == o.id, Member.group_id == group_id,
-        QualityCheck.decision == QualityDecision.PENDING)).all()
+        QualityCheck.decision == QualityDecision.PENDING).order_by(QualityCheck.id)).all()
+    names = {m.id: m.name for m in g.members}
     members = []
     for m in g.members:
         a, p = assignments.get(m.id), progress.get(m.id, {})
@@ -88,7 +89,10 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
     return {"order": _order_head(o, day), "day": day,
             "group": {"id": g.id, "name": g.name, "village": g.village, "leader": g.leader_id,
                       "leader_name": next((m.name for m in g.members if m.id == g.leader_id), None), "share": share},
-            "members": members, "photos_waiting": len(pending_photos), "payout": _payout(s, o, group_id)}
+            "members": members, "photos_waiting": len(pending_photos),
+            "photos": [{"id": q.id, "member": q.member_id, "name": names.get(q.member_id), "checker": q.checker,
+                        "flags": q.flags, "at": q.created_at} for q in pending_photos],
+            "payout": _payout(s, o, group_id)}
 
 
 def federation_view(s: Session, o: Order, day: date) -> dict:

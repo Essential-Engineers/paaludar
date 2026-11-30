@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,7 +17,8 @@ from ..telephony import exotel
 from ..telephony import service as telephony
 from ..telephony.bridge import Bridge
 from .intake import router as intake_router
-from ..models import Assignment, Call, Group, Member, Order, PayoutLine, QualityCheck, QualityDecision, Transfer
+from ..models import (Assignment, Call, Federation, Group, Member, Order, PayoutLine, QualityCheck, QualityDecision,
+                      Transfer)
 
 app = FastAPI(title="Paaludar", description="Bulk orders for SHG federations. Money in integer paise.")
 DB = Annotated[Session, Depends(get_session)]
@@ -173,6 +174,11 @@ def groups(s: DB):
             for g in s.scalars(select(Group).order_by(Group.id))]
 
 
+@app.get("/federations")
+def federations(s: DB):
+    return [{"id": f.id, "name": f.name} for f in s.scalars(select(Federation).order_by(Federation.id))]
+
+
 @app.get("/ledger/verify")
 def verify(s: DB):
     n, bad = services.verify_log(s)
@@ -301,6 +307,26 @@ def upload_photo(order_id: int, s: DB, member_id: Annotated[str, Form()], photo:
     o = _order(s, order_id)
     qc = _run(s, production.add_photo, o, member_id, _save_upload(order_id, photo), quality.checker())
     return {"id": qc.id, "checker": qc.checker, "flags": qc.flags, "decision": qc.decision}
+
+
+def _photo(path: str | None) -> FileResponse:
+    """Serve a photo whose path came from our own database, and only from under the upload folder."""
+    root = Path(settings.upload_dir).resolve()
+    p = Path(path).resolve() if path else None
+    if p is None or not p.is_relative_to(root) or not p.is_file():
+        raise HTTPException(404, "photo not found")
+    return FileResponse(p, headers={"Cache-Control": "private, no-store"})
+
+
+@app.get("/orders/{order_id}/sample/photo", include_in_schema=False)
+def sample_photo(order_id: int, s: DB):
+    return _photo(_order(s, order_id).sample_photo)
+
+
+@app.get("/quality/{check_id}/photo", include_in_schema=False)
+def check_photo(check_id: int, s: DB):
+    qc = s.get(QualityCheck, check_id)
+    return _photo(qc.photo if qc else None)
 
 
 class QualityIn(BaseModel):

@@ -145,8 +145,14 @@ and whom to view as. A leader sees each member's number, progress against where 
 now, today's count, tonight's call and who couldn't be reached; enters a count or an absence for a
 member; moves pieces between members before they are asked (the total stays the same); and follows
 and settles the payout vote. The federation sees every group's progress, delivery and payout, records
-the buyer's payments, releases approved payouts and retries failed payments. The view picker is a
-demo switcher, not a sign-in, and members never act on it: their consent stays on their own calls.
+the buyer's payments, uploads the buyer-approved sample, releases approved payouts and retries failed
+payments. New order takes the buyer's purchase order as pasted text, a voice note or a photo, shows
+the draft beside the source with the words each value was read from, leaves empty every field the
+checks didn't confirm, and saves only what the office bearer submits; if Lyzr can't be reached the
+same form is filled in by hand. A leader adds a photo of a member's finished piece, sees it beside
+the sample with what the photo check noticed, and passes it or sends it back with a note. The view
+picker is a demo switcher, not a sign-in, and members never act on it: their consent stays on their
+own calls.
 
 Evening calls: at 7 pm India time the scheduler queues a check-in call for every member with
 accepted pieces in an order in production, and a statement call for every member who hasn't voted

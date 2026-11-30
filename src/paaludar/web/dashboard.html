@@ -122,6 +122,46 @@ dialog .row { display: flex; gap: .5rem; justify-content: flex-end; }
   background: var(--ink); color: var(--paper); padding: .65rem 1rem; border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); }
 .toast.err { background: var(--bad); color: #fff; }
 .empty { padding: 1.5rem 0; color: var(--slate); }
+.field textarea { font-size: 1rem; color: var(--text); background: var(--paper); border: 1px solid var(--rule);
+  border-radius: 6px; padding: .5rem .65rem; line-height: 1.45; }
+
+/* new order */
+.ways { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1.1rem; }
+.way { border: 1px solid var(--rule); background: var(--paper); color: var(--ink); border-radius: 999px;
+  padding: .35rem .95rem; cursor: pointer; min-height: 2.3rem; }
+.way[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.intake { display: flex; flex-direction: column; gap: .9rem; max-width: 44rem; }
+.row-l { display: flex; flex-wrap: wrap; gap: .5rem; }
+.preview { display: block; max-width: 100%; max-height: 26rem; border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--paper); }
+.draft { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem 2.5rem; align-items: start; }
+.panel .source h2 { font-size: 1rem; font-stretch: 100%; font-weight: 600; color: var(--slate); margin: 0 0 .35rem; }
+.source pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 .6rem; padding: .9rem 1rem; max-height: 34rem;
+  overflow: auto; background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; font: inherit; font-size: .95rem; }
+.source .preview { margin-bottom: 1rem; }
+.draft form { display: flex; flex-direction: column; gap: .85rem; }
+.draft .field label { color: var(--slate); }
+.field.flag input { border: 2px solid var(--bad); }
+.field input[type="file"] { max-width: 100%; font-size: .95rem; padding: .3rem .4rem; }
+.spec { display: flex; flex-direction: column; gap: .5rem; margin: 0; padding: .6rem .9rem .9rem; border: 1px solid var(--rule);
+  border-radius: 8px; }
+.spec legend { padding: 0 .3rem; font-size: .88rem; color: var(--slate); }
+.spec-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: .4rem; }
+.spec-row input { font-size: 1rem; background: var(--cotton); border: 1px solid var(--rule); border-radius: 6px;
+  padding: .4rem .6rem; min-width: 0; }
+
+/* photos against the sample */
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr)); gap: 1.25rem; }
+.check { background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 1rem 1.1rem; }
+.check h3 { margin: 0; font-size: 1.15rem; color: var(--ink); font-weight: 640; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin: .7rem 0; }
+.pair figure { margin: 0; }
+.pair img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--cotton);
+  border: 1px solid var(--rule); border-radius: 6px; }
+.pair figcaption { margin-top: .2rem; font-size: .85rem; color: var(--slate); }
+.flags { margin: 0 0 .4rem; padding-left: 1.1rem; }
+.actions.start { justify-content: flex-start; margin-top: .75rem; }
+img.sample { display: block; max-width: 100%; max-height: 12rem; border: 1px solid var(--rule); border-radius: 6px; }
 
 @media (max-width: 820px) {
   .wrap { padding: 0 1rem; }
@@ -132,6 +172,7 @@ dialog .row { display: flex; gap: .5rem; justify-content: flex-end; }
   .table td.num { text-align: left; }
   .table td[data-l]::before { content: attr(data-l) ": "; color: var(--slate); font-size: .9rem; }
   .actions { justify-content: flex-start; margin-top: .35rem; }
+  .draft { grid-template-columns: 1fr; }
 }
 </style>
 </head>
@@ -139,6 +180,7 @@ dialog .row { display: flex; gap: .5rem; justify-content: flex-end; }
 <header class="bar">
   <div class="wrap">
     <span class="mark">Paaludar</span>
+    <button class="btn quiet" id="new">New order</button>
     <label class="field">Order<select id="order"></select></label>
     <label class="field">View as<select id="role"></select></label>
     <label class="field">Day<input id="day" type="date"></label>
@@ -156,18 +198,21 @@ dialog .row { display: flex; gap: .5rem; justify-content: flex-end; }
 <script>
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const state = { orders: [], groups: [], view: null };
+const state = { orders: [], groups: [], feds: [], view: null };
 
-async function api(path, opts = {}) {
-  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts,
-    body: opts.body ? JSON.stringify(opts.body) : undefined });
+async function reply(r) {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     const d = data.detail;
-    throw new Error(Array.isArray(d) ? d.map(x => x.msg).join("; ") : (d || `Request failed (${r.status})`));
+    throw Object.assign(new Error(Array.isArray(d) ? d.map(x => x.msg).join("; ") : (d || `Request failed (${r.status})`)),
+      { status: r.status });
   }
   return data;
 }
+const api = (path, opts = {}) => fetch(path, { headers: { "Content-Type": "application/json" }, ...opts,
+  body: opts.body ? JSON.stringify(opts.body) : undefined }).then(reply);
+const send = (path, fd) => fetch(path, { method: "POST", body: fd }).then(reply);  // files: the browser sets the type
+const formOf = obj => { const fd = new FormData(); for (const [k, v] of Object.entries(obj)) fd.append(k, v); return fd; };
 
 let toastTimer;
 function toast(msg, err = false) {
@@ -182,7 +227,7 @@ async function act(fn, ok) {
   catch (e) { toast(e.message, true); }
 }
 
-function ask({ title, sub = "", fields, submit, onSubmit }) {
+function ask({ title, sub = "", fields, submit, busy, done, onSubmit }) {
   const d = $("#dlg");
   $("#dlg-title").textContent = title; $("#dlg-sub").textContent = sub;
   const f = $("#dlg-form");
@@ -192,9 +237,11 @@ function ask({ title, sub = "", fields, submit, onSubmit }) {
   f.onsubmit = async e => {
     if (e.submitter?.value !== "ok") return;
     e.preventDefault();
-    const data = Object.fromEntries(new FormData(f));
-    try { await onSubmit(data); d.close(); toast(submit.replace(/^Save /, "Saved ").replace(/^Record /, "Recorded ")); await load(); }
+    const data = Object.fromEntries(new FormData(f)), b = e.submitter;
+    b.disabled = true; if (busy) b.textContent = busy;
+    try { await onSubmit(data); d.close(); toast(done || submit.replace(/^Save /, "Saved ").replace(/^Record /, "Recorded ")); await load(); }
     catch (err) { toast(err.message, true); }
+    finally { b.disabled = false; b.textContent = submit; }
   };
   d.showModal();
   f.querySelector("input, select, textarea")?.focus();
@@ -265,9 +312,30 @@ function leader(v) {
       <td data-l="Tonight's call">${canWork ? callText(m) : `<span class="muted">-</span>`}</td>
       <td class="num">${canWork ? `<div class="actions">
         <button class="btn quiet" data-count="${esc(m.id)}">Enter count</button>
-        <button class="btn quiet" data-away="${esc(m.id)}">Record absence</button></div>` : ""}</td></tr>`;
+        <button class="btn quiet" data-away="${esc(m.id)}">Record absence</button>${o.has_sample
+          ? `<button class="btn quiet" data-photo="${esc(m.id)}">Add photo</button>` : ""}</div>` : ""}</td></tr>`;
   }
   html += `</tbody></table></section>`;
+
+  let photos = `<section class="panel" id="photos"><div class="panel-head"><div><h2>Photos to check</h2>
+    <p class="hint">${o.has_sample ? `Each piece beside the buyer's sample, with what the computer noticed. It can miss
+      things and it never decides: look at both photos, then pass the piece or send it back.`
+      : "The federation hasn't uploaded the buyer's sample yet. Pieces can be checked once it's there."}</p></div></div>`;
+  if (v.photos.length) {
+    photos += `<div class="checks">${v.photos.map(p => `<article class="check" aria-labelledby="qc-${p.id}">
+      <h3 id="qc-${p.id}">${esc(p.name || p.member)}</h3>
+      <div class="pair"><figure><img src="/orders/${o.id}/sample/photo" alt="The buyer's sample" loading="lazy"><figcaption>Sample</figcaption></figure>
+        <figure><img src="/quality/${p.id}/photo" alt="${esc(p.name || p.member)}'s piece" loading="lazy"><figcaption>Her piece</figcaption></figure></div>
+      <ul class="flags">${p.flags.map(f => `<li>${f.area && f.area !== "all" ? `<b>${esc(cap(f.area))}:</b> ` : ""}${esc(f.detail)}</li>`).join("")}</ul>
+      <div class="actions start"><button class="btn" data-pass="${p.id}">Pass</button>
+        <button class="btn quiet" data-rework="${p.id}" data-name="${esc(p.name || p.member)}">Send back for rework</button></div></article>`).join("")}</div>`;
+  } else if (o.has_sample) {
+    photos += `<p class="muted">Nothing waiting. Use Add photo on a member's row when she shows you a finished piece.</p>`;
+  }
+  photos += `</section>`;
+  // photos waiting are the leader's next job, so they go above the members
+  html = v.photos.length ? html.replace(`<section class="panel"><div class="panel-head"><div><h2>Members</h2>`, m => photos + m)
+    : html + photos;
 
   const p = v.payout;
   if (p) {
@@ -318,6 +386,20 @@ function leader(v) {
     fields: [{ label: "What you agreed", html: `<textarea name="note" rows="3" required></textarea>` }],
     submit: "Save settlement",
     onSubmit: d => api(`/payout-lines/${b.dataset.resolve}/resolve`, { method: "POST", body: { leader: g.leader, note: d.note } }) }));
+  document.querySelectorAll("[data-photo]").forEach(b => b.onclick = () => {
+    const m = ms.find(x => x.id === b.dataset.photo);
+    ask({ title: `Photo of ${m.name}'s piece`, sub: "One finished piece, laid flat, in daylight. The piece only: no faces or hands. Comparing it with the sample can take half a minute.",
+      fields: [{ label: "Photo", html: `<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required>` }],
+      submit: "Send photo", busy: "Comparing with the sample", done: "Photo added to Photos to check",
+      onSubmit: d => send(`/orders/${o.id}/photos`, formOf({ member_id: m.id, photo: d.photo })) });
+  });
+  document.querySelectorAll("[data-pass]").forEach(b => b.onclick = () =>
+    act(() => api(`/quality/${b.dataset.pass}/decide`, { method: "POST", body: { leader: g.leader, decision: "pass" } }), "Passed"));
+  document.querySelectorAll("[data-rework]").forEach(b => b.onclick = () => ask({
+    title: `Send ${b.dataset.name}'s piece back`, sub: "Say what she needs to fix. Your note is kept in the log.",
+    fields: [{ label: "What to fix", html: `<textarea name="note" rows="3" required></textarea>` }],
+    submit: "Send back for rework", done: "Sent back for rework",
+    onSubmit: d => api(`/quality/${b.dataset.rework}/decide`, { method: "POST", body: { leader: g.leader, decision: "rework", note: d.note } }) }));
   $("#adjust")?.addEventListener("click", () => adjust(v, proposed));
 }
 
@@ -393,6 +475,12 @@ function federation(v) {
       <div class="box"><h3>Tonight's calls</h3>
         ${callsTotal ? `<ul>${Object.entries(calls).map(([k, n]) => `<li>${n} ${esc({ pending: "waiting", placed: "in progress", answered: "answered", missed: "missed", skipped: "not needed", placing: "being placed" }[k] || k)}</li>`).join("")}</ul>` : `<p class="muted">No calls scheduled for ${fmtDate(v.day)}.</p>`}
         ${v.unreached.length ? `<p class="bad">Not reached: ${esc(v.unreached.map(u => u.member).join(", "))}. Their leaders can enter the counts.</p>` : ""}</div>
+      <div class="box"><h3>Buyer's sample</h3>
+        ${o.has_sample ? `<img class="sample" src="/orders/${o.id}/sample/photo" alt="The buyer-approved sample">`
+          : `<p class="muted">Not uploaded. Leaders can't check members' pieces until the buyer-approved sample is here.</p>`}
+        <form id="sample"><label class="field">${o.has_sample ? "Replace with" : "Photo of the sample"}<input name="photo" type="file"
+          accept="image/jpeg,image/png,image/webp" required></label>
+          <button class="btn">${o.has_sample ? "Replace sample" : "Upload sample"}</button></form></div>
     </div></section>`;
   $("#main").innerHTML = html;
 
@@ -403,6 +491,12 @@ function federation(v) {
     act(() => api(`/orders/${o.id}/buyer-payments`, { method: "POST", body: { actor: fedActor(), amount: paise, ref: d.ref, day: v.day } }),
       `Recorded Rs ${rupees(paise)}`);
   };
+  $("#sample").onsubmit = e => {
+    e.preventDefault();
+    const b = e.target.querySelector("button"); b.disabled = true;
+    act(() => send(`/orders/${o.id}/sample`, formOf({ actor: fedActor(), photo: new FormData(e.target).get("photo") })),
+      o.has_sample ? "Replaced the sample" : "Uploaded the sample").finally(() => { b.disabled = false; });
+  };
   document.querySelectorAll("[data-release]").forEach(b => b.onclick = () =>
     act(() => api(`/orders/${o.id}/groups/${b.dataset.release}/payout/release`, { method: "POST", body: { actor: fedActor() } }), "Released"));
   document.querySelectorAll("[data-retry]").forEach(b => b.onclick = () =>
@@ -411,10 +505,126 @@ function federation(v) {
     act(() => api(`/orders/${o.id}/groups/${b.dataset.fund}/payout/retry-fund`, { method: "POST", body: { actor: fedActor() } }), "Tried the group fund again"));
 }
 
+/* ---------- new order ---------- */
+const WAYS = { text: "Paste the text", voice: "Voice note", photo: "Photo of the order" };
+
+function newOrder(way = "text") {
+  const feds = state.feds;
+  $("#main").innerHTML = `<div class="head"><h1>New order</h1>
+    <p class="sub">Give Paaludar the buyer's purchase order. It fills in a draft and shows where it read each value;
+    you check every field before the order is saved.</p></div>
+    <section class="panel"><div class="ways">${Object.entries(WAYS).map(([k, x]) =>
+      `<button class="way" type="button" aria-pressed="${k === way}" data-way="${k}">${x}</button>`).join("")}</div>
+    <form id="intake" class="intake">
+      ${feds.length > 1 ? `<label class="field">Federation<select name="federation_id">${feds.map(f =>
+        `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join("")}</select></label>`
+        : `<input type="hidden" name="federation_id" value="${esc(feds[0]?.id || "")}">`}
+      ${way === "text" ? `<label class="field">The purchase order, as the buyer sent it
+          <textarea name="text" rows="12" maxlength="20000" required></textarea></label>`
+        : way === "voice" ? `<label class="field">Language<select name="language"><option value="kn">Kannada</option>
+          <option value="hi">Hindi</option><option value="en">English</option></select></label>
+          <label class="field">Voice note, 30 seconds at most<input name="audio" type="file" accept="audio/*,.ogg,.opus,.amr" required></label>`
+        : `<label class="field">Photo of the order page: flat, in good light, the whole page<input name="photo" type="file"
+          accept="image/jpeg,image/png,image/webp" required></label><img id="preview" class="preview" alt="The photo you chose" hidden>`}
+      <div class="row-l"><button class="btn" id="read">Read the order</button>
+        <button class="btn quiet" type="button" id="by-hand">Fill in by hand</button>
+        <button class="btn quiet" type="button" id="back">Cancel</button></div>
+    </form></section>`;
+  document.querySelectorAll("[data-way]").forEach(b => b.onclick = () => newOrder(b.dataset.way));
+  $("#back").onclick = () => load();
+  $("#by-hand").onclick = () => draft($("#intake [name=federation_id]").value, null, {});
+  const pic = $("#intake [name=photo]");
+  if (pic) pic.onchange = () => { const f = pic.files[0], p = $("#preview"); p.hidden = !f; if (f) p.src = URL.createObjectURL(f); };
+  $("#intake").onsubmit = async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target), fed = fd.get("federation_id"), b = $("#read");
+    fd.append("today", day());
+    const src = { kind: way, text: way === "text" ? fd.get("text") : "", photo: way === "photo" ? $("#preview").src : null };
+    b.disabled = true; b.textContent = way === "voice" ? "Listening and reading" : "Reading the order";
+    try {
+      const res = way === "text"
+        ? await api("/intake/text", { method: "POST", body: { federation_id: fed, text: fd.get("text"), today: day() } })
+        : await send(`/intake/${way}`, fd);
+      draft(fed, res, src);
+    } catch (err) {
+      if (err.status === 503) draft(fed, null, { ...src, why: `It couldn't be read automatically (${err.message}).` });
+      else { toast(err.message, true); b.disabled = false; b.textContent = "Read the order"; }
+    }
+  };
+}
+
+const FIELDS = [  // intake field, label, order field, kind
+  ["buyer", "Buyer", "buyer", "text"], ["product", "Product", "product", "text"], ["quantity", "Pieces", "quantity", "int"],
+  ["price_per_piece_rupees", "Price per piece (Rs)", "price_per_piece", "rs"],
+  ["material_per_piece_rupees", "Material per piece (Rs)", "material_per_piece", "rs"],
+  ["overhead_total_rupees", "Other costs for the whole order (Rs)", "overhead_total", "rs"], ["due", "Due date", "due", "date"]];
+const specRow = (n = "", v = "") => `<div class="spec-row"><input aria-label="What" placeholder="size" value="${esc(n)}">
+  <input aria-label="Value" placeholder="14 x 16 inch" value="${esc(v)}">
+  <button class="btn quiet" type="button" data-drop>Remove</button></div>`;
+const paise = x => Math.round(parseFloat(String(x || "0").replace(/,/g, "")) * 100);
+
+function draft(fed, res, src) {
+  const dr = res?.draft || {}, fs = res?.fields || {}, text = res?.source.text ?? src.text ?? "";
+  const from = { text: "The order as pasted", voice: "What was heard in the voice note", photo: "Copied from the photo" }[res?.source.kind || src.kind];
+  const sub = !res ? `${src.why ? esc(src.why) + " " : ""}Fill in the order by hand.`
+    : res.ready ? "Every value was found in the order. Check each one against it before saving."
+    : `${res.to_check.length === 1 ? "One field is" : `${res.to_check.length} fields are`} left empty for you: the reason is under each.
+      Check the rest against the order too.`;
+  let html = `<div class="head"><h1>Check the order</h1><p class="sub">${sub}</p></div><section class="panel"><div class="draft">
+    <div class="source">${src.photo ? `<img class="preview" src="${esc(src.photo)}" alt="The photo of the order">` : ""}
+      ${text ? `<h2>${esc(from)}</h2><pre>${esc(text)}</pre>` : ""}${res?.notes ? `<p class="note">${esc(res.notes)}</p>` : ""}</div>
+    <form id="order-form">`;
+  for (const [k, label, key, kind] of FIELDS) {
+    const f = fs[k], v = dr[key], opt = key === "overhead_total";
+    const val = v == null || (opt && !v && f?.problem) ? "" : kind === "rs" ? String(v / 100) : v;
+    const attrs = `id="f-${key}" name="${key}" aria-describedby="w-${key}" value="${esc(val)}"${opt ? "" : " required"}`;
+    const input = kind === "int" ? `<input type="number" min="1" step="1" ${attrs}>`
+      : kind === "rs" ? `<input inputmode="decimal" pattern="[0-9,]+(\\.[0-9]{1,2})?" ${attrs}>`
+      : kind === "date" ? `<input type="date" min="${day()}" ${attrs}>` : `<input ${attrs}>`;
+    const bad = f?.problem && !(opt && f.problem === "not in the purchase order");
+    const why = !f ? (opt ? "Leave empty if there are none." : "")
+      : bad ? (f.value != null && f.value !== "" ? `Read as ${esc(f.value)}, but ${esc(f.problem)}.` : `${esc(cap(f.problem))}.`)
+      : f.problem ? "Not in the order. Leave empty if there are none."
+      : f.quote ? `From "${esc(f.quote)}"` : "";
+    html += `<div class="field${bad ? " flag" : ""}"><label for="f-${key}">${label}</label>${input}
+      <span class="note${bad ? " bad" : ""}" id="w-${key}">${why}</span></div>`;
+  }
+  const dropped = (res?.spec || []).filter(x => !x.found_in_source);
+  html += `<fieldset class="spec"><legend>Specification</legend><div id="spec-rows">${Object.entries(dr.spec || {})
+      .map(([n, x]) => specRow(n, x)).join("")}</div>
+    <div><button class="btn quiet" type="button" id="add-spec">Add a line</button></div>
+    ${dropped.length ? `<p class="note bad">Left out, because the words aren't in the order: ${esc(dropped.map(x =>
+      `${x.name} ${x.value}`).join("; "))}.</p>` : ""}</fieldset>
+    <div class="row-l"><button class="btn">Save order</button><button class="btn quiet" type="button" id="back">Cancel</button></div>
+    </form></div></section>`;
+  $("#main").innerHTML = html;
+  $("#back").onclick = () => load();
+  const rows = $("#spec-rows");
+  $("#add-spec").onclick = () => { rows.insertAdjacentHTML("beforeend", specRow()); rows.lastElementChild.querySelector("input").focus(); };
+  rows.onclick = e => { if (e.target.matches("[data-drop]")) e.target.closest(".spec-row").remove(); };
+  $("#order-form").onsubmit = async e => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    const spec = Object.fromEntries([...rows.querySelectorAll(".spec-row")].map(r => [...r.querySelectorAll("input")]
+      .map(i => i.value.trim())).filter(([n, x]) => n && x));
+    try {
+      const o = await api("/orders", { method: "POST", body: { federation_id: fed, buyer: d.buyer.trim(),
+        product: d.product.trim(), spec, quantity: +d.quantity, price_per_piece: paise(d.price_per_piece),
+        material_per_piece: paise(d.material_per_piece), overhead_total: paise(d.overhead_total), due: d.due } });
+      state.orders = await api("/orders"); fillOrders(); $("#order").value = o.id; fillRoles(); $("#role").value = "federation";
+      toast(`Saved order #${o.id}`); await load();
+    } catch (err) { toast(err.message, true); }
+  };
+  $("#f-buyer").focus();
+}
+
 /* ---------- loading ---------- */
 async function load() {
   const o = order();
-  if (!o) { $("#main").innerHTML = `<p class="empty">No orders yet. Create one with POST /orders or scripts/demo_setup.py.</p>`; return; }
+  if (!o) {
+    $("#main").innerHTML = `<div class="empty"><p>No orders yet.</p><button class="btn" id="first">New order</button></div>`;
+    $("#first").onclick = () => newOrder(); return;
+  }
   const role = $("#role").value;
   try {
     if (role === "federation") { state.view = await api(`/dashboard/federation?order_id=${o.id}&day=${day()}`); federation(state.view); }
@@ -422,6 +632,10 @@ async function load() {
   } catch (e) { $("#main").innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
   const u = new URL(location); u.searchParams.set("order", o.id); u.searchParams.set("as", role); u.searchParams.set("day", day());
   history.replaceState(null, "", u);
+}
+
+function fillOrders() {
+  $("#order").innerHTML = state.orders.map(o => `<option value="${o.id}">#${o.id} ${esc(o.product)}, ${esc(o.buyer)}</option>`).join("");
 }
 
 function fillRoles() {
@@ -435,9 +649,10 @@ function fillRoles() {
 (async () => {
   const q = new URL(location).searchParams;
   $("#day").value = q.get("day") || new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);  // India date
-  [state.orders, state.groups] = await Promise.all([api("/orders"), api("/groups")]);
-  $("#order").innerHTML = state.orders.map(o => `<option value="${o.id}">#${o.id} ${esc(o.product)}, ${esc(o.buyer)}</option>`).join("");
+  [state.orders, state.groups, state.feds] = await Promise.all([api("/orders"), api("/groups"), api("/federations")]);
+  fillOrders();
   if (q.get("order")) $("#order").value = q.get("order");
+  $("#new").onclick = () => newOrder();
   fillRoles();
   $("#order").onchange = () => { fillRoles(); load(); };
   $("#role").onchange = load; $("#day").onchange = load;
