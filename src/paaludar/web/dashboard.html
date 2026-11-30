@@ -289,6 +289,17 @@ function leader(v) {
       <li><b>${v.photos_waiting}</b><span>photos waiting for your check</span></li>
     </ul></div>`;
 
+  const told = v.not_told;
+  const line = n => n.kind === "away" ? `${esc(n.name)} will be away ${n.days === 1 ? "for a day" : `for ${n.days} days`} from ${fmtDate(n.start)} (${esc(n.reason)})`
+    : n.kind === "behind" ? `${esc(n.name)} is ${n.short} pieces short at her pace`
+    : n.kind === "caught_up" ? `${esc(n.name)} has caught up`
+    : `${esc(n.name)} was not reached on ${fmtDate(n.day)}: enter her count for her`;
+  if (told.length) html += `<section class="panel"><div class="panel-head"><div><h2>News about your members</h2>
+    <p class="hint">The morning call reads these to you. Mark them read here and the call won't repeat them.
+    The call never says why someone is away.</p></div>
+    <button class="btn quiet" id="seen">Mark as read</button></div>
+    <ul class="flags">${told.map(n => `<li>${line(n)}</li>`).join("")}</ul></section>`;
+
   html += `<section class="panel"><div class="panel-head"><div><h2>Members</h2>
     <p class="hint">The yellow tick is where she should be by now. Enter a count when someone told you in person or
     could not be reached.</p></div>
@@ -401,6 +412,8 @@ function leader(v) {
     submit: "Send back for rework", done: "Sent back for rework",
     onSubmit: d => api(`/quality/${b.dataset.rework}/decide`, { method: "POST", body: { leader: g.leader, decision: "rework", note: d.note } }) }));
   $("#adjust")?.addEventListener("click", () => adjust(v, proposed));
+  $("#seen")?.addEventListener("click", () => act(() => api(`/orders/${o.id}/groups/${g.id}/alerts/seen`,
+    { method: "POST", body: { day: v.day, keys: told.map(n => n.key) } }), "Marked as read"));
 }
 
 function adjust(v, proposed) {

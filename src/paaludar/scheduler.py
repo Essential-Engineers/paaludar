@@ -13,10 +13,10 @@ from sqlalchemy import exists, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from . import calls, payouts
+from . import alerts, calls, payouts
 from .core import schedule
-from .models import (Absence, Assignment, Call, CallJob, CheckIn, Handover, JobStatus, Member, Order, OrderStatus, Payout,
-                     PayoutLine, PayoutStatus)
+from .models import (Absence, Assignment, Call, CallJob, CheckIn, Group, Handover, JobStatus, Member, Order, OrderStatus,
+                     Payout, PayoutLine, PayoutStatus)
 from .production import last_work_day
 from .services import WorkflowError, record
 from .telephony import exotel
@@ -62,6 +62,22 @@ def plan_round(s: Session, day: date) -> int:
     return n
 
 
+def plan_leaders(s: Session, day: date) -> int:
+    """This morning's calls to leaders (L-07): one per leader and order, about the evening before, only
+    when there is something she hasn't been told. Safe to run again."""
+    about, rows = day - timedelta(days=1), []
+    for o in s.scalars(select(Order).where(Order.status == OrderStatus.IN_PRODUCTION)):
+        for gs in o.shares:
+            g = s.get(Group, gs.group_id)
+            if gs.proposed and alerts.pending(s, o, g.id, about):
+                rows.append({"member_id": g.leader_id, "order_id": o.id, "flow": "leader", "ref_id": None, "day": day})
+    n = _queue(s, [r | {"attempt": 1, "reason": "round", "due_at": schedule.leader_at(day), "status": JobStatus.PENDING}
+                   for r in rows])
+    if n:
+        record(s, "schedule.leaders", "scheduler", {"day": day.isoformat(), "calls": n})
+    return n
+
+
 def _absent(s: Session, order_id: int, member_id: str, day: date) -> bool:
     for a in s.scalars(select(Absence).where(Absence.order_id == order_id, Absence.member_id == member_id)):
         if a.start <= day < a.start + timedelta(days=a.days):
@@ -92,6 +108,15 @@ def not_needed(s: Session, job: CallJob) -> str | None:
             return "already voted"
         if not member.pin_hash or payouts.pin_locked(member):
             return "PIN not set or locked; her leader must reset it"
+        return None
+    if job.flow == "leader":
+        order, group = s.get(Order, job.order_id), alerts.leader_of(s, job.member_id)
+        if order.status != OrderStatus.IN_PRODUCTION:
+            return f"order is {order.status}"
+        if group is None:
+            return "no longer a group leader"
+        if not alerts.pending(s, order, group.id, job.day - timedelta(days=1)):
+            return "nothing new to tell her"  # e.g. she read it on the dashboard
         return None
     return f"no schedule for flow {job.flow}"
 
@@ -174,8 +199,11 @@ def sweep(s: Session, now: datetime) -> list[CallJob]:
 
 
 def tick(s: Session, now: datetime, place: Placer = simulated, members: set[str] | None = None) -> dict:
-    """One pass of the loop: plan tonight's round once it is time, settle finished calls, place due ones."""
-    planned = plan_round(s, schedule.today(now)) if schedule.in_round(now) else 0
+    """One pass of the loop: plan the leaders' morning calls and tonight's round once it is time, settle
+    finished calls, place due ones."""
+    day = schedule.today(now)
+    planned = plan_round(s, day) if schedule.in_round(now) else 0
+    planned += plan_leaders(s, day) if schedule.in_leader_round(now) else 0
     s.commit()
     settled = sweep(s, now)
     placed = run_due(s, now, place, members)

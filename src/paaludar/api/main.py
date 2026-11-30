@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import buyer_update, calls, dashboard, delivery, disbursements, payers, payouts, production, quality, scheduler, services
+from .. import alerts, buyer_update, calls, dashboard, delivery, disbursements, payers, payouts, production, quality, scheduler, services
 from ..core.money import format_inr
 from ..db import get_session, settings
 from ..telephony import exotel
@@ -157,6 +157,20 @@ def leader_view(order_id: int, group_id: str, day: date, s: DB):
         raise HTTPException(404, str(e))
 
 
+class Seen(BaseModel):
+    day: date
+    keys: list[str]  # the items she saw, as the leader view listed them
+
+
+@app.post("/orders/{order_id}/groups/{group_id}/alerts/seen")
+def alerts_seen(order_id: int, group_id: str, body: Seen, s: DB):
+    """The leader read these on the dashboard, so the morning call won't repeat them."""
+    o = _order(s, order_id)
+    items = [it for it in _run(s, alerts.pending, o, group_id, body.day) if it["key"] in body.keys]
+    _run(s, alerts.told, o, group_id, body.day, items, "dashboard")
+    return {"told": len(items), "not_told": alerts.pending(s, o, group_id, body.day)}
+
+
 @app.get("/dashboard/federation")
 def federation_view(order_id: int, day: date, s: DB):
     return dashboard.federation_view(s, _order(s, order_id), day)
@@ -249,12 +263,13 @@ def _turn_out(call: Call, turn) -> dict:
 
 
 class CallStart(BaseModel):
-    flow: str = Field(pattern="^(checkin|accept|offer|statement|account)$")
+    flow: str = Field(pattern="^(checkin|accept|offer|statement|account|leader)$")
     member_id: str
     order_id: int
     day: date | None = None
     ref_id: int | None = None  # assignment id for accept, transfer id for offer, payout line id for statement
     # flow "account": no ref_id; the order is the one she is being paid for
+    # flow "leader": no ref_id; day is the morning of the call, about the evening before
 
 
 @app.post("/calls")

@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import disbursements, payouts, scheduler
+from . import alerts, disbursements, payouts, scheduler
 from .core.money import format_inr
 from .models import (Absence, Assignment, BuyerPayment, CallJob, CheckIn, Delivery, Group, Handover, Member, Order,
                      Payout, QualityCheck, QualityDecision)
@@ -63,7 +63,7 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
     for j in s.scalars(select(CallJob).where(CallJob.order_id == o.id, CallJob.day == day, CallJob.flow == "checkin")
                        .order_by(CallJob.attempt)):
         jobs[j.member_id] = j  # the latest try
-    unreached = {j.member_id for j in scheduler.gave_up(s, day) if j.order_id == o.id}
+    unreached = {j.member_id for j in scheduler.gave_up(s, day) if j.order_id == o.id and j.flow == "checkin"}
     pending_photos = s.scalars(select(QualityCheck).join(Member).where(
         QualityCheck.order_id == o.id, Member.group_id == group_id,
         QualityCheck.decision == QualityDecision.PENDING).order_by(QualityCheck.id)).all()
@@ -92,7 +92,7 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
             "members": members, "photos_waiting": len(pending_photos),
             "photos": [{"id": q.id, "member": q.member_id, "name": names.get(q.member_id), "checker": q.checker,
                         "flags": q.flags, "at": q.created_at} for q in pending_photos],
-            "payout": _payout(s, o, group_id)}
+            "payout": _payout(s, o, group_id), "not_told": alerts.pending(s, o, group_id, day)}
 
 
 def federation_view(s: Session, o: Order, day: date) -> dict:

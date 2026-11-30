@@ -31,9 +31,9 @@ src/paaludar/
     guard.py       rejects model-written text whose numbers differ from the source
     progress.py    projected shortfall per member, proposed moves to members with room
     delivery.py    paid pieces per member from the buyer's receipt; rate and reliability updates
-    schedule.py    when to call: the 7 pm round, retry spacing, the 9 pm cutoff (India time)
+    schedule.py    when to call: the 8:30 am leader calls, the 7 pm round, retry spacing, the 9 pm cutoff (India time)
   ivr/
-    dialog.py      call flows (check-in, accept, offer) as pure state machines
+    dialog.py      call flows (check-in, accept, offer, statement, account, leader) as pure state machines
     numbers.py     numbers <-> spoken words in kn/hi/en; TTS gets words, ASR words are parsed back
     scripts.py     en/kn/hi prompts (kn and hi need native-speaker review)
     simulate.py    play a call in the terminal against the real database
@@ -47,10 +47,11 @@ src/paaludar/
   intake.py    a purchase order (text, voice note or photo) read into draft order fields, each checked against the source
   quality.py   the photo check: a Lyzr vision agent lists how a piece differs from the sample; the leader decides
   buyer_update.py progress updates for the buyer: facts from the log, wording from a model, numbers by code
+  alerts.py    what a leader hasn't been told yet about her members: absences, behind, not reached
   lyzr.py      Lyzr Agent Studio client (agents, chat, image upload); scripts/lyzr_agents.py creates the agents
   payers.py    who moves the money: the Payer interface and SimulatedPayer (no real money)
   calls.py     dialog <-> database; a telephony adapter only plays text and posts input
-  scheduler.py the evening round and retries: queues, re-checks and places calls, settles outcomes
+  scheduler.py the leaders' morning calls, the evening round and retries: queues, re-checks and places calls, settles outcomes
   dashboard.py what the leader and federation screens show, one read per screen (accounts masked)
   web/dashboard.html the leader and federation screens: plain HTML and JS, no build step
   telephony/   Exotel dialling, AgentStream websocket bridge, audio endpointer (docs/telephony-exotel.md)
@@ -164,6 +165,14 @@ most three times and never after 9 pm; a check-in asks about today, so there is 
 retry. After the last try the member shows as unreached in `GET /calls/schedule?day=`, so her
 leader can enter the count. Only calls the scheduler placed are retried. It simulates by default:
 calls are created and answered through the simulator; `--dial` rings one allowlisted phone.
+
+Morning calls to leaders (L-07): at 8:30 am the scheduler calls each group leader who has something
+she hasn't been told about the evening before: a member who reported an absence herself (the days,
+never the reason, since anyone may answer her phone), a member at least 5 pieces short at her pace
+(again each time that grows by 5, and once when she has caught up), and members the round couldn't
+reach. She is never told about herself. It counts as told only when she says she heard it; otherwise
+it is retried like any call. The same list is under "News about your members" on her screen, and
+Mark as read there means the call won't repeat it.
 
 ```
 uv run python scripts/scheduler.py plan --day 2026-12-01     # queue that evening's calls

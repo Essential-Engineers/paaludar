@@ -9,7 +9,7 @@ service layer to apply.
 from dataclasses import dataclass
 
 from . import numbers
-from .scripts import ABSENCE_REASONS, ABSENT_WORDS, REASON_WORDS, REPEAT_WORDS, money, say
+from .scripts import ABSENCE_REASONS, ABSENT_WORDS, AND, REASON_WORDS, REPEAT_WORDS, money, say
 
 MAX_TRIES = 2
 MAX_IGNORED = 2  # filler sounds ("hmm") in a row that are ignored before they count as a miss
@@ -142,7 +142,7 @@ def _usable(call: dict, speech: str) -> bool:
         return _reason(None, speech) is not None
     if st == "confirm":
         return numbers.parse(speech) is not None or _key(None, speech) is not None
-    if st == "vote":
+    if st in ("vote", "heard"):
         return _wants_repeat(speech) or _key(None, speech) is not None
     return _key(None, speech) is not None
 
@@ -169,7 +169,8 @@ def step(call: dict, digits: str | None = None, speech: str | None = None) -> Tu
             return Turn(" ".join([say(call["lang"], "pin_keypad"), say(call["lang"], "statement_reask")]))
         if digits is None and _filler(call, speech):
             return Turn("", listen=True)
-    flows = {"checkin": _checkin, "accept": _accept, "offer": _offer, "statement": _statement, "account": _account}
+    flows = {"checkin": _checkin, "accept": _accept, "offer": _offer, "statement": _statement, "account": _account,
+             "leader": _leader}
     return flows[call["flow"]](call, digits, speech)
 
 
@@ -338,5 +339,39 @@ def _account(call, digits, speech) -> Turn:
             return _finish(call, "account_yes", ("account", {"accept": True}))
         if k == "2":
             return _finish(call, "account_no", ("account", {"accept": False}))
+        return _retry(call)
+    raise ValueError(f"bad state {st}")
+
+
+def _leader_text(call: dict) -> str:
+    lang, lines = call["lang"], []
+    for it in call["ctx"]["items"]:
+        if it["kind"] == "away":
+            lines.append(say(lang, "leader_away_1" if it["days"] == 1 else "leader_away", member=it["name"],
+                             days=it["days"]))
+        elif it["kind"] == "behind":
+            lines.append(say(lang, "leader_behind", member=it["name"], short=it["short"]))
+        elif it["kind"] == "caught_up":
+            lines.append(say(lang, "leader_caught_up", member=it["name"]))
+    gone = [it["name"] for it in call["ctx"]["items"] if it["kind"] == "unreached"]
+    if gone:
+        names = gone[0] if len(gone) == 1 else f"{', '.join(gone[:-1])} {AND.get(lang, AND['en'])} {gone[-1]}"
+        lines.append(say(lang, "leader_unreached", members=names))
+    return " ".join(lines)
+
+
+def _leader(call, digits, speech) -> Turn:
+    """The morning call to a group leader: what she hasn't been told about her members yet. It counts
+    as told only when she says she heard it; a hang-up before that is a missed call, tried again."""
+    c, st = call["ctx"], call["state"]
+    if st == "start":
+        turn = _ask(call, "heard", "leader_heard", retry="leader_heard_reask", hint="hint_heard")
+        return Turn(" ".join([say(call["lang"], "leader_ask", name=c["name"], product=c["product"]),
+                              _leader_text(call), turn.say]))
+    if st == "heard":
+        if digits == "3" or (not digits and _wants_repeat(speech)):
+            return Turn(_leader_text(call) + " " + say(call["lang"], "leader_heard_reask"))
+        if _key(digits, speech) == "1":
+            return _finish(call, "leader_bye", ("leader.told", {}))
         return _retry(call)
     raise ValueError(f"bad state {st}")

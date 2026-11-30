@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import disbursements, payouts, production, services
+from . import alerts, disbursements, payouts, production, services
 from .core import pin
 from .core.payout import Vote
 from .ivr import dialog
@@ -56,6 +56,15 @@ def _context(s: Session, flow: str, member: Member, order: Order, day: date, ref
             raise services.WorkflowError("PIN is locked; her leader must reset it")
         by = s.get(Member, member.pending_by)
         ctx |= {"by": by.name if by else member.pending_by, "method": d.method} | _spoken(d)
+    elif flow == "leader":
+        group = alerts.leader_of(s, member.id)
+        if group is None:
+            raise services.WorkflowError("she is not a group leader")
+        about = day - timedelta(days=1)  # the morning call is about the evening before
+        items = alerts.pending(s, order, group.id, about)
+        if not items:
+            raise services.WorkflowError("nothing new to tell her")
+        ctx |= {"group": group.id, "about": about.isoformat(), "items": alerts.spoken(items)}
     else:
         raise services.WorkflowError(f"unknown flow {flow}")
     return ctx
@@ -118,6 +127,9 @@ def _apply(s: Session, call: Call, kind: str, data: dict) -> None:
         payouts.mark_heard(s, s.get(PayoutLine, call.ref_id), via=f"call:{call.id}")
     elif kind == "account":
         disbursements.confirm_account(s, s.get(Member, call.member_id), data["accept"], via=f"call:{call.id}")
+    elif kind == "leader.told":
+        c = call.state["ctx"]
+        alerts.told(s, order, c["group"], date.fromisoformat(c["about"]), c["items"], via=f"call:{call.id}")
     elif kind == "vote":
         payouts.record_vote(s, s.get(PayoutLine, call.ref_id), Vote(data["vote"]), via=f"call:{call.id}")
     else:

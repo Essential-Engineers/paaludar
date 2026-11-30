@@ -159,7 +159,7 @@ class CallJob(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     member_id: Mapped[str] = mapped_column(ForeignKey("members.id"))
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
-    flow: Mapped[str]  # checkin | statement
+    flow: Mapped[str]  # checkin | statement | leader
     ref_id: Mapped[int | None]  # payout line for a statement
     day: Mapped[date] = mapped_column(Date)  # the working day the call is about
     attempt: Mapped[int] = mapped_column(default=1)

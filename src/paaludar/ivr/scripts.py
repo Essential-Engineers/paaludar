@@ -62,6 +62,16 @@ PROMPTS: dict[str, dict[str, str]] = {
         "account_reask": "Is this your own account? Just say yes or no.",
         "account_yes": "Thank you. Your money will be paid to this account from now on.",
         "account_no": "Noted. Nothing will be paid to that account, and your federation will be told. Thank you.",
+        "leader_ask": "Namaste {name}! This is Paaludar, with news of your group on the {product} order.",
+        "leader_away": "{member} will be away for {days} days.",
+        "leader_away_1": "{member} will be away for a day.",
+        "leader_behind": "{member} is {short} pieces behind at her pace.",
+        "leader_caught_up": "{member} has caught up.",
+        "leader_unreached": "We could not reach {members} last night. You can give us their counts.",
+        "leader_heard": "Did you hear all of that? Say yes, or say again to hear it again.",
+        "leader_heard_reask": "Did you hear it? Say yes, or say again.",
+        "hint_heard": "Press 1 if you heard it, 3 to hear it again.",
+        "leader_bye": "Thank you. Take care.",
         "money": "{r} rupees",
         "money_paise": "{r} rupees {p} paise",
     },
@@ -120,6 +130,16 @@ PROMPTS: dict[str, dict[str, str]] = {
         "account_reask": "ಇದು ನಿಮ್ಮದೇ ಖಾತೆನಾ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಅಂತ ಹೇಳಿ.",
         "account_yes": "ಧನ್ಯವಾದಗಳು. ಇನ್ನು ಮುಂದೆ ನಿಮ್ಮ ಹಣ ಈ ಖಾತೆಗೆ ಬರುತ್ತೆ.",
         "account_no": "ಸರಿ, ಬರೆದುಕೊಂಡೆ. ಆ ಖಾತೆಗೆ ಹಣ ಹೋಗಲ್ಲ, ಫೆಡರೇಶನ್‌ಗೆ ತಿಳಿಸ್ತೀವಿ. ಧನ್ಯವಾದಗಳು.",
+        "leader_ask": "ನಮಸ್ಕಾರ {name} ಅವರೇ! ನಾನು ಪಾಲುದಾರ್ ಇಂದ ಮಾತಾಡ್ತಿದ್ದೀನಿ. {product} ಆರ್ಡರ್‌ನಲ್ಲಿ ನಿಮ್ಮ ಗುಂಪಿನ ಸುದ್ದಿ.",
+        "leader_away": "{member} ಅವರು {days} ದಿನ ಕೆಲಸಕ್ಕೆ ಇರೋದಿಲ್ಲ.",
+        "leader_away_1": "{member} ಅವರು ಒಂದು ದಿನ ಕೆಲಸಕ್ಕೆ ಇರೋದಿಲ್ಲ.",
+        "leader_behind": "{member} ಅವರು ಅವರ ವೇಗದಲ್ಲಿ {short} ಪೀಸ್ ಹಿಂದೆ ಇದ್ದಾರೆ.",
+        "leader_caught_up": "{member} ಅವರು ಈಗ ಸರಿಯಾದ ಸಮಯಕ್ಕೆ ಬಂದಿದ್ದಾರೆ.",
+        "leader_unreached": "ನಿನ್ನೆ ರಾತ್ರಿ {members} ಅವರಿಗೆ ಕರೆ ಸಿಗಲಿಲ್ಲ. ಅವರ ಲೆಕ್ಕವನ್ನು ನೀವು ಹೇಳಬಹುದು.",
+        "leader_heard": "ಎಲ್ಲಾ ಕೇಳಿಸಿತಾ? ಹೌದು ಅನ್ನಿ, ಮತ್ತೆ ಕೇಳಲು ಮತ್ತೊಮ್ಮೆ ಅನ್ನಿ.",
+        "leader_heard_reask": "ಕೇಳಿಸಿತಾ? ಹೌದು ಅಥವಾ ಮತ್ತೊಮ್ಮೆ ಅನ್ನಿ.",
+        "hint_heard": "ಕೇಳಿಸಿದ್ದರೆ 1, ಮತ್ತೆ ಕೇಳಲು 3 ಒತ್ತಿ.",
+        "leader_bye": "ಧನ್ಯವಾದಗಳು. ಆರೋಗ್ಯ ನೋಡಿಕೊಳ್ಳಿ.",
         "money": "{r} ರೂಪಾಯಿ",
         "money_paise": "{r} ರೂಪಾಯಿ {p} ಪೈಸೆ",
     },
@@ -178,6 +198,16 @@ PROMPTS: dict[str, dict[str, str]] = {
         "account_reask": "क्या यह आपका अपना खाता है? बस हाँ या ना बोल दीजिए.",
         "account_yes": "धन्यवाद. अब से आपके पैसे इसी खाते में आएँगे.",
         "account_no": "ठीक है, लिख लिया. उस खाते में पैसे नहीं भेजे जाएँगे, और फ़ेडरेशन को बताया जाएगा. धन्यवाद.",
+        "leader_ask": "नमस्ते {name} जी! मैं पालुदार से बोल रही हूँ. {product} के ऑर्डर पर आपके समूह की खबर.",
+        "leader_away": "{member} जी {days} दिन काम पर नहीं रहेंगी.",
+        "leader_away_1": "{member} जी एक दिन काम पर नहीं रहेंगी.",
+        "leader_behind": "{member} जी अपनी रफ़्तार से {short} पीस पीछे हैं.",
+        "leader_caught_up": "{member} जी अब समय पर आ गई हैं.",
+        "leader_unreached": "कल रात {members} से बात नहीं हो पाई. उनकी गिनती आप बता सकती हैं.",
+        "leader_heard": "क्या आपने सब सुन लिया? हाँ बोलिए, या फिर से सुनने के लिए दोबारा बोलिए.",
+        "leader_heard_reask": "सुन लिया? हाँ या दोबारा बोलिए.",
+        "hint_heard": "सुन लिया तो 1, फिर से सुनने के लिए 3 दबाइए.",
+        "leader_bye": "धन्यवाद. अपना ध्यान रखिए.",
         "money": "{r} रुपये",
         "money_paise": "{r} रुपये {p} पैसे",
     },
@@ -209,6 +239,9 @@ REPEAT_WORDS = {"दोबारा", "फिर", "ಮತ್ತೊಮ್ಮೆ"
 ABSENT_WORDS = {"छुट्टी", "छुट्टियां", "ರಜೆ", "ರಜಾ", "leave", "holiday", "off"}
 
 ABSENCE_REASONS = {"1": "illness", "2": "farm work", "3": "family event", "4": "other"}
+
+
+AND = {"en": "and", "kn": "ಮತ್ತು", "hi": "और"}  # joins names in a list; not a prompt, so never cached alone
 
 
 def say(lang: str, key: str, **values) -> str:
