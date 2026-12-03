@@ -156,8 +156,12 @@ same form is filled in by hand. A leader adds a photo of a member's finished pie
 the sample with what the photo check noticed, and passes it or sends it back with a note. The view
 picker is a demo switcher, not a sign-in.
 
-The whole order can be walked on the dashboard. A thread across the top shows the seven steps (cost,
-split, members say yes, making, delivery, vote, paid) and a card under it says who acts next. The
+The whole order can be walked on the dashboard. The federation sees a board with each group placed on
+the step it has reached (members say yes, making, delivery, vote, paid), a "Waiting on you" list with
+the button for each job, and order tools that open dialogs; clicking a group opens a side panel with
+everything about it. A leader sees her group's thread of seven steps (cost, split, members say yes,
+making, delivery, vote, paid), one card saying who acts next, and a list of members; clicking a member
+opens her panel with her numbers and what can be done for her. The
 federation works out the cost from a day's wage and margin, splits the order and approves it,
 records each group's buyer receipt and closes its delivery. The leader splits her share among
 members, records each member's handover (pieces handed in and passed), prepares the payout with the

@@ -44,7 +44,7 @@ def _order_head(o: Order, day: date) -> dict:
     end = last_work_day(o)
     return {"id": o.id, "federation": o.federation_id, "buyer": o.buyer, "product": o.product, "quantity": o.quantity, "due": o.due,
             "status": o.status, "started_on": o.started_on, "last_work_day": end, "has_sample": o.sample_photo is not None,
-            "reserve": o.reserve,
+            "reserve": o.reserve, "price": o.price_per_piece, "value": o.price_per_piece * o.quantity,
             "days_left": max((end - day).days, 0) if o.started_on else None,
             "price_inr": format_inr(o.price_per_piece), "material_inr": format_inr(o.material_per_piece)}
 
@@ -202,7 +202,8 @@ def federation_view(s: Session, o: Order, day: date) -> dict:
         p = s.scalars(select(Payout).where(Payout.order_id == o.id, Payout.group_id == g.id)).first()
         paid_members = sum(1 for ln in p.lines if (v := disbursements.paid_view(ln)) and v["status"] == "processed") \
             if p else 0
-        failed = [{"line": ln.id, "member": ln.member_id, "reason": v["reason"]} for ln in (p.lines if p else [])
+        failed = [{"line": ln.id, "member": ln.member_id, "name": s.get(Member, ln.member_id).name, "reason": v["reason"]}
+                  for ln in (p.lines if p else [])
                   if (v := disbursements.paid_view(ln)) and v["status"] == "failed"]
         hs = s.scalars(select(Handover).join(Member).where(Handover.order_id == o.id, Member.group_id == g.id)).all()
         groups.append({
