@@ -12,6 +12,7 @@ from .models import (
     Absence,
     Assignment,
     CheckIn,
+    Handover,
     Member,
     Order,
     OrderStatus,
@@ -98,20 +99,28 @@ def member_progress(s: Session, order: Order, today: date) -> dict[str, list[tup
         .order_by(Member.group_id, Member.id)
     ).all()
     end = last_work_day(order)
+    handed = handed_in(s, order)
     out: dict[str, list] = {}
     for a, m in rows:
         checkins = s.scalars(select(CheckIn).where(CheckIn.order_id == order.id, CheckIn.member_id == m.id, CheckIn.day <= today)).all()
         absences = s.scalars(select(Absence).where(Absence.order_id == order.id, Absence.member_id == m.id)).all()
         p = progress.MemberProgress(
-            member_id=m.id, committed=a.accepted, made=sum(c.made for c in checkins),
+            member_id=m.id, committed=a.accepted, made=handed.get(m.id, sum(c.made for c in checkins)),
             days_reported=len(checkins), prior_rate=member_rate(m), days_out=_days_out(absences, today, end),
         )
         out.setdefault(m.group_id, []).append((m, p))
     return out
 
 
+def handed_in(s: Session, order: Order) -> dict[str, int]:
+    """Members who have handed their pieces to the leader. Her work on this order is done: she made
+    what she handed in, is short of nothing, and her pieces don't move."""
+    return {h.member_id: h.handed_in for h in s.scalars(select(Handover).where(Handover.order_id == order.id))}
+
+
 def progress_report(s: Session, order: Order, today: date) -> list[dict]:
     end = last_work_day(order)
+    handed = handed_in(s, order)
     total_days = (end - order.started_on).days + 1
     elapsed = (today - order.started_on).days + 1
     days_left = max((end - today).days, 0)
@@ -122,7 +131,8 @@ def progress_report(s: Session, order: Order, today: date) -> list[dict]:
             report.append({
                 "group": group_id, "member": m.id, "name": m.name, "committed": p.committed, "made": p.made,
                 "expected": expected, "rate": progress.rate(p), "can_still_make": progress.can_make(p, days_left),
-                "days_out": p.days_out, "short": max(progress.remaining(p) - progress.can_make(p, days_left), 0),
+                "days_out": p.days_out,
+                "short": 0 if m.id in handed else max(progress.remaining(p) - progress.can_make(p, days_left), 0),
             })
     return report
 
@@ -137,8 +147,9 @@ def propose_moves(s: Session, order: Order, today: date) -> list[Transfer]:
         t.status = TransferStatus.LAPSED
     days_left = max((last_work_day(order) - today).days, 0)
     created = []
+    handed = handed_in(s, order)
     for group_id, members in member_progress(s, order, today).items():
-        plan = progress.plan_moves([p for _, p in members], days_left)
+        plan = progress.plan_moves([p for m, p in members if m.id not in handed], days_left)
         for mv in plan.moves:
             t = Transfer(order_id=order.id, from_member=mv.from_member, to_member=mv.to_member,
                          pieces=mv.pieces, proposed_on=today)
