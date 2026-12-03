@@ -7,7 +7,7 @@ take the actor who said yes.
 from datetime import UTC, date, datetime
 from statistics import median
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from .core import allocation, capacity, costing, ledger
@@ -72,6 +72,8 @@ def group_cap(g: Group, days: int) -> int:
 # ---- costing ----
 
 def quote(s: Session, order: Order, daily_wage: int, margin_bp: int) -> costing.Quote:
+    if order.status not in (OrderStatus.DRAFT, OrderStatus.COSTED):
+        raise WorkflowError(f"order is {order.status}; it was costed before the split")
     members = s.scalars(
         select(Member).join(Group).where(Group.federation_id == order.federation_id)
     ).all()
@@ -136,6 +138,11 @@ def propose_member_split(s: Session, order: Order, group_id: str, leader: str, t
     group = s.get(Group, group_id)
     if group.leader_id != leader:
         raise WorkflowError("only the group's leader can split its share")
+    answered = s.scalars(select(Assignment.member_id).join(Member).where(
+        Assignment.order_id == order.id, Member.group_id == group_id,
+        or_(Assignment.accepted.is_not(None), Assignment.status != AssignmentStatus.PROPOSED))).all()
+    if answered:
+        raise WorkflowError(f"{len(answered)} members have answered; change numbers by moving work instead")
     days = days_free(order, today)
     caps = {m.id: capacity.member_pieces(member_cap(m, days)) for m in group.members}
     # Members make extra to cover the group's expected rejects.

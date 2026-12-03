@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 
 from . import advances, alerts, disbursements, payouts, scheduler
 from .core.money import format_inr
-from .models import (Absence, Assignment, BuyerPayment, CallJob, CheckIn, Delivery, Group, Handover, Member, Order,
-                     Payout, QualityCheck, QualityDecision)
+from .models import (Absence, Assignment, AssignmentStatus, BuyerPayment, CallJob, CheckIn, Delivery, Event, Group,
+                     Handover, Member, Order, OrderStatus, Payout, QualityCheck, QualityDecision)
 from .production import last_work_day, progress_report
 from .services import WorkflowError
 
@@ -28,8 +28,66 @@ def _order_head(o: Order, day: date) -> dict:
     end = last_work_day(o)
     return {"id": o.id, "federation": o.federation_id, "buyer": o.buyer, "product": o.product, "quantity": o.quantity, "due": o.due,
             "status": o.status, "started_on": o.started_on, "last_work_day": end, "has_sample": o.sample_photo is not None,
+            "reserve": o.reserve,
             "days_left": max((end - day).days, 0) if o.started_on else None,
             "price_inr": format_inr(o.price_per_piece), "material_inr": format_inr(o.material_per_piece)}
+
+
+# The order's life, as both screens show it. Each group moves through these on its own.
+STEPS = ("cost", "split", "members", "making", "delivery", "vote", "paid")
+STEP_OF = {"cost": "cost", "split": "split", "approve": "split", "share": "members", "asking": "members",
+           "making": "making", "receipt": "delivery", "close": "delivery", "prepare": "vote", "open_vote": "vote",
+           "voting": "vote", "release": "vote", "paying": "paid", "paid": "paid"}
+
+
+def _last(s: Session, kind: str, order_id: int) -> dict | None:
+    return s.scalars(select(Event.payload).where(Event.kind == kind, Event.payload["order"].as_integer() == order_id)
+                     .order_by(Event.seq.desc()).limit(1)).first()
+
+
+def group_stage(s: Session, o: Order, group_id: str) -> dict:
+    """Where one group is, and who acts next. The rules are the workflow's own: a step shows here
+    only when the call behind it would be accepted."""
+    if o.status in (OrderStatus.DRAFT, OrderStatus.COSTED, OrderStatus.SPLIT_PROPOSED):
+        stage = {OrderStatus.DRAFT: "cost", OrderStatus.COSTED: "split", OrderStatus.SPLIT_PROPOSED: "approve"}[o.status]
+        return {"stage": stage, "step": STEP_OF[stage], "who": "federation"}
+    rows = s.execute(select(Assignment, Member).join(Member).where(
+        Assignment.order_id == o.id, Member.group_id == group_id).order_by(Member.id)).all()
+    out = {"asked": len(rows), "answered": sum(1 for a, _ in rows if a.status != AssignmentStatus.PROPOSED)}
+    d = s.scalars(select(Delivery).where(Delivery.order_id == o.id, Delivery.group_id == group_id)).first()
+    p = s.scalars(select(Payout).where(Payout.order_id == o.id, Payout.group_id == group_id)).first()
+    handed = {h.member_id for h in s.scalars(select(Handover).where(Handover.order_id == o.id))}
+    working = [(a, m) for a, m in rows if a.accepted]
+    out["handovers_missing"] = [m.name for a, m in working if m.id not in handed]
+    if not rows:
+        stage, who = "share", "leader"
+    elif out["answered"] < out["asked"]:
+        stage, who = "asking", "members"
+    elif d is None:
+        stage, who = ("making", "leader") if out["handovers_missing"] else ("receipt", "federation")
+    elif not d.closed_by:
+        stage, who = "close", "federation"
+    elif p is None:
+        stage, who = "prepare", "leader"
+    elif p.status == "draft":
+        stage, who = "open_vote", "leader"
+    elif p.status == "voting":
+        stage, who = "voting", "members"
+    elif p.status == "approved":
+        stage, who = ("paying", "federation") if p.disbursements else ("release", "federation")
+    else:
+        stage, who = "paid", None
+    return out | {"stage": stage, "step": STEP_OF[stage], "who": who}
+
+
+def _quote(s: Session, o: Order) -> dict | None:
+    q = _last(s, "order.costed", o.id)
+    if q is None:
+        return None
+    inr = {k: format_inr(q[k]) for k in ("material_per_piece", "labour_per_piece", "overhead_per_piece", "cost_per_piece",
+                                         "floor_price_per_piece", "buyer_price_per_piece", "gap_per_piece", "gap_total",
+                                         "daily_wage") if k in q}
+    return {"below_cost": q["below_cost"], "below_floor": q["below_floor"], "gap": q["gap_per_piece"], "inr": inr}
 
 
 def _account(s: Session, m: Member) -> dict:
@@ -68,12 +126,25 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
         QualityCheck.order_id == o.id, Member.group_id == group_id,
         QualityCheck.decision == QualityDecision.PENDING).order_by(QualityCheck.id)).all()
     names = {m.id: m.name for m in g.members}
+    pay = s.scalars(select(Payout).where(Payout.order_id == o.id, Payout.group_id == group_id)).first()
+    lines = {ln.member_id: ln for ln in pay.lines} if pay is not None and pay.status == "voting" else {}
     members = []
     for m in g.members:
         a, p = assignments.get(m.id), progress.get(m.id, {})
         absences = s.scalars(select(Absence).where(Absence.order_id == o.id, Absence.member_id == m.id)).all()
         away = _absent(absences, day)
         h, j = handovers.get(m.id), jobs.get(m.id)
+        # what her phone would ring with now; played on screen through the same call flow
+        can_call = []
+        if a is not None and a.status == AssignmentStatus.PROPOSED:
+            can_call.append({"flow": "accept", "ref": a.id})
+        if (o.status == OrderStatus.IN_PRODUCTION and a is not None and a.accepted and h is None and away is None
+                and o.started_on and o.started_on <= day):
+            can_call.append({"flow": "checkin", "ref": None})
+        if (ln := lines.get(m.id)) is not None and ln.vote is None and m.pin_hash and not payouts.pin_locked(m):
+            can_call.append({"flow": "statement", "ref": ln.id})
+        if disbursements.pending(m) is not None and m.pin_hash and not payouts.pin_locked(m):
+            can_call.append({"flow": "account", "ref": None})
         members.append({
             "id": m.id, "name": m.name, "language": m.language, "is_leader": m.id == g.leader_id,
             "assignment": None if a is None else {"id": a.id, "proposed": a.proposed, "accepted": a.accepted,
@@ -84,7 +155,7 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
             "call_tonight": None if j is None else {"status": j.status, "attempt": j.attempt, "note": j.note},
             "unreached": m.id in unreached,
             "handed_in": None if h is None else {"handed_in": h.handed_in, "passed": h.passed},
-            "pin_locked": payouts.pin_locked(m), "account": _account(s, m),
+            "pin_locked": payouts.pin_locked(m), "account": _account(s, m), "calls": can_call,
         })
     return {"order": _order_head(o, day), "day": day,
             "group": {"id": g.id, "name": g.name, "village": g.village, "leader": g.leader_id,
@@ -93,7 +164,13 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
             "photos": [{"id": q.id, "member": q.member_id, "name": names.get(q.member_id), "checker": q.checker,
                         "flags": q.flags, "at": q.created_at} for q in pending_photos],
             "payout": _payout(s, o, group_id), "not_told": alerts.pending(s, o, group_id, day),
-            "advance": advances.view(s, o, group_id)}
+            "advance": advances.view(s, o, group_id), "stage": group_stage(s, o, group_id), "steps": STEPS,
+            "delivery": _delivery(s, o, group_id)}
+
+
+def _delivery(s: Session, o: Order, group_id: str) -> dict | None:
+    d = s.scalars(select(Delivery).where(Delivery.order_id == o.id, Delivery.group_id == group_id)).first()
+    return None if d is None else {"sent": d.sent, "accepted": d.accepted, "day": d.day, "closed": d.closed_by is not None}
 
 
 def federation_view(s: Session, o: Order, day: date) -> dict:
@@ -111,8 +188,11 @@ def federation_view(s: Session, o: Order, day: date) -> dict:
             if p else 0
         failed = [{"line": ln.id, "member": ln.member_id, "reason": v["reason"]} for ln in (p.lines if p else [])
                   if (v := disbursements.paid_view(ln)) and v["status"] == "failed"]
+        hs = s.scalars(select(Handover).join(Member).where(Handover.order_id == o.id, Member.group_id == g.id)).all()
         groups.append({
-            "id": g.id, "name": g.name, "village": g.village, "share": gs.proposed,
+            "id": g.id, "name": g.name, "village": g.village, "share": gs.proposed, "capacity": gs.capacity,
+            "leader": g.leader_id, "stage": group_stage(s, o, g.id),
+            "handed_in": sum(h.handed_in for h in hs), "passed": sum(h.passed for h in hs),
             "committed": sum(r["committed"] for r in rows), "made": sum(r["made"] for r in rows),
             "expected": sum(r["expected"] for r in rows), "short": sum(r["short"] for r in rows),
             "behind": sorted(r["name"] for r in rows if r["short"] > 0),
@@ -140,7 +220,13 @@ def federation_view(s: Session, o: Order, day: date) -> dict:
     for c in calls:
         if c["order"] == o.id and c["flow"] != "leader":  # the leaders' calls are in the morning
             tally[c["status"]] = tally.get(c["status"], 0) + 1
-    return {"order": _order_head(o, day), "day": day, "groups": groups,
+    split = _last(s, "order.split_proposed", o.id) if o.shares else None
+    return {"order": _order_head(o, day), "day": day, "groups": groups, "steps": STEPS,
+            "stage": group_stage(s, o, "") if not groups or o.status in (
+                OrderStatus.DRAFT, OrderStatus.COSTED, OrderStatus.SPLIT_PROPOSED) else None,
+            "quote": _quote(s, o),
+            "split": None if split is None else {"unplaced": split["unplaced"], "reserve": split["reserve"],
+                                                 "days": split["days"], "notes": split["notes"]},
             "buyer": {"paid": paid, "paid_inr": format_inr(paid),
                       "payments": [{"ref": bp.ref, "amount_inr": format_inr(bp.amount), "day": bp.day} for bp in payments]},
             "calls_tonight": tally,

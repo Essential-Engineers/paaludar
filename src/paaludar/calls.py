@@ -18,8 +18,7 @@ from .models import (Assignment, AssignmentStatus, Call, Member, Order, PayoutLi
 MIN_MAX_PER_DAY = 50  # a spoken count above max(3 x her rate, this) is treated as mis-heard
 
 
-def _context(s: Session, flow: str, member: Member, order: Order, day: date, ref_id: int | None) -> dict:
-    lang = member.language
+def _context(s: Session, flow: str, member: Member, order: Order, day: date, ref_id: int | None, lang: str) -> dict:
     ctx = {"name": member.name, "product": product_name(order.product, lang)}
     if flow == "checkin":
         a = production._assignment(s, order.id, member.id)
@@ -78,11 +77,14 @@ def _spoken(d) -> dict:
     return {"start": " ".join(name[:2]), "handle": handle}
 
 
-def start_call(s: Session, flow: str, member_id: str, order_id: int, day: date, ref_id: int | None = None) -> tuple[Call, dialog.Turn]:
+def start_call(s: Session, flow: str, member_id: str, order_id: int, day: date, ref_id: int | None = None,
+               lang: str | None = None) -> tuple[Call, dialog.Turn]:
+    """lang overrides her language for this one call: the dashboard plays calls in English for visitors."""
     member, order = s.get(Member, member_id), s.get(Order, order_id)
     if member is None or order is None:
         raise services.WorkflowError("unknown member or order")
-    state = dialog.new_call(flow, member.language, _context(s, flow, member, order, day, ref_id))
+    lang = lang or member.language
+    state = dialog.new_call(flow, lang, _context(s, flow, member, order, day, ref_id, lang))
     turn = dialog.step(state)
     state["say"] = turn.say  # what the phone bridge plays first
     call = Call(member_id=member_id, order_id=order_id, flow=flow, ref_id=ref_id, day=day, state=state)

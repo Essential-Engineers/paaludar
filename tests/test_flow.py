@@ -56,6 +56,12 @@ def test_week1_flow(client):
     receivers = [a for a in order["assignments"] if a["member"] in offers]
     assert all(a["status"] == "proposed" for a in receivers)
 
+    # once members have answered, neither the cost nor the group's split can be run again
+    r = client.post(f"/orders/{order_id}/groups/SIM-SHG-01/split", json={"leader": "SIM-SHG-01-M01", "today": TODAY})
+    assert r.status_code == 409 and "answered" in r.json()["detail"]
+    assert client.post(f"/orders/{order_id}/quote", json={"daily_wage": rupees(400)}).status_code == 409
+    assert client.get(f"/orders/{order_id}").json()["status"] == "in_production"
+
     v = client.get("/ledger/verify").json()
     assert v["intact"] and v["entries"] >= 7
 

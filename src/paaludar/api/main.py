@@ -268,13 +268,15 @@ class CallStart(BaseModel):
     order_id: int
     day: date | None = None
     ref_id: int | None = None  # assignment id for accept, transfer id for offer, payout line id for statement
+    language: Literal["en", "kn", "hi"] | None = None  # this call only; her own language if left out
     # flow "account": no ref_id; the order is the one she is being paid for
     # flow "leader": no ref_id; day is the morning of the call, about the evening before
 
 
 @app.post("/calls")
 def start_call(body: CallStart, s: DB):
-    call, turn = _run(s, calls.start_call, body.flow, body.member_id, body.order_id, body.day or date.today(), body.ref_id)
+    call, turn = _run(s, calls.start_call, body.flow, body.member_id, body.order_id, body.day or date.today(), body.ref_id,
+                      body.language)
     return _turn_out(call, turn)
 
 
