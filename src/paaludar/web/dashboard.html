@@ -163,7 +163,61 @@ dialog .row { display: flex; gap: .5rem; justify-content: flex-end; }
 .actions.start { justify-content: flex-start; margin-top: .75rem; }
 img.sample { display: block; max-width: 100%; max-height: 12rem; border: 1px solid var(--rule); border-radius: 6px; }
 
+/* the order's life: a running stitch with a knot per step */
+.thread { list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 1.4rem 0 0; padding: 0;
+  position: relative; }
+.thread::before { content: ""; position: absolute; left: calc(100% / 14); right: calc(100% / 14); top: .62rem; height: 2px;
+  background: repeating-linear-gradient(90deg, var(--rule) 0 10px, transparent 10px 16px); }
+.thread li { position: relative; display: flex; flex-direction: column; align-items: center; gap: .35rem; text-align: center;
+  font-size: .9rem; color: var(--slate); }
+.thread .knot { width: 1.25rem; height: 1.25rem; border-radius: 50%; border: 2px solid var(--rule); background: var(--cotton);
+  position: relative; z-index: 1; }
+.thread .done .knot { background: var(--ink); border-color: var(--ink); }
+.thread .done { color: var(--ink); }
+.thread .now .knot { border: 4px solid var(--turmeric); background: var(--paper); transform: scale(1.25); }
+.thread .now { color: var(--text); font-weight: 650; }
+.thread .done + .done::before, .thread .done + .now::before { content: ""; position: absolute; top: .62rem; right: 50%;
+  width: 100%; height: 2px; background: repeating-linear-gradient(90deg, var(--ink) 0 10px, transparent 10px 16px); }
+
+/* what happens next */
+.next { margin: 1.5rem 0 0; padding: 1.1rem 1.25rem; background: var(--paper); border: 1px solid var(--rule);
+  border-left: 4px solid var(--turmeric); border-radius: 4px 10px 10px 4px; display: flex; flex-wrap: wrap;
+  align-items: center; gap: .75rem 1.5rem; }
+.next .say { flex: 1 1 26rem; }
+.next p { margin: 0; max-width: 68ch; }
+.next .who { display: block; font-size: .9rem; color: var(--slate); }
+.next b { color: var(--ink); }
+.next.idle { border-left-color: var(--rule); }
+.next form { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; }
+.next .field input { background: var(--cotton); width: 8rem; }
+.quote { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem 1.5rem; margin: 1rem 0 0;
+  padding: 0; list-style: none; }
+.quote li { display: flex; flex-direction: column; }
+.quote b { font-size: 1.3rem; font-weight: 640; color: var(--ink); font-stretch: 85%; }
+.quote span { font-size: .88rem; color: var(--slate); }
+.quote .bad b { color: var(--bad); }
+.btn.play { display: block; margin-top: .35rem; }
+.step { display: block; font-size: .88rem; color: var(--slate); margin-top: .15rem; }
+.step.mine { color: var(--ink); font-weight: 600; }
+
+/* her phone, played on screen */
+dialog.phone { width: min(30rem, calc(100vw - 2rem)); }
+.said { display: flex; flex-direction: column; gap: .5rem; max-height: 18rem; overflow: auto; margin: .75rem 0; padding: 0;
+  list-style: none; }
+.said li { padding: .55rem .8rem; border-radius: 10px; background: var(--ink-soft); color: var(--text); max-width: 92%;
+  font-family: "Anek Kannada", "Anek Latin", system-ui, sans-serif; }
+.said li.her { align-self: flex-end; background: transparent; border: 1px solid var(--rule); color: var(--slate); }
+.keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+.keys button { min-height: 2.8rem; font-size: 1.2rem; border: 1px solid var(--rule); background: var(--cotton); border-radius: 8px;
+  cursor: pointer; }
+.keys button:hover { border-color: var(--ink); }
+.typed { display: flex; gap: .4rem; margin-top: .6rem; }
+.typed input { flex: 1; min-width: 0; border: 1px solid var(--rule); border-radius: 6px; padding: .4rem .6rem; background: var(--cotton); }
+.phone-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.phone-head select { border: 1px solid var(--rule); border-radius: 6px; padding: .25rem .4rem; background: var(--cotton); }
+
 @media (max-width: 820px) {
+  .thread li { font-size: .75rem; }
   .wrap { padding: 0 1rem; }
   .table thead { display: none; }
   .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
@@ -184,8 +238,8 @@ img.sample { display: block; max-width: 100%; max-height: 12rem; border: 1px sol
     <label class="field">Order<select id="order"></select></label>
     <label class="field">View as<select id="role"></select></label>
     <label class="field">Day<input id="day" type="date"></label>
-    <p class="demo-note">This picker switches between people for the demo; it is not a sign-in. Members never act here:
-      they accept, report, vote and confirm their accounts on their own calls.</p>
+    <p class="demo-note">For the demo, "View as" switches people; it is not a sign-in. Members act only on their phone
+      calls, which can be played here.</p>
   </div>
   <div class="stitch" aria-hidden="true"></div>
 </header>
@@ -271,6 +325,119 @@ function prog(made, committed, expected) {
     ex != null ? `<i class="exp" style="left:${ex}%" title="Where she should be by now"></i>` : ""}</div></div>`;
 }
 
+/* ---------- the order's life and the next step ---------- */
+const STEP = { cost: "Cost", split: "Split", members: "Members say yes", making: "Making", delivery: "Delivery",
+  vote: "Vote", paid: "Paid" };
+
+function thread(steps, current, finished = false) {
+  const at = steps.indexOf(current);
+  return `<ol class="thread" aria-label="Where this order is">${steps.map((s, i) => {
+    const cls = i < at || finished ? "done" : i === at ? "now" : "";
+    return `<li class="${cls}"${i === at && !finished ? ` aria-current="step"` : ""}><span class="knot" aria-hidden="true"></span>${esc(STEP[s])}</li>`;
+  }).join("")}</ol>`;
+}
+
+const nextCard = (text, who, btn = "", idle = false, extra = "") =>
+  `<div class="next${idle ? " idle" : ""}"><div class="say"><span class="who">${esc(who)}</span><p>${text}</p>${extra}</div>${btn}</div>`;
+
+/* ---------- her phone, played on screen ---------- */
+const FLOW = { accept: "Her number for this order", checkin: "Tonight's count", statement: "Her statement and vote",
+  account: "Confirm her new account" };
+const PLAY = { accept: "Play her call", checkin: "Play tonight's call", statement: "Play her vote call", account: "Play her account call" };
+const LANG = { kn: "Kannada", hi: "Hindi", en: "English" };
+
+function phone(m, call, orderId) {
+  const d = $("#dlg"), own = m.language;
+  d.classList.add("phone");
+  $("#dlg-title").textContent = `${m.name}: ${FLOW[call.flow]}`;
+  $("#dlg-sub").textContent = "What her phone says, played here through the same call. Press keys or type what she says.";
+  const f = $("#dlg-form");
+  let id = null, ended = false;
+  const render = said => {
+    f.innerHTML = `<div class="phone-head"><label class="field">Language<select id="ph-lang">
+        <option value="${own}">${LANG[own]} (hers)</option>${own !== "en" ? `<option value="en">English</option>` : ""}</select></label>
+        <span class="muted" id="ph-state">${ended ? "Call ended" : id ? "On the call" : ""}</span></div>
+      <ol class="said" id="ph-said">${said}</ol>
+      ${ended ? "" : `<div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, "*", 0, "#"].map(k => `<button type="button" data-k="${k}">${k}</button>`).join("")}</div>
+      <div class="typed"><input id="ph-type" placeholder="Digits or words she says" aria-label="What she says or presses">
+        <button class="btn quiet" type="button" id="ph-send">Send</button></div>`}
+      <div class="row"><button class="btn${ended ? "" : " quiet"}" value="cancel" formnovalidate>${ended ? "Close" : "Hang up"}</button></div>`;
+    $("#ph-said").scrollTop = 1e6;
+  };
+  const line = (t, her) => `<li${her ? ` class="her"` : ""}>${esc(t)}</li>`;
+  let said = "";
+  const turn = async (body, shown) => {
+    if (shown != null) said += line(shown, true);
+    try {
+      const r = id == null
+        ? await api("/calls", { method: "POST", body: { flow: call.flow, member_id: m.id, order_id: orderId, ref_id: call.ref,
+            day: day(), language: $("#ph-lang")?.value || own } })
+        : await api(`/calls/${id}/input`, { method: "POST", body });
+      id = r.call; said += line(r.say); ended = r.done;
+    } catch (e) { said += line(e.message, true); ended = true; }
+    const lang = $("#ph-lang")?.value;
+    render(said); if (lang && $("#ph-lang")) { $("#ph-lang").value = lang; $("#ph-lang").disabled = true; }
+    bind();
+  };
+  const bind = () => {
+    f.querySelectorAll("[data-k]").forEach(b => b.onclick = () => turn({ digits: b.dataset.k }, b.dataset.k));
+    const send = () => { const x = $("#ph-type").value.trim(); if (!x) return;
+      turn(/^[0-9*#]+$/.test(x) ? { digits: x } : { speech: x }, x); };
+    $("#ph-send")?.addEventListener("click", send);
+    $("#ph-type")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); send(); } });
+  };
+  render("");
+  f.querySelector("#ph-said").insertAdjacentHTML("beforeend", `<li class="her">Choose the language, then ring.</li>`);
+  f.querySelector(".keys").insertAdjacentHTML("beforebegin", `<div class="row-l"><button class="btn" type="button" id="ph-ring">Ring her phone (on screen)</button></div>`);
+  f.querySelector(".keys").hidden = f.querySelector(".typed").hidden = true;
+  $("#ph-ring").onclick = () => turn(null);
+  f.onsubmit = () => {};
+  d.onclose = () => { d.classList.remove("phone"); d.onclose = null; load(); };
+  d.showModal();
+  $("#ph-ring").focus();
+}
+
+function leaderNext(v) {
+  const st = v.stage, g = v.group, p = v.payout, you = "Next for you";
+  switch (st.stage) {
+    case "cost": case "split": case "approve":
+      return nextCard("The federation is costing and splitting the order. Your group's share shows here once it is approved.", "Waiting", "", true);
+    case "share":
+      return nextCard(`Split your group's <b>${g.share.toLocaleString("en-IN")} pieces</b> among members. Paaludar suggests numbers
+        from what each one really makes, with a little extra to cover rejects. You can change them before anyone is asked.`, you,
+        `<button class="btn" id="do-share">Split among members</button>`);
+    case "asking":
+      return nextCard(`Members are hearing their numbers on their calls: <b>${st.answered} of ${st.asked}</b> have answered.
+        Anyone who says fewer has the rest offered to others.`, "Members are answering");
+    case "making":
+      return nextCard(`Members report their counts each evening. When a member brings her pieces, count and check them with
+        <b>Record handover</b>. Still to hand in: ${esc(st.handovers_missing.join(", "))}.`, you);
+    case "receipt":
+      return nextCard("Every member has handed in. The federation sends the pieces and records what the buyer accepted.", "Waiting for the federation", "", true);
+    case "close":
+      return nextCard("The buyer's receipt is in. The federation closes the delivery, which locks the numbers.", "Waiting for the federation", "", true);
+    case "prepare":
+      return nextCard(`The buyer accepted <b>${v.delivery.accepted}</b> of ${v.delivery.sent} pieces. Work out each member's
+        share: material and costs come off first, then the group fund, and the rest is shared by pieces paid for.`, you,
+        `<button class="btn" id="do-prepare">Prepare payout</button>`);
+    case "open_vote":
+      return nextCard("Check the statements below. Starting the vote freezes them, and each member hears her own on a call.", you,
+        `<button class="btn" id="do-vote">Start the vote</button>`);
+    case "voting":
+      return nextCard(`Members hear their statements after their PIN and vote on the call: <b>${p.vote.approvals} of
+        ${p.vote.eligible}</b> approved, ${Math.floor(p.vote.eligible / 2) + 1} needed.`, "Members are voting");
+    case "release":
+      return nextCard("Approved by the members. The federation releases the money once the buyer's payment covers it.", "Waiting for the federation", "", true);
+    case "paying": {
+      const failed = p.statements.filter(x => x.payment?.status === "failed").map(x => x.name);
+      return nextCard(`Released. ${failed.length ? `Not paid yet: ${esc(failed.join(", "))}; the reason is in the payout table. Check
+        her account with her; the federation tries again.` : "Payments are going through."}`, "Waiting for the federation", "", true);
+    }
+    default:
+      return nextCard("Every member has been paid. Her record is updated for the next order.", "Done", "", true);
+  }
+}
+
 /* ---------- leader ---------- */
 function leader(v) {
   const g = v.group, o = v.order, ms = v.members;
@@ -281,7 +448,8 @@ function leader(v) {
   let html = `<div class="head"><h1>${esc(g.name)}</h1>
     <p class="sub">${esc(g.village)}. Leader ${esc(g.leader_name)}. ${esc(cap(o.product))} for ${esc(o.buyer)}: the group's share is
     ${g.share.toLocaleString("en-IN")} pieces, due ${fmtDate(o.due)}${o.days_left != null ? `, ${o.days_left} working days left` : ""}.</p>
-    <ul class="facts">
+    ${thread(v.steps, v.stage.step, v.stage.stage === "paid")}${leaderNext(v)}
+    <ul class="facts"${["making", "delivery"].includes(v.stage.step) ? "" : " hidden"}>
       <li><b>${made.toLocaleString("en-IN")} / ${committed.toLocaleString("en-IN")}</b><span>made so far</span></li>
       <li class="${behind.length ? "warn" : ""}"><b>${behind.length}</b><span>falling behind</span></li>
       <li><b>${away.length}</b><span>away on ${fmtDate(v.day)}</span></li>
@@ -316,7 +484,7 @@ function leader(v) {
     could not be reached.</p></div>
     ${proposed.length > 1 ? `<button class="btn quiet" id="adjust">Change numbers before they are asked</button>` : ""}</div>
     <table class="table"><thead><tr><th>Member</th><th>Her number</th><th>Progress</th><th class="num">${fmtDate(v.day)}</th>
-    <th>Tonight's call</th><th class="num"><span class="vh">Actions</span></th></tr></thead><tbody>`;
+    <th>Her call</th><th class="num"><span class="vh">Actions</span></th></tr></thead><tbody>`;
   for (const m of ms) {
     const a = m.assignment;
     const num = !a ? `<span class="muted">Not in this order</span>` : a.status === "proposed"
@@ -333,8 +501,10 @@ function leader(v) {
       <td data-l="Progress">${m.handed_in ? `Handed in ${m.handed_in.handed_in}, ${m.handed_in.passed} passed` : prog(m.made, a?.accepted, m.expected)}${
         m.short > 0 ? `<span class="note bad">${m.short} short at her pace</span>` : ""}</td>
       <td class="num" data-l="${fmtDate(v.day)}">${today}</td>
-      <td data-l="Tonight's call">${canWork ? callText(m) : `<span class="muted">-</span>`}</td>
+      <td data-l="Her call">${canWork ? callText(m) : m.calls.length ? "" : `<span class="muted">-</span>`}${m.calls.map(c =>
+        `<button class="btn quiet play" data-play="${esc(m.id)}" data-flow="${c.flow}">${PLAY[c.flow]}</button>`).join("")}</td>
       <td class="num">${canWork ? `<div class="actions">
+        <button class="btn" data-hand="${esc(m.id)}">Record handover</button>
         <button class="btn quiet" data-count="${esc(m.id)}">Enter count</button>
         <button class="btn quiet" data-away="${esc(m.id)}">Record absence</button>${o.has_sample
           ? `<button class="btn quiet" data-photo="${esc(m.id)}">Add photo</button>` : ""}</div>` : ""}</td></tr>`;
@@ -358,6 +528,7 @@ function leader(v) {
   }
   photos += `</section>`;
   // photos waiting are the leader's next job, so they go above the members
+  if (v.stage.step !== "making" && !v.photos.length) photos = "";
   html = v.photos.length ? html.replace(`<section class="panel"><div class="panel-head"><div><h2>Members</h2>`, m => photos + m)
     : html + photos;
 
@@ -427,6 +598,28 @@ function leader(v) {
     submit: "Send back for rework", done: "Sent back for rework",
     onSubmit: d => api(`/quality/${b.dataset.rework}/decide`, { method: "POST", body: { leader: g.leader, decision: "rework", note: d.note } }) }));
   $("#adjust")?.addEventListener("click", () => adjust(v, proposed));
+  document.querySelectorAll("[data-play]").forEach(b => b.onclick = () => {
+    const m = ms.find(x => x.id === b.dataset.play);
+    phone(m, m.calls.find(c => c.flow === b.dataset.flow), o.id);
+  });
+  document.querySelectorAll("[data-hand]").forEach(b => b.onclick = () => {
+    const m = ms.find(x => x.id === b.dataset.hand);
+    ask({ title: `${m.name} hands in her pieces`, sub: `Count what she brings and check each piece against the sample. She
+      reported ${m.made} made, of ${m.assignment.accepted} she agreed to. You can count again until the delivery is closed.`,
+      fields: [{ label: "Pieces handed in", html: `<input name="handed_in" type="number" min="0" required value="${m.made}">` },
+               { label: "Passed your check", html: `<input name="passed" type="number" min="0" required value="${m.made}">` }],
+      submit: "Record handover", done: `Recorded ${m.name}'s handover`,
+      onSubmit: d => api(`/orders/${o.id}/handovers`, { method: "POST", body: { member_id: m.id, handed_in: +d.handed_in, passed: +d.passed, leader: g.leader } }) });
+  });
+  $("#do-share")?.addEventListener("click", () => act(() => api(`/orders/${o.id}/groups/${g.id}/split`,
+    { method: "POST", body: { leader: g.leader, today: v.day } }), "Numbers suggested; check them, then members are asked on their calls"));
+  $("#do-prepare")?.addEventListener("click", () => ask({ title: "Prepare the payout",
+    sub: "The share kept in the group fund, after material and other costs. The group decides it; 10% is usual.",
+    fields: [{ label: "Group fund (%)", html: `<input name="fund" type="number" min="0" max="50" step="1" required value="10">` }],
+    submit: "Prepare payout", done: "Statements ready",
+    onSubmit: d => api(`/orders/${o.id}/groups/${g.id}/payout`, { method: "POST", body: { leader: g.leader, fund_bp: Math.round(+d.fund * 100) } }) }));
+  $("#do-vote")?.addEventListener("click", () => act(() => api(`/orders/${o.id}/groups/${g.id}/payout/vote`,
+    { method: "POST", body: { leader: g.leader } }), "Vote started; members hear their statements on their calls"));
   document.querySelectorAll("[data-adv]").forEach(b => b.onclick = () =>
     act(() => api(`/orders/${o.id}/groups/${g.id}/advance/answer`, { method: "POST", body: { leader: g.leader, accept: b.dataset.adv === "yes" } }),
       b.dataset.adv === "yes" ? "Accepted the advance" : "Declined the advance"));
@@ -461,6 +654,98 @@ function adjust(v, proposed) {
 }
 
 /* ---------- federation ---------- */
+const fedStep = v => v.stage ? v.stage.step
+  : v.steps[Math.min(...v.groups.map(g => v.steps.indexOf(g.stage.step)))];
+
+const stepLine = g => `<span class="step${g.stage.who === "federation" ? " mine" : ""}">${esc(stepText(g))}</span>`;
+
+function stepText(g) {
+  const s = g.stage;
+  return { share: "Next: the leader splits the share among members",
+    asking: `Next: members answer on their calls (${s.answered} of ${s.asked})`,
+    making: `Making: ${s.handovers_missing?.length} still to hand in`, receipt: "Next for you: record the buyer's receipt",
+    close: "Next for you: close the delivery", prepare: "Next: the leader prepares the payout",
+    open_vote: "Next: the leader starts the vote", voting: "Members are voting on their calls",
+    release: "Next for you: release the payout", paying: "Next for you: retry the failed payments", paid: "Paid" }[s.stage] || "";
+}
+
+function quoteList(q) {
+  const loss = q.cost_per_piece - q.buyer_price_per_piece;
+  return `<ul class="quote">
+    <li><b>Rs ${rupees(q.buyer_price_per_piece)}</b><span>the buyer pays a piece</span></li>
+    <li class="${q.below_cost ? "bad" : ""}"><b>Rs ${rupees(q.cost_per_piece)}</b><span>cost a piece: material ${rupees(q.material_per_piece)},
+      labour ${rupees(q.labour_per_piece)}, other ${rupees(q.overhead_per_piece)}</span></li>
+    <li><b>Rs ${rupees(q.floor_price_per_piece)}</b><span>cost plus margin</span></li>
+    <li class="${q.below_cost || q.below_floor ? "bad" : ""}"><b>${q.below_cost ? `Loses Rs ${rupees(loss)}` : q.below_floor
+      ? `Rs ${rupees(q.gap_per_piece)} short` : "Covered"}</b><span>${q.below_cost ? "on every piece: renegotiate before splitting"
+      : q.below_floor ? `of the margin a piece, Rs ${rupees(q.gap_total)} on the order` : "price covers cost and margin"}</span></li></ul>`;
+}
+
+function fedNext(v) {
+  const s = v.stage, you = "Next for you";
+  if (s?.stage === "cost") return nextCard(`Work out what a piece costs the groups before taking the order: material, a fair
+    day's wage spread over what members really make in a day, and the order's other costs.`, you,
+    `<form id="cost"><label class="field">Day's wage (Rs)<input name="wage" inputmode="decimal" required value="400"></label>
+      <label class="field">Margin (%)<input name="margin" type="number" min="0" max="100" required value="10"></label>
+      <button class="btn">Work out the cost</button></form>`);
+  if (s?.stage === "split") return nextCard(`Costed at a day's wage of Rs ${rupees(v.quote.daily_wage)}. If the price covers
+    the cost, split the order across the groups by what each can make.`, you,
+    `<div class="actions"><button class="btn" id="do-split">Split across groups</button>
+      <button class="btn quiet" id="re-cost">Cost again</button></div>`, false, quoteList(v.quote));
+  if (s?.stage === "approve") return nextCard(`Paaludar split the order by what each group can make in ${v.split.days} working
+    days, keeping a reserve for groups that fall behind. Check it below, then approve: each leader then splits her share.`, you,
+    `<div class="actions"><button class="btn" id="do-approve">Approve split</button>
+      <button class="btn quiet" id="do-split">Split again</button></div>`);
+  const mine = v.groups.filter(g => g.stage.who === "federation");
+  if (mine.length) return nextCard(mine.map(g => `<b>${esc(g.name)}</b>: ${esc(stepText(g).replace("Next for you: ", ""))}`).join("; ") + ".", you);
+  if (v.groups.every(g => g.stage.stage === "paid")) return nextCard("Every group has been paid.", "Done", "", true);
+  return nextCard("Nothing is waiting for you. Each group's next step is under its name below.", "Groups are working", "", true);
+}
+
+function splitPanel(v) {
+  return `<section class="panel"><div class="panel-head"><div><h2>Proposed split</h2>
+    <p class="hint">What each group can make by the due date, from its members' measured rates, and the share proposed.
+    New groups get a smaller, safer share.</p></div></div>
+    <table class="table"><thead><tr><th>Group</th><th class="num">Can make</th><th class="num">Share</th></tr></thead><tbody>
+    ${v.groups.map(g => `<tr><td class="who"><b>${esc(g.name)}</b><small>${esc(g.id)}, ${esc(g.village)}</small></td>
+      <td class="num" data-l="Can make">${g.capacity.toLocaleString("en-IN")}</td><td class="num" data-l="Share"><b>${g.share.toLocaleString("en-IN")}</b></td></tr>`).join("")}
+    </tbody></table>
+    <p class="note">Reserve kept back: ${v.split.reserve.toLocaleString("en-IN")} pieces.${v.split.unplaced
+      ? ` <span class="bad">${v.split.unplaced.toLocaleString("en-IN")} pieces could not be placed: the groups can't make the whole order in time.</span>` : ""}</p>
+    ${v.split.notes.length ? `<ul class="flags">${v.split.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</section>`;
+}
+
+function fedBind(v) {
+  const o = v.order, wage = (w, m) => api(`/orders/${o.id}/quote`, { method: "POST",
+    body: { daily_wage: Math.round(parseFloat(String(w).replace(/,/g, "")) * 100), margin_bp: Math.round(+m * 100) } });
+  $("#cost")?.addEventListener("submit", e => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
+    act(() => wage(d.wage, d.margin), "Costed"); });
+  $("#re-cost")?.addEventListener("click", () => ask({ title: "Cost again", sub: "With a different wage or margin.",
+    fields: [{ label: "Day's wage (Rs)", html: `<input name="wage" inputmode="decimal" required value="${rupees(v.quote.daily_wage)}">` },
+             { label: "Margin (%)", html: `<input name="margin" type="number" min="0" max="100" required value="10">` }],
+    submit: "Work out the cost", done: "Costed", onSubmit: d => wage(d.wage, d.margin) }));
+  document.querySelectorAll("#do-split").forEach(b => b.onclick = () =>
+    act(() => api(`/orders/${o.id}/split`, { method: "POST", body: { today: v.day } }), "Split proposed"));
+  $("#do-approve")?.addEventListener("click", () =>
+    act(() => api(`/orders/${o.id}/split/approve`, { method: "POST", body: { approver: fedActor() } }), "Split approved; leaders can split their shares"));
+  document.querySelectorAll("[data-receipt]").forEach(b => b.onclick = () => {
+    const g = v.groups.find(x => x.id === b.dataset.receipt);
+    ask({ title: `Buyer's receipt for ${g.name}`, sub: `The group handed in ${g.passed} pieces that passed its own check. Enter
+      what was sent and what the buyer accepted; members are paid for accepted pieces.`,
+      fields: [{ label: "Day received", html: `<input name="day" type="date" required value="${v.day}">` },
+               { label: "Pieces sent", html: `<input name="sent" type="number" min="0" required value="${g.passed}">` },
+               { label: "Accepted by the buyer", html: `<input name="accepted" type="number" min="0" required value="${Math.min(g.passed, g.share)}">` },
+               { label: "Buyer's reference (optional)", html: `<input name="ref">` }],
+      submit: "Record receipt", done: `Recorded ${g.name}'s receipt`,
+      onSubmit: d => api(`/orders/${o.id}/groups/${g.id}/receipt`, { method: "POST", body: { day: d.day, sent: +d.sent,
+        accepted: +d.accepted, buyer_ref: d.ref || null, actor: fedActor() } }) });
+  });
+  document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => ask({ title: `Close ${b.dataset.name}'s delivery`,
+    sub: "This locks the group's numbers and updates each member's rate and record for the next order. Then its leader prepares the payout.",
+    fields: [], submit: "Close delivery", done: "Closed",
+    onSubmit: () => api(`/orders/${o.id}/groups/${b.dataset.close}/close`, { method: "POST", body: { actor: fedActor() } }) }));
+}
+
 function federation(v) {
   const o = v.order, gs = v.groups;
   const live = gs.filter(g => !g.delivery);
@@ -468,20 +753,26 @@ function federation(v) {
   const calls = v.calls_tonight, callsTotal = Object.values(calls).reduce((a, b) => a + b, 0);
   let html = `<div class="head"><h1>${esc(cap(o.product))} for ${esc(o.buyer)}</h1>
     <p class="sub">${o.quantity.toLocaleString("en-IN")} pieces at Rs ${esc(o.price_inr)}, due ${fmtDate(o.due)}${o.days_left != null ? `, ${o.days_left} working days left` : ""}.
-    Split across ${gs.length} groups.</p>
-    <ul class="facts"><li><b>${made.toLocaleString("en-IN")} / ${committed.toLocaleString("en-IN")}</b><span>made so far by groups still working</span></li>
+    ${gs.length ? `Split across ${gs.length} groups.` : ""}</p>
+    ${thread(v.steps, fedStep(v), gs.length > 0 && gs.every(g => g.stage.stage === "paid"))}${!v.stage && new Set(gs.map(g => g.stage.step)).size > 1
+      ? `<p class="note">The thread follows the group furthest behind; each group's own step is under its name.</p>` : ""}${fedNext(v)}
+    <ul class="facts"${o.started_on ? "" : " hidden"}><li><b>${made.toLocaleString("en-IN")} / ${committed.toLocaleString("en-IN")}</b><span>made so far by groups still working</span></li>
       <li><b>${gs.length - live.length} of ${gs.length}</b><span>groups delivered</span></li>
       <li class="${live.some(g => g.short) ? "warn" : ""}"><b>${live.reduce((a, g) => a + g.short, 0)}</b><span>pieces short at today's pace</span></li>
       <li><b>Rs ${esc(v.buyer.paid_inr)}</b><span>paid by the buyer</span></li>
       <li class="${v.unreached.length ? "warn" : ""}"><b>${v.unreached.length}</b><span>members not reached tonight</span></li></ul></div>`;
 
-  html += `<section class="panel"><div class="panel-head"><div><h2>Groups</h2>
-    <p class="hint">Release a group's payout once its members have approved and the buyer's money covers it.</p></div></div>
+  if (v.stage && v.stage.stage === "approve") html += splitPanel(v);
+  if (!v.stage) html += `<section class="panel"><div class="panel-head"><div><h2>Groups</h2>
+    <p class="hint">Each group moves through the steps on its own. Its next step is under its name.</p></div></div>
     <table class="table"><thead><tr><th>Group</th><th>Progress</th><th>Delivery</th><th>Payout</th><th></th></tr></thead><tbody>`;
+  if (!v.stage) {
   for (const g of gs) {
     const p = g.payout;
     const del = g.delivery ? `${g.delivery.accepted} of ${g.delivery.sent} accepted${g.delivery.closed ? "" : `<span class="note">Not closed</span>`}` : `<span class="muted">Not delivered</span>`;
     let pay = `<span class="muted">Not prepared</span>`, btns = "";
+    if (g.stage.stage === "receipt") btns += `<button class="btn" data-receipt="${esc(g.id)}">Record buyer's receipt</button>`;
+    if (g.stage.stage === "close") btns += `<button class="btn" data-close="${esc(g.id)}" data-name="${esc(g.name)}">Close delivery</button>`;
     const adv = g.advance.advance;
     const advNote = !adv ? "" : `<span class="note${adv.paid === "failed" ? " bad" : ""}">Advance Rs ${esc(adv.amount_inr)}: ${esc(
       adv.status === "offered" ? "waiting for the leader" : adv.status === "declined" ? "declined"
@@ -507,22 +798,23 @@ function federation(v) {
       for (const f of p.failed) btns += `<button class="btn quiet" data-retry="${f.line}" data-name="${esc(f.member)}">Retry ${esc(f.member.split("-").pop())}</button>`;
       if (p.fund_payment?.status === "failed") btns += `<button class="btn quiet" data-fund="${esc(g.id)}">Retry fund</button>`;
     }
-    html += `<tr><td class="who"><b>${esc(g.name)}</b><small>${esc(g.id)}, ${esc(g.village)}. Share ${g.share.toLocaleString("en-IN")}</small></td>
+    html += `<tr><td class="who"><b>${esc(g.name)}</b><small>${esc(g.id)}, ${esc(g.village)}. Share ${g.share.toLocaleString("en-IN")}</small>${stepLine(g)}</td>
       <td data-l="Progress">${g.delivery ? `<span class="muted">Handed over to the buyer</span>` : prog(g.made, g.committed, g.expected)}${!g.delivery && g.behind.length ? `<span class="note bad">Behind: ${esc(g.behind.join(", "))}</span>` : ""}</td>
       <td data-l="Delivery">${del}</td><td data-l="Payout">${pay}${advNote}${sharedNote}</td><td class="num"><div class="actions">${btns}</div></td></tr>`;
   }
-  html += `</tbody></table></section>
-    <section class="panel"><div class="money">
+  html += `</tbody></table></section>`;
+  }
+  html += `<section class="panel"><div class="money">
       <div class="box"><h3>Buyer's payments</h3>
         ${v.buyer.payments.length ? `<ul>${v.buyer.payments.map(bp => `<li>Rs ${esc(bp.amount_inr)}, ref ${esc(bp.ref)}, ${fmtDate(bp.day)}</li>`).join("")}</ul>` : `<p class="muted">Nothing recorded yet. No payout can be released before the buyer pays.</p>`}
         <form id="pay"><label class="field">Amount (Rs)<input name="amount" inputmode="decimal" required pattern="[0-9,]+(\\.[0-9]{1,2})?" placeholder="99,360"></label>
           <label class="field">Bank reference<input name="ref" required placeholder="UTR number"></label>
           <button class="btn">Record payment</button></form></div>
-      <div class="box"><h3>Tonight's calls</h3>
+      <div class="box"${o.started_on ? "" : " hidden"}><h3>Tonight's calls</h3>
         ${callsTotal ? `<ul>${Object.entries(calls).map(([k, n]) => `<li>${n} ${esc({ pending: "waiting", placed: "in progress", answered: "answered", missed: "missed", skipped: "not needed", placing: "being placed" }[k] || k)}</li>`).join("")}</ul>` : `<p class="muted">No calls scheduled for ${fmtDate(v.day)}.</p>`}
         ${v.unreached.length ? `<p class="bad">Not reached: ${esc(v.unreached.map(u => u.member).join(", "))}. Their leaders can enter the counts.</p>` : ""}
         ${v.leaders_unreached.length ? `<p class="bad">Leaders not reached with this morning's news: ${esc(v.leaders_unreached.map(u => u.member).join(", "))}. It is on their screens.</p>` : ""}</div>
-      <div class="box"><h3>Update for the buyer</h3>
+      <div class="box"${o.started_on ? "" : " hidden"}><h3>Update for the buyer</h3>
         <p class="muted">A short progress message from the numbers so far. Nothing is sent: read it, edit it, then
           send it from your phone or email.</p>
         <form id="update"><label class="field">Language<select name="language"><option value="en">English</option>
@@ -594,6 +886,7 @@ function federation(v) {
     onSubmit: d => api(`/members/${b.dataset.allow}/shared-account/allow`, { method: "POST", body: { actor: fedActor(), note: d.note } }) }));
   document.querySelectorAll("[data-advance-retry]").forEach(b => b.onclick = () =>
     act(() => api(`/orders/${o.id}/groups/${b.dataset.advanceRetry}/advance/retry`, { method: "POST", body: { actor: fedActor() } }), "Tried the advance again"));
+  fedBind(v);
 }
 
 /* ---------- new order ---------- */
@@ -716,6 +1009,8 @@ async function load() {
     $("#main").innerHTML = `<div class="empty"><p>No orders yet.</p><button class="btn" id="first">New order</button></div>`;
     $("#first").onclick = () => newOrder(); return;
   }
+  const fresh = await api("/orders").catch(() => null);  // a split adds leaders to the picker
+  if (fresh) { state.orders = fresh; fillRoles(); }
   const role = $("#role").value;
   try {
     if (role === "federation") { state.view = await api(`/dashboard/federation?order_id=${o.id}&day=${day()}`); federation(state.view); }

@@ -154,8 +154,20 @@ the draft beside the source with the words each value was read from, leaves empt
 checks didn't confirm, and saves only what the office bearer submits; if Lyzr can't be reached the
 same form is filled in by hand. A leader adds a photo of a member's finished piece, sees it beside
 the sample with what the photo check noticed, and passes it or sends it back with a note. The view
-picker is a demo switcher, not a sign-in, and members never act on it: their consent stays on their
-own calls.
+picker is a demo switcher, not a sign-in.
+
+The whole order can be walked on the dashboard. A thread across the top shows the seven steps (cost,
+split, members say yes, making, delivery, vote, paid) and a card under it says who acts next. The
+federation works out the cost from a day's wage and margin, splits the order and approves it,
+records each group's buyer receipt and closes its delivery. The leader splits her share among
+members, records each member's handover (pieces handed in and passed), prepares the payout with the
+group-fund share and starts the vote. A member's own steps (her yes to a number, tonight's count, her
+statement and vote, a new account) are played from her row through the same call flow her phone
+uses, with a keypad and a box for what she says, in her language or in English for visitors. Nothing
+on the screen dials a phone. The player is a demo aid: whoever presses its keys answers as the member
+(her yes to a number needs no PIN), so it must be switched off before a pilot, where members answer
+only on their own phones. Costing is refused once an order is split, and a group's split once a
+member has answered, so neither can wipe answers.
 
 Evening calls: at 7 pm India time the scheduler queues a check-in call for every member with
 accepted pieces in an order in production, and a statement call for every member who hasn't voted

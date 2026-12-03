@@ -12,8 +12,24 @@ from sqlalchemy.orm import Session
 
 from . import advances, alerts, disbursements, payouts, scheduler
 from .core.money import format_inr
-from .models import (Absence, Assignment, AssignmentStatus, BuyerPayment, CallJob, CheckIn, Delivery, Event, Group,
-                     Handover, Member, Order, OrderStatus, Payout, QualityCheck, QualityDecision)
+from .models import (
+    Absence,
+    Assignment,
+    AssignmentStatus,
+    BuyerPayment,
+    CallJob,
+    CheckIn,
+    Delivery,
+    Event,
+    Group,
+    Handover,
+    Member,
+    Order,
+    OrderStatus,
+    Payout,
+    QualityCheck,
+    QualityDecision,
+)
 from .production import last_work_day, progress_report
 from .services import WorkflowError
 
@@ -84,10 +100,10 @@ def _quote(s: Session, o: Order) -> dict | None:
     q = _last(s, "order.costed", o.id)
     if q is None:
         return None
-    inr = {k: format_inr(q[k]) for k in ("material_per_piece", "labour_per_piece", "overhead_per_piece", "cost_per_piece",
-                                         "floor_price_per_piece", "buyer_price_per_piece", "gap_per_piece", "gap_total",
-                                         "daily_wage") if k in q}
-    return {"below_cost": q["below_cost"], "below_floor": q["below_floor"], "gap": q["gap_per_piece"], "inr": inr}
+    keys = ("labour_per_piece", "overhead_per_piece", "cost_per_piece", "floor_price_per_piece", "buyer_price_per_piece",
+            "gap_per_piece", "gap_total", "daily_wage")
+    return {k: q[k] for k in keys} | {"below_cost": q["below_cost"], "below_floor": q["below_floor"],
+                                      "material_per_piece": o.material_per_piece}
 
 
 def _account(s: Session, m: Member) -> dict:
@@ -114,9 +130,9 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
     share = next((gs.proposed for gs in o.shares if gs.group_id == group_id), 0)
     assignments = {a.member_id: a for a in s.scalars(select(Assignment).join(Member).where(
         Assignment.order_id == o.id, Member.group_id == group_id))}
+    handovers = {h.member_id: h for h in s.scalars(select(Handover).where(Handover.order_id == o.id))}
     progress = {r["member"]: r for r in progress_report(s, o, day) if r["group"] == group_id} if o.started_on else {}
     today = {c.member_id: c.made for c in s.scalars(select(CheckIn).where(CheckIn.order_id == o.id, CheckIn.day == day))}
-    handovers = {h.member_id: h for h in s.scalars(select(Handover).where(Handover.order_id == o.id))}
     jobs: dict[str, CallJob] = {}
     for j in s.scalars(select(CallJob).where(CallJob.order_id == o.id, CallJob.day == day, CallJob.flow == "checkin")
                        .order_by(CallJob.attempt)):

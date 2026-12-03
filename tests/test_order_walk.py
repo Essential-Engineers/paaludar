@@ -6,9 +6,13 @@ from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
+from paaludar import alerts, production
 from paaludar.api.main import app
 from paaludar.core.money import rupees
+from paaludar.db import SessionLocal
+from paaludar.models import Order, Transfer
 from paaludar.seed import SIM_PIN, seed
 
 DAY = date(2026, 11, 25)
@@ -55,7 +59,7 @@ def test_before_the_split_only_the_federation_acts(c):
     q = c.post(f"/orders/{c.oid}/quote", json={"daily_wage": rupees(400)})
     assert q.status_code == 200
     v = _fed(c)
-    assert v["stage"]["stage"] == "split" and v["quote"]["inr"]["buyer_price_per_piece"] == "48"
+    assert v["stage"]["stage"] == "split" and v["quote"]["buyer_price_per_piece"] == rupees(48)
     c.post(f"/orders/{c.oid}/split", json={"today": DAY.isoformat()})
     v = _fed(c)
     assert v["stage"]["stage"] == "approve" and v["split"]["days"] > 0
@@ -85,6 +89,19 @@ def test_handovers_then_the_federation_records_the_receipt_and_closes(c):
         n = m["assignment"]["accepted"]
         c.post(f"/orders/{c.oid}/handovers", json={"member_id": m["id"], "handed_in": n, "passed": n, "leader": LEADER})
     assert _leader(c)["stage"]["handovers_missing"] == [working[-1]["name"]]
+    # her check-ins stop once she hands in; she is done, not short (screens, the leader's morning call, moves)
+    late = date(2026, 12, 10)
+    v = _leader(c, late)
+    done = [m for m in v["members"] if m["handed_in"]]
+    assert done and all(m["short"] == 0 and m["made"] == m["handed_in"]["handed_in"] for m in done)
+    with SessionLocal() as s:
+        o = s.get(Order, c.oid)
+        behind = {it["member"] for it in alerts.pending(s, o, G, late) if it["kind"] == "behind"}
+        assert not behind & {m["id"] for m in done}
+        moved = {t.from_member for t in production.propose_moves(s, o, late)} | {
+            t.to_member for t in s.scalars(select(Transfer).where(Transfer.order_id == o.id))}
+        assert not moved & {m["id"] for m in done}
+        s.rollback()
     last = working[-1]["assignment"]["accepted"]
     c.post(f"/orders/{c.oid}/handovers", json={"member_id": working[-1]["id"], "handed_in": last, "passed": last,
                                                  "leader": LEADER})
