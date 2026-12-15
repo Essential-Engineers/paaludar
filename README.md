@@ -119,6 +119,13 @@ src/paaludar/
 SHGs pay nothing; buyers pay a fee per fulfilled order. Unit economics, the money flow, a 3-year P&L
 and the risks are in docs/business-model.md, with the sourced research in docs/business-model-research.md.
 
+Startup plans:
+- docs/go-to-market.md: buyers and federations, the pilot plan and what we measure
+- docs/deployment.md: hosting in India, releases, monitoring, backups, the pre-pilot checklist
+- docs/security.md: threats, what is built, known gaps, what to do in an incident
+- docs/compliance.md: DPDP (with a consent call draft), RBI and GST money flow, company items
+- docs/roadmap.md: 2027 by quarter
+
 ## Rules the code enforces
 
 - No number from a language model. Agents call `core/` and every outgoing message passes `guard.check`.
