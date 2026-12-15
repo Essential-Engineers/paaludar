@@ -18,7 +18,7 @@ statement calls work: scripts/dial.py statement SIM-SHG-03-M02 <order> --to <pho
 """
 
 import argparse
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -80,7 +80,7 @@ if __name__ == "__main__":
     oid = c.post("/orders", json={
         "federation_id": "SIM-CLF-01", "buyer": "Simulated Corporate Buyer", "product": "cloth bag",
         "quantity": 10_000, "price_per_piece": rupees(48), "material_per_piece": rupees(18),
-        "overhead_total": rupees(20_000), "due": "2026-12-15",
+        "overhead_total": rupees(20_000), "due": (date.today() + timedelta(days=21)).isoformat(),
     }).json()["id"]
     c.post(f"/orders/{oid}/quote", json={"daily_wage": rupees(400)})
     c.post(f"/orders/{oid}/split", json={"today": today})
