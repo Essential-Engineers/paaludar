@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .. import intake, lyzr, speech
 from ..db import get_session, settings
 from ..services import WorkflowError
+from .access import Me, federation_in_scope
 
 router = APIRouter(prefix="/intake", tags=["intake"])
 DB = Annotated[Session, Depends(get_session)]
@@ -49,13 +50,15 @@ class TextIn(BaseModel):
 
 
 @router.post("/text")
-def read_text(body: TextIn, s: DB):
+def read_text(body: TextIn, p: Me, s: DB):
+    federation_in_scope(p, body.federation_id)
     return _read(s, body.federation_id, body.text, "text", body.today, None)
 
 
 @router.post("/voice")
-def read_voice(s: DB, federation_id: Annotated[str, Form()], language: Annotated[Literal["kn", "hi", "en"], Form()],
+def read_voice(s: DB, p: Me, federation_id: Annotated[str, Form()], language: Annotated[Literal["kn", "hi", "en"], Form()],
                audio: UploadFile = File(), today: Annotated[date | None, Form()] = None):
+    federation_in_scope(p, federation_id)
     suffix = Path(audio.filename or "").suffix.lower()
     if suffix not in AUDIO:
         raise HTTPException(415, f"voice note must be one of {', '.join(sorted(AUDIO))}")
@@ -73,8 +76,9 @@ def read_voice(s: DB, federation_id: Annotated[str, Form()], language: Annotated
 
 
 @router.post("/photo")
-def read_photo(s: DB, federation_id: Annotated[str, Form()], photo: UploadFile = File(),
+def read_photo(s: DB, p: Me, federation_id: Annotated[str, Form()], photo: UploadFile = File(),
                today: Annotated[date | None, Form()] = None):
+    federation_in_scope(p, federation_id)
     suffix = Path(photo.filename or "").suffix.lower()
     if suffix not in PHOTO:
         raise HTTPException(415, "photo must be jpg, png or webp")

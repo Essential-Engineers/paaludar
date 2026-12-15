@@ -16,3 +16,26 @@ def no_lyzr(monkeypatch):
     from paaludar.db import settings
     for name in ("lyzr_intake_agent_id", "lyzr_reader_agent_id", "lyzr_quality_agent_id", "lyzr_update_agent_id"):
         monkeypatch.setattr(settings, name, "")  # .env has real ids; a test that wants an agent sets one
+
+
+
+@pytest.fixture(autouse=True, scope="session")
+def trusted_api():
+    """Most tests drive the API as the actors their requests name, as before sign-in existed.
+    tests/test_auth.py switches this off (real_auth) to go through sign-in, roles and scope."""
+    from paaludar.api.access import guard, trusted_guard
+    from paaludar.api.main import app
+
+    app.dependency_overrides[guard] = trusted_guard
+    yield
+    app.dependency_overrides.pop(guard, None)
+
+
+@pytest.fixture(scope="module")
+def real_auth(trusted_api):
+    from paaludar.api.access import guard, trusted_guard
+    from paaludar.api.main import app
+
+    app.dependency_overrides.pop(guard, None)
+    yield
+    app.dependency_overrides[guard] = trusted_guard

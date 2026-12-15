@@ -25,6 +25,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from paaludar import payouts
+from paaludar.api.access import guard, trusted_guard
 from paaludar.api.main import app
 from paaludar.core.payout import Vote
 from paaludar.db import SessionLocal
@@ -75,6 +76,7 @@ if __name__ == "__main__":
     ap.add_argument("--groups", nargs="+", choices=GROUPS, default=["SIM-SHG-03"], help="groups taken to voting")
     args = ap.parse_args()
     seed()
+    app.dependency_overrides[guard] = trusted_guard  # in this process only: the script names each actor
     c = TestClient(app)
     today = date.today().isoformat()
     oid = c.post("/orders", json={

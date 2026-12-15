@@ -4,25 +4,70 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+    WebSocket,
+)
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import advances, alerts, buyer_update, calls, dashboard, delivery, disbursements, payers, payouts, production, quality, scheduler, services
+from .. import (
+    advances,
+    alerts,
+    buyer_update,
+    calls,
+    dashboard,
+    delivery,
+    disbursements,
+    payers,
+    payouts,
+    production,
+    quality,
+    scheduler,
+    services,
+)
 from ..core.money import format_inr
 from ..db import get_session, settings
+from ..models import (
+    Assignment,
+    Call,
+    Federation,
+    Group,
+    Member,
+    Order,
+    PayoutLine,
+    QualityCheck,
+    QualityDecision,
+    Transfer,
+)
 from ..telephony import exotel
 from ..telephony import service as telephony
 from ..telephony.bridge import Bridge
+from .access import Me, act, federation_in_scope, guard, member_in_scope, need
+from .auth import router as auth_router
 from .intake import router as intake_router
-from ..models import (Assignment, Call, Federation, Group, Member, Order, PayoutLine, QualityCheck, QualityDecision,
-                      Transfer)
 
-app = FastAPI(title="Paaludar", description="Bulk orders for SHG federations. Money in integer paise.")
+app = FastAPI(title="Paaludar", description="Bulk orders for SHG federations. Money in integer paise.",
+              dependencies=[Depends(guard)],  # every route: sign-in, role and scope (api/access.py)
+              docs_url="/docs" if settings.api_docs else None, redoc_url=None,
+              openapi_url="/openapi.json" if settings.api_docs else None)
 DB = Annotated[Session, Depends(get_session)]
+app.include_router(auth_router)
 app.include_router(intake_router)
+
+
+@app.get("/healthz", include_in_schema=False)
+def healthz(s: DB):
+    s.execute(select(1))
+    return {"ok": True}
 
 
 def _order(s: Session, order_id: int) -> Order:
@@ -55,11 +100,12 @@ class OrderIn(BaseModel):
 
 
 @app.post("/orders")
-def create_order(body: OrderIn, s: DB):
+def create_order(body: OrderIn, p: Me, s: DB):
+    federation_in_scope(p, body.federation_id)
     o = Order(**body.model_dump())
     s.add(o)
     s.flush()
-    services.record(s, "order.created", "federation:" + body.federation_id, {"order": o.id, **body.model_dump(mode="json")})
+    services.record(s, "order.created", act(p, "federation:" + body.federation_id), {"order": o.id, **body.model_dump(mode="json")})
     s.commit()
     return {"id": o.id, "status": o.status}
 
@@ -91,22 +137,22 @@ def propose_split(order_id: int, body: Today, s: DB):
 
 
 class Approver(BaseModel):
-    approver: str
+    approver: str | None = None  # ignored for a signed-in user: the actor is who signed in
 
 
 @app.post("/orders/{order_id}/split/approve")
-def approve_split(order_id: int, body: Approver, s: DB):
-    _run(s, services.approve_group_split, _order(s, order_id), body.approver)
+def approve_split(order_id: int, body: Approver, p: Me, s: DB):
+    _run(s, services.approve_group_split, _order(s, order_id), act(p, body.approver))
     return {"status": "split_approved"}
 
 
 class LeaderSplit(Today):
-    leader: str
+    leader: str | None = None
 
 
 @app.post("/orders/{order_id}/groups/{group_id}/split")
-def member_split(order_id: int, group_id: str, body: LeaderSplit, s: DB):
-    return _run(s, services.propose_member_split, _order(s, order_id), group_id, body.leader, body.today)
+def member_split(order_id: int, group_id: str, body: LeaderSplit, p: Me, s: DB):
+    return _run(s, services.propose_member_split, _order(s, order_id), group_id, act(p, body.leader), body.today)
 
 
 class Response(BaseModel):
@@ -114,13 +160,15 @@ class Response(BaseModel):
 
 
 class SplitAdjustIn(BaseModel):
-    leader: str
+    leader: str | None = None
     numbers: dict[str, int]  # member -> new number; must add up to the same total
 
 
 @app.post("/orders/{order_id}/groups/{group_id}/split/adjust")
-def adjust_member_split(order_id: int, group_id: str, body: SplitAdjustIn, s: DB):
-    over = _run(s, services.adjust_member_split, _order(s, order_id), group_id, body.leader, body.numbers)
+def adjust_member_split(order_id: int, group_id: str, body: SplitAdjustIn, p: Me, s: DB):
+    for member_id in body.numbers:
+        member_in_scope(s, p, member_id)
+    over = _run(s, services.adjust_member_split, _order(s, order_id), group_id, act(p, body.leader), body.numbers)
     return {"over_capacity": over}
 
 
@@ -145,8 +193,8 @@ def get_order(order_id: int, s: DB):
 
 
 @app.get("/orders")
-def list_orders(s: DB):
-    return dashboard.orders(s)
+def list_orders(p: Me, s: DB):
+    return [o for o in dashboard.orders(s) if p.sees_order(s, s.get(Order, o["id"]))]
 
 
 @app.get("/dashboard/leader")
@@ -183,14 +231,16 @@ def dashboard_page():
 
 
 @app.get("/groups")
-def groups(s: DB):
+def groups(p: Me, s: DB):
     return [{"id": g.id, "name": g.name, "village": g.village, "leader": g.leader_id, "members": len(g.members)}
-            for g in s.scalars(select(Group).order_by(Group.id))]
+            for g in s.scalars(select(Group).order_by(Group.id)) if p.sees_group(s, g)]
 
 
 @app.get("/federations")
-def federations(s: DB):
-    return [{"id": f.id, "name": f.name} for f in s.scalars(select(Federation).order_by(Federation.id))]
+def federations(p: Me, s: DB):
+    mine = {g.federation_id for g in s.scalars(select(Group)) if p.sees_group(s, g)}
+    return [{"id": f.id, "name": f.name} for f in s.scalars(select(Federation).order_by(Federation.id))
+            if p.sees_federation(f.id) or f.id in mine]
 
 
 @app.get("/ledger/verify")
@@ -209,7 +259,8 @@ class CheckInIn(BaseModel):
 
 
 @app.post("/orders/{order_id}/checkins")
-def checkin(order_id: int, body: CheckInIn, s: DB):
+def checkin(order_id: int, body: CheckInIn, p: Me, s: DB):
+    member_in_scope(s, p, body.member_id)
     row = _run(s, production.record_checkin, _order(s, order_id), body.member_id, body.day, body.made, body.channel)
     return {"id": row.id, "made": row.made}
 
@@ -219,13 +270,14 @@ class AbsenceIn(BaseModel):
     start: date
     days: int = Field(ge=1, le=30)
     reason: str = Field(pattern="^(illness|farm work|family event|other)$")
-    actor: str  # the member, or her leader when she told the leader in person
+    actor: str | None = None  # signed in: her leader, who was told in person; a call: the member herself
 
 
 @app.post("/orders/{order_id}/absences")
-def record_absence(order_id: int, body: AbsenceIn, s: DB):
+def record_absence(order_id: int, body: AbsenceIn, p: Me, s: DB):
+    member_in_scope(s, p, body.member_id)
     row = _run(s, production.record_absence, _order(s, order_id), body.member_id, body.start, body.days,
-               body.reason, body.actor)
+               body.reason, act(p, body.actor))
     return {"id": row.id, "start": row.start, "days": row.days}
 
 
@@ -274,7 +326,9 @@ class CallStart(BaseModel):
 
 
 @app.post("/calls")
-def start_call(body: CallStart, s: DB):
+def start_call(body: CallStart, p: Me, s: DB):
+    member_in_scope(s, p, body.member_id)
+    need(p.sees_order(s, _order(s, body.order_id)))
     call, turn = _run(s, calls.start_call, body.flow, body.member_id, body.order_id, body.day or date.today(), body.ref_id,
                       body.language)
     return _turn_out(call, turn)
@@ -300,6 +354,9 @@ def call_input(call_id: int, body: CallInput, s: DB):
     return _turn_out(call, turn)
 
 
+MAX_PHOTO = 10 * 1024 * 1024
+
+
 def _save_upload(order_id: int, f: UploadFile) -> str:
     suffix = Path(f.filename or "").suffix.lower()
     if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
@@ -309,18 +366,22 @@ def _save_upload(order_id: int, f: UploadFile) -> str:
     path = folder / f"{uuid.uuid4().hex}{suffix}"
     with path.open("wb") as out:
         shutil.copyfileobj(f.file, out)
+    if path.stat().st_size > MAX_PHOTO:
+        path.unlink()
+        raise HTTPException(413, "photo is too large; send one under 10 MB")
     return str(path)
 
 
 @app.post("/orders/{order_id}/sample")
-def upload_sample(order_id: int, s: DB, actor: Annotated[str, Form()], photo: UploadFile = File()):
+def upload_sample(order_id: int, s: DB, p: Me, photo: UploadFile = File(), actor: Annotated[str | None, Form()] = None):
     o = _order(s, order_id)
-    _run(s, production.set_sample, o, _save_upload(order_id, photo), actor)
+    _run(s, production.set_sample, o, _save_upload(order_id, photo), act(p, actor))
     return {"sample_photo": o.sample_photo}
 
 
 @app.post("/orders/{order_id}/photos")
-def upload_photo(order_id: int, s: DB, member_id: Annotated[str, Form()], photo: UploadFile = File()):
+def upload_photo(order_id: int, s: DB, p: Me, member_id: Annotated[str, Form()], photo: UploadFile = File()):
+    member_in_scope(s, p, member_id)
     o = _order(s, order_id)
     qc = _run(s, production.add_photo, o, member_id, _save_upload(order_id, photo), quality.checker())
     return {"id": qc.id, "checker": qc.checker, "flags": qc.flags, "decision": qc.decision}
@@ -347,17 +408,17 @@ def check_photo(check_id: int, s: DB):
 
 
 class QualityIn(BaseModel):
-    leader: str
+    leader: str | None = None
     decision: QualityDecision
     note: str | None = None
 
 
 @app.post("/quality/{check_id}/decide")
-def decide_quality(check_id: int, body: QualityIn, s: DB):
+def decide_quality(check_id: int, body: QualityIn, p: Me, s: DB):
     qc = s.get(QualityCheck, check_id)
     if qc is None:
         raise HTTPException(404, "check not found")
-    _run(s, production.decide_quality, qc, body.leader, body.decision, body.note)
+    _run(s, production.decide_quality, qc, act(p, body.leader), body.decision, body.note)
     return {"id": qc.id, "decision": qc.decision}
 
 
@@ -367,12 +428,14 @@ class HandoverIn(BaseModel):
     member_id: str
     handed_in: int = Field(ge=0)
     passed: int = Field(ge=0, description="pieces that passed the leader's check")
-    leader: str
+    leader: str | None = None
 
 
 @app.post("/orders/{order_id}/handovers")
-def handover(order_id: int, body: HandoverIn, s: DB):
-    h = _run(s, delivery.record_handover, _order(s, order_id), body.member_id, body.handed_in, body.passed, body.leader)
+def handover(order_id: int, body: HandoverIn, p: Me, s: DB):
+    member_in_scope(s, p, body.member_id)
+    h = _run(s, delivery.record_handover, _order(s, order_id), body.member_id, body.handed_in, body.passed,
+             act(p, body.leader))
     return {"member": h.member_id, "handed_in": h.handed_in, "passed": h.passed, "paid": h.paid}
 
 
@@ -382,24 +445,25 @@ class ReceiptIn(BaseModel):
     accepted: int = Field(ge=0, description="pieces the buyer accepted")
     tagged: dict[str, int] = Field({}, description="member -> rejects traced to her by tag")
     buyer_ref: str | None = None
-    actor: str
+    actor: str | None = None
 
 
 @app.post("/orders/{order_id}/groups/{group_id}/receipt")
-def receipt(order_id: int, group_id: str, body: ReceiptIn, s: DB):
+def receipt(order_id: int, group_id: str, body: ReceiptIn, p: Me, s: DB):
     o = _order(s, order_id)
-    _run(s, delivery.record_delivery, o, group_id, body.day, body.sent, body.accepted, body.tagged, body.buyer_ref, body.actor)
+    _run(s, delivery.record_delivery, o, group_id, body.day, body.sent, body.accepted, body.tagged, body.buyer_ref,
+         act(p, body.actor))
     return delivery.delivery_report(s, o, group_id)
 
 
 class Actor(BaseModel):
-    actor: str
+    actor: str | None = None  # ignored for a signed-in user: the actor is who signed in
 
 
 @app.post("/orders/{order_id}/groups/{group_id}/close")
-def close_delivery(order_id: int, group_id: str, body: Actor, s: DB):
+def close_delivery(order_id: int, group_id: str, body: Actor, p: Me, s: DB):
     o = _order(s, order_id)
-    updates = _run(s, delivery.close_delivery, o, group_id, body.actor)
+    updates = _run(s, delivery.close_delivery, o, group_id, act(p, body.actor))
     return {"order_status": o.status, "members": [u.__dict__ for u in updates]}
 
 
@@ -409,14 +473,14 @@ def delivery_report(order_id: int, group_id: str, s: DB):
 
 
 class PayoutIn(BaseModel):
-    leader: str
+    leader: str | None = None
     fund_bp: int = Field(1000, ge=0, le=10_000, description="share kept in the group fund, after costs")
 
 
 @app.post("/orders/{order_id}/groups/{group_id}/payout")
-def prepare_payout(order_id: int, group_id: str, body: PayoutIn, s: DB):
+def prepare_payout(order_id: int, group_id: str, body: PayoutIn, p: Me, s: DB):
     o = _order(s, order_id)
-    _run(s, payouts.prepare_payout, o, group_id, body.fund_bp, body.leader)
+    _run(s, payouts.prepare_payout, o, group_id, body.fund_bp, act(p, body.leader))
     return payouts.payout_report(s, o, group_id)
 
 
@@ -429,13 +493,13 @@ def payout_report(order_id: int, group_id: str, s: DB):
 
 
 class LeaderIn(BaseModel):
-    leader: str
+    leader: str | None = None
 
 
 @app.post("/orders/{order_id}/groups/{group_id}/payout/vote")
-def open_vote(order_id: int, group_id: str, body: LeaderIn, s: DB):
+def open_vote(order_id: int, group_id: str, body: LeaderIn, p: Me, s: DB):
     o = _order(s, order_id)
-    _run(s, payouts.open_vote, o, group_id, body.leader)
+    _run(s, payouts.open_vote, o, group_id, act(p, body.leader))
     return payouts.payout_report(s, o, group_id)
 
 
@@ -447,118 +511,118 @@ def _line(s: Session, line_id: int) -> PayoutLine:
 
 
 class ResolveIn(BaseModel):
-    leader: str
+    leader: str | None = None
     note: str
 
 
 @app.post("/payout-lines/{line_id}/resolve")
-def resolve_dispute(line_id: int, body: ResolveIn, s: DB):
+def resolve_dispute(line_id: int, body: ResolveIn, p: Me, s: DB):
     line = _line(s, line_id)
-    _run(s, payouts.resolve_dispute, line, body.leader, body.note)
+    _run(s, payouts.resolve_dispute, line, act(p, body.leader), body.note)
     return payouts.statement(line)
 
 
 class PinIn(BaseModel):
     pin: str = Field(pattern=r"^\d{4}$")
-    actor: str
+    actor: str | None = None
 
 
 @app.post("/members/{member_id}/pin")
-def set_pin(member_id: str, body: PinIn, s: DB):
+def set_pin(member_id: str, body: PinIn, p: Me, s: DB):
     m = s.get(Member, member_id)
     if m is None:
         raise HTTPException(404, "member not found")
-    _run(s, payouts.set_pin, m, body.pin, body.actor)
+    _run(s, payouts.set_pin, m, body.pin, act(p, body.actor))
     return {"member": m.id, "pin_set": True}
 
 
 @app.post("/orders/{order_id}/groups/{group_id}/payout/release")
-def release_payout(order_id: int, group_id: str, body: Actor, s: DB):
+def release_payout(order_id: int, group_id: str, body: Actor, p: Me, s: DB):
     """Pay each member (simulated payer in the prototype). Needs the group's approval."""
     o = _order(s, order_id)
-    _run(s, disbursements.release, o, group_id, body.actor, payers.payer())
+    _run(s, disbursements.release, o, group_id, act(p, body.actor), payers.payer())
     return payouts.payout_report(s, o, group_id)
 
 
 @app.post("/payout-lines/{line_id}/retry")
-def retry_payment(line_id: int, body: Actor, s: DB):
+def retry_payment(line_id: int, body: Actor, p: Me, s: DB):
     line = _line(s, line_id)
-    _run(s, disbursements.retry, line, body.actor, payers.payer())
+    _run(s, disbursements.retry, line, act(p, body.actor), payers.payer())
     return payouts.statement(line)
 
 
 class AccountIn(BaseModel):
-    actor: str
+    actor: str | None = None
     upi_id: str | None = None
     bank_account: str | None = None
     ifsc: str | None = None
 
 
 @app.put("/members/{member_id}/payout-account")
-def set_payout_account(member_id: str, body: AccountIn, s: DB):
+def set_payout_account(member_id: str, body: AccountIn, p: Me, s: DB):
     """Her leader replacing an existing account only proposes it: she confirms on a call (flow "account")."""
     m = s.get(Member, member_id)
     if m is None:
         raise HTTPException(404, "member not found")
-    d, waiting = _run(s, disbursements.set_account, m, body.actor, body.upi_id, body.bank_account, body.ifsc)
+    d, waiting = _run(s, disbursements.set_account, m, act(p, body.actor), body.upi_id, body.bank_account, body.ifsc)
     return {"member": m.id, "method": d.method, "to": d.masked, "pending": waiting}
 
 
 class DeductionIn(BaseModel):
-    actor: str  # the federation
+    actor: str | None = None  # the federation
     amount: int  # paise
     reason: str
 
 
 @app.post("/orders/{order_id}/groups/{group_id}/buyer-deduction")
-def buyer_deduction(order_id: int, group_id: str, body: DeductionIn, s: DB):
+def buyer_deduction(order_id: int, group_id: str, body: DeductionIn, p: Me, s: DB):
     """O-20: the buyer paid less for this group's pieces. Its payout is worked out again and voted again."""
     o = _order(s, order_id)
-    p = _run(s, payouts.record_deduction, o, group_id, body.amount, body.reason, body.actor)
-    return payouts.payout_report(s, o, group_id) if p is not None else {"group": group_id, "payout": None}
+    po = _run(s, payouts.record_deduction, o, group_id, body.amount, body.reason, act(p, body.actor))
+    return payouts.payout_report(s, o, group_id) if po is not None else {"group": group_id, "payout": None}
 
 
 class AllowShared(BaseModel):
-    actor: str  # the federation
+    actor: str | None = None  # the federation
     note: str  # what was checked, e.g. "mother and daughter, one household account"
 
 
 @app.post("/members/{member_id}/shared-account/allow")
-def allow_shared_account(member_id: str, body: AllowShared, s: DB):
+def allow_shared_account(member_id: str, body: AllowShared, p: Me, s: DB):
     """X-10: one account behind two members holds their payments until the federation clears it."""
     m = s.get(Member, member_id)
     if m is None:
         raise HTTPException(404, "member not found")
-    return _run(s, disbursements.allow_shared, m, body.actor, body.note)
+    return _run(s, disbursements.allow_shared, m, act(p, body.actor), body.note)
 
 
 class GroupAccountIn(BaseModel):
-    actor: str
+    actor: str | None = None
     bank_account: str
     ifsc: str
 
 
 @app.put("/groups/{group_id}/payout-account")
-def set_group_account(group_id: str, body: GroupAccountIn, s: DB):
+def set_group_account(group_id: str, body: GroupAccountIn, p: Me, s: DB):
     g = s.get(Group, group_id)
     if g is None:
         raise HTTPException(404, "group not found")
-    d = _run(s, disbursements.set_group_account, g, body.actor, body.bank_account, body.ifsc)
+    d = _run(s, disbursements.set_group_account, g, act(p, body.actor), body.bank_account, body.ifsc)
     return {"group": g.id, "to": d.masked}
 
 
 class BuyerPaymentIn(BaseModel):
-    actor: str
+    actor: str | None = None
     amount: int = Field(gt=0, description="paise")
     ref: str = Field(min_length=1, description="UTR or cheque number")
     day: date | None = None
 
 
 @app.post("/orders/{order_id}/buyer-payments")
-def record_buyer_payment(order_id: int, body: BuyerPaymentIn, s: DB):
+def record_buyer_payment(order_id: int, body: BuyerPaymentIn, p: Me, s: DB):
     """Release is refused until the buyer's money for that group is recorded here."""
     o = _order(s, order_id)
-    bp = _run(s, disbursements.record_buyer_payment, o, body.actor, body.amount, body.ref, body.day or date.today())
+    bp = _run(s, disbursements.record_buyer_payment, o, act(p, body.actor), body.amount, body.ref, body.day or date.today())
     paid = disbursements.buyer_paid(s, o.id)
     return {"order": o.id, "payment": bp.id, "amount": bp.amount, "ref": bp.ref, "paid_total": paid,
             "paid_total_inr": format_inr(paid)}
@@ -577,50 +641,51 @@ def draft_buyer_update(order_id: int, body: BuyerUpdateIn, s: DB):
 
 
 @app.post("/orders/{order_id}/groups/{group_id}/payout/retry-fund")
-def retry_fund(order_id: int, group_id: str, body: Actor, s: DB):
+def retry_fund(order_id: int, group_id: str, body: Actor, p: Me, s: DB):
     o = _order(s, order_id)
-    _run(s, disbursements.retry_fund, o, group_id, body.actor, payers.payer())
+    _run(s, disbursements.retry_fund, o, group_id, act(p, body.actor), payers.payer())
     return payouts.payout_report(s, o, group_id)
 
 
 class AdvanceOffer(BaseModel):
-    actor: str  # the federation, as "<federation id>:<role>"
+    actor: str | None = None  # the federation, as "<federation id>:<role>"
     amount: int  # paise
 
 
 class AdvanceAnswer(BaseModel):
-    leader: str
+    leader: str | None = None
     accept: bool
 
 
 @app.post("/orders/{order_id}/groups/{group_id}/advance")
-def offer_advance(order_id: int, group_id: str, body: AdvanceOffer, s: DB):
+def offer_advance(order_id: int, group_id: str, body: AdvanceOffer, p: Me, s: DB):
     """Money for material before the buyer pays (D4, provisional). Nothing moves until her leader says yes."""
     o = _order(s, order_id)
-    _run(s, advances.offer, o, group_id, body.amount, body.actor)
+    _run(s, advances.offer, o, group_id, body.amount, act(p, body.actor))
     return advances.view(s, o, group_id)
 
 
 @app.post("/orders/{order_id}/groups/{group_id}/advance/answer")
-def answer_advance(order_id: int, group_id: str, body: AdvanceAnswer, s: DB):
+def answer_advance(order_id: int, group_id: str, body: AdvanceAnswer, p: Me, s: DB):
     o = _order(s, order_id)
-    _run(s, advances.respond, o, group_id, body.accept, body.leader, payers.payer())
+    _run(s, advances.respond, o, group_id, body.accept, act(p, body.leader), payers.payer())
     return advances.view(s, o, group_id)
 
 
 @app.post("/orders/{order_id}/groups/{group_id}/advance/retry")
-def retry_advance(order_id: int, group_id: str, body: Actor, s: DB):
+def retry_advance(order_id: int, group_id: str, body: Actor, p: Me, s: DB):
     o = _order(s, order_id)
-    _run(s, advances.retry, o, group_id, body.actor, payers.payer())
+    _run(s, advances.retry, o, group_id, act(p, body.actor), payers.payer())
     return advances.view(s, o, group_id)
 
 
 @app.get("/calls/schedule")
-def call_schedule(day: date, s: DB):
-    """Every scheduled call for the day and how it went, and whom nobody reached."""
-    return {"day": day, "calls": scheduler.jobs_for(s, day),
+def call_schedule(day: date, p: Me, s: DB):
+    """Every scheduled call for the day and how it went, and whom nobody reached, in her federation."""
+    mine = {m.id for m in s.scalars(select(Member)) if p.sees_member(s, m)}
+    return {"day": day, "calls": [c for c in scheduler.jobs_for(s, day) if c["member"] in mine],
             "unreached": [{"member": j.member_id, "order": j.order_id, "flow": j.flow, "attempts": j.attempt}
-                          for j in scheduler.gave_up(s, day)]}
+                          for j in scheduler.gave_up(s, day) if j.member_id in mine]}
 
 
 # ---- real phone calls (Exotel) ----
@@ -630,7 +695,9 @@ class DialIn(CallStart):
 
 
 @app.post("/calls/dial")
-def dial(body: DialIn, s: DB):
+def dial(body: DialIn, p: Me, s: DB):
+    member_in_scope(s, p, body.member_id)
+    need(p.sees_order(s, _order(s, body.order_id)))
     try:
         call = telephony.place_call(s, body.flow, body.member_id, body.order_id, body.day or date.today(), body.ref_id, body.to)
     except services.WorkflowError as e:

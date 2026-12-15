@@ -406,3 +406,40 @@ class Event(Base):
     payload: Mapped[dict] = mapped_column(JSON)  # always carries "actor": who said yes
     prev_hash: Mapped[str]
     hash: Mapped[str] = mapped_column(unique=True)
+
+
+class Role(StrEnum):
+    """Who signs in to the dashboard. Members never do: they use phone calls and their PIN."""
+
+    ADMIN = "admin"  # runs the platform: federations and their first accounts
+    OFFICE_BEARER = "office_bearer"  # one federation: orders, quality, money, its users
+    LEADER = "leader"  # one SHG, through her own member record
+    VIEWER = "viewer"  # one federation, read only (an auditor, a bank)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    phone: Mapped[str] = mapped_column(unique=True)  # the login name, +91 and ten digits
+    name: Mapped[str]
+    role: Mapped[Role] = mapped_column(String)
+    federation_id: Mapped[str | None] = mapped_column(ForeignKey("federations.id"))
+    member_id: Mapped[str | None] = mapped_column(ForeignKey("members.id"), unique=True)  # a leader's own record
+    password_hash: Mapped[str]
+    must_change_password: Mapped[bool] = mapped_column(default=False)
+    active: Mapped[bool] = mapped_column(default=True)
+    failed_logins: Mapped[int] = mapped_column(default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class LoginSession(Base):
+    """A signed-in browser. The cookie holds a random token; only its SHA-256 is stored here."""
+
+    __tablename__ = "login_sessions"
+    token_hash: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    csrf: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

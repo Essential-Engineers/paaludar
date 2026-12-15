@@ -5,9 +5,11 @@ Run: uv run python -m paaludar.seed
 
 import random
 
-from .core import pin
+from sqlalchemy import select
+
+from .core import password, pin
 from .db import SessionLocal, init_db
-from .models import Federation, Group, Member
+from .models import Federation, Group, Member, Role, User
 from .services import record
 
 FIRST_NAMES = [
@@ -41,6 +43,7 @@ def _group_account(k: int) -> dict:
 
 
 SIM_PIN = "1234"  # every simulated member; real members set theirs at onboarding
+DEMO_PASSWORD = "paaludar-demo"  # every seeded dashboard account; real accounts get their own
 
 
 def seed() -> None:
@@ -69,8 +72,21 @@ def seed() -> None:
                 s.add(m)
             g.leader_id = f"{gid}-M01"
         s.flush()
+        pw = password.hash_password(DEMO_PASSWORD)
+        s.add_all([
+            User(phone="+919900000001", name="Platform admin", role=Role.ADMIN, password_hash=pw, created_by="seed"),
+            User(phone="+919900000002", name="Office bearer, Mandya CLF", role=Role.OFFICE_BEARER,
+                 federation_id=fed.id, password_hash=pw, created_by="seed"),
+            User(phone="+919900000003", name="Auditor, Mandya CLF", role=Role.VIEWER, federation_id=fed.id,
+                 password_hash=pw, created_by="seed"),
+        ])
+        for g in s.scalars(select(Group).where(Group.federation_id == fed.id).order_by(Group.id)):
+            leader = s.get(Member, g.leader_id)
+            s.add(User(phone=leader.phone, name=f"{leader.name} (leader, {g.name})", role=Role.LEADER,
+                       member_id=leader.id, password_hash=pw, created_by="seed"))
+        s.flush()
         record(s, "seed", "system", {"simulated": True, "federation": fed.id, "groups": 4, "members": n})
-    print("seeded 4 simulated SHGs, 40 simulated members")
+    print("seeded 4 simulated SHGs, 40 simulated members, 7 dashboard accounts (password: %s)" % DEMO_PASSWORD)
 
 
 if __name__ == "__main__":

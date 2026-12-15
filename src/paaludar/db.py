@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     lyzr_quality_agent_id: str = ""
     lyzr_reader_agent_id: str = ""
     lyzr_update_agent_id: str = ""
+    # Sign-in. PAALUDAR_DEMO=1 adds one-click demo logins, the day picker and the on-screen call
+    # player (whoever presses its keys answers as the member). Never set it for real members.
+    paaludar_demo: bool = False
+    cookie_secure: bool = False  # True behind https in production; plain http in dev and tests
+    session_hours: int = 12
+    api_docs: bool = True  # /docs and /openapi.json; turn off in production
 
 
 settings = Settings()
