@@ -12,8 +12,9 @@ uv run python scripts/demo_setup.py
 uv run uvicorn paaludar.api.main:app --port 8102
 ```
 
-Open http://127.0.0.1:8102/dashboard. Switch roles with **View as** in the grey demo strip at the top,
-and move days with **Day**.
+Put `PAALUDAR_DEMO=1` in `.env`, then open http://127.0.0.1:8102/dashboard. Sign in with a demo account
+(one click on the sign-in page, or phone + password `paaludar-demo`, see the README). Switch accounts with
+**Signed in as** in the dark demo strip at the top, and move days with **Day**.
 
 `demo_setup.py` wipes your local database and reloads the demo data (4 groups, 40 members, one
 cloth-bag order in production). Rerun it whenever you want a clean start.
@@ -21,6 +22,16 @@ cloth-bag order in production). Rerun it whenever you want a clean start.
 Without the API keys in `.env`, these still work with a fallback, so test them both ways if you can:
 order intake falls back to the manual form, the photo check falls back to a manual pass/rework, and
 the buyer update falls back to the English template. Voice intake needs the Sarvam key.
+
+## 0. Sign-in and roles
+
+- [ ] Signed out, every screen asks you to sign in; a wrong password shows an error
+- [ ] Five wrong passwords lock the account for 15 minutes (use an account you add, not a demo one)
+- [ ] Office bearer: **Accounts**, add a leader or viewer; they must choose their own password at first sign-in
+- [ ] **Reset password** and **Switch off** an account; a switched-off account cannot sign in
+- [ ] A leader sees only her own group; the viewer and admin can look but every change is refused
+- [ ] **Sign out** works; the browser's back button does not show the dashboard again
+- [ ] With `PAALUDAR_DEMO` unset: no demo strip, no one-click accounts, no **Play** buttons
 
 ## 1. New order (federation)
 

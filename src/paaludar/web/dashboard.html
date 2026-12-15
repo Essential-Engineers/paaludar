@@ -415,22 +415,55 @@ img.sample { display: block; max-width: 100%; max-height: 14rem; border: 0; bord
   .drawer { animation-name: rise; }
   @keyframes rise { from { transform: translateY(2rem); opacity: .4; } }
 }
+/* ---------- sign-in, accounts, roles ---------- */
+.signed { display: contents; }
+.signed[hidden], .grp[hidden] { display: none; }
+.who { display: inline-flex; flex-direction: column; line-height: 1.2; font-size: .82rem; color: var(--soft); text-align: right; }
+.who b { color: var(--ink); font-weight: 700; font-size: .92rem; }
+.signin { max-width: 27rem; margin: 2.5rem auto 4rem; padding: 2rem 2rem 1.75rem; background: var(--surface);
+  border-radius: var(--r-card); display: flex; flex-direction: column; gap: 1.25rem; }
+.signin h1 { font-size: 2.1rem; font-weight: 800; font-stretch: 88%; margin: 0 0 .3rem; line-height: 1.05; }
+.signin h2 { font-size: 1.05rem; margin: 0 0 .2rem; }
+.signin p { margin: 0; }
+.signin form { display: flex; flex-direction: column; gap: .9rem; }
+.signin .err { color: var(--red); min-height: 1.3em; font-size: .9rem; font-weight: 600; }
+.signin .btn.big { width: 100%; }
+.accts { display: grid; gap: .45rem; margin-top: .6rem; }
+.accts .btn { justify-content: space-between; border-radius: var(--r-small); text-align: left; }
+.accts small { color: var(--soft); font-weight: 400; }
+.accounts { display: flex; flex-direction: column; gap: .5rem; margin-bottom: 1rem; max-height: 60vh; overflow: auto; }
+.acct { display: grid; grid-template-columns: 1fr auto; gap: .35rem .75rem; align-items: center; padding: .7rem .9rem;
+  border-radius: var(--r-small); background: var(--tint); }
+.acct > div:first-child { display: flex; flex-direction: column; }
+.acct .soft { font-size: .85rem; }
+.acct .row { grid-column: 1 / -1; display: flex; gap: .4rem; flex-wrap: wrap; }
+.acct .row:empty { display: none; }
+body.signed-out .drawer, body.signed-out .scrim { display: none; }
+body:not(.demo-on) [data-act="play"] { display: none !important; }
+body.readonly main .btn.red, body.readonly .drawer .btn.red { display: none !important; }
+@media (max-width: 720px) { .who { display: none; } }
 </style>
 </head>
 <body>
-<div class="demo" role="region" aria-label="Demo controls">
+<div class="demo" id="demo-bar" role="region" aria-label="Demo controls" hidden>
   <div class="wrap">
     <b>Demo</b>
-    <label>View as <select id="role"></select></label>
+    <label>Signed in as <select id="switch"></select></label>
     <label>Day <input id="day" type="date"></label>
-    <span class="why">Switches people and days for the demo; not a sign-in. Members answer on their own calls.</span>
+    <span class="why">Simulated data. The call player answers as the member: never for real members.</span>
   </div>
 </div>
 <header class="top">
   <div class="wrap">
     <span class="mark">Paaludar</span>
-    <label class="vh" for="order">Order</label><select id="order"></select>
-    <button class="btn" id="new">New order</button>
+    <span class="signed" id="signed" hidden>
+      <label class="vh" for="order">Order</label><select id="order"></select>
+      <span class="grp" id="grp-wrap" hidden><label class="vh" for="grp">Group</label><select id="grp"></select></span>
+      <button class="btn" id="new" hidden>New order</button>
+      <button class="btn quiet" id="users" hidden>Accounts</button>
+      <span class="who" id="who"></span>
+      <button class="btn link" id="signout">Sign out</button>
+    </span>
   </div>
 </header>
 
@@ -444,10 +477,11 @@ img.sample { display: block; max-width: 100%; max-height: 14rem; border: 0; bord
 <script>
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const state = { orders: [], groups: [], feds: [], view: null, sel: null };
+const state = { orders: [], groups: [], feds: [], view: null, sel: null, me: null, csrf: "" };
 
 async function reply(r) {
   const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && state.me) { state.me = null; state.csrf = ""; signIn("Your session ended. Please sign in again."); }
   if (!r.ok) {
     const d = data.detail;
     throw Object.assign(new Error(Array.isArray(d) ? d.map(x => x.msg).join("; ") : (d || `Request failed (${r.status})`)),
@@ -455,9 +489,10 @@ async function reply(r) {
   }
   return data;
 }
-const api = (path, opts = {}) => fetch(path, { headers: { "Content-Type": "application/json" }, ...opts,
+const csrf = () => state.csrf ? { "X-CSRF-Token": state.csrf } : {};  // every change carries the session's token
+const api = (path, opts = {}) => fetch(path, { ...opts, headers: { "Content-Type": "application/json", ...csrf() },
   body: opts.body ? JSON.stringify(opts.body) : undefined }).then(reply);
-const send = (path, fd) => fetch(path, { method: "POST", body: fd }).then(reply);  // files: the browser sets the type
+const send = (path, fd) => fetch(path, { method: "POST", body: fd, headers: csrf() }).then(reply);  // files: the browser sets the type
 const formOf = obj => { const fd = new FormData(); for (const [k, v] of Object.entries(obj)) fd.append(k, v); return fd; };
 
 let toastTimer;
@@ -495,7 +530,6 @@ function ask({ title, sub = "", fields, submit, busy, done, onSubmit }) {
 
 const day = () => $("#day").value;
 const order = () => state.orders.find(o => String(o.id) === $("#order").value);
-const fedActor = () => `${state.view?.order?.federation || "SIM-CLF-01"}:office-bearer`;
 const fmtDate = d => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 const rupees = paise => (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -800,18 +834,18 @@ Object.assign(ACT, {
   close: closePanel,
   member: d => openPanel("member", d.id),
   share: () => act(() => api(`/orders/${lv().order.id}/groups/${lv().group.id}/split`, { method: "POST",
-    body: { leader: lv().group.leader, today: lv().day } }), "Numbers suggested; members hear them on their calls"),
+    body: { today: lv().day } }), "Numbers suggested; members hear them on their calls"),
   adjust: () => { closePanel(); adjust(lv(), lv().members.filter(m => m.assignment?.status === "proposed")); },
   prepare: () => ask({ title: "Prepare the payout", sub: "The share kept in the group fund, after material and other costs. The group decides it; 10% is usual.",
     fields: [{ label: "Group fund (%)", html: `<input name="fund" type="number" min="0" max="50" step="1" required value="10">` }],
     submit: "Prepare payout", done: "Shares worked out",
-    onSubmit: x => api(`/orders/${lv().order.id}/groups/${lv().group.id}/payout`, { method: "POST", body: { leader: lv().group.leader, fund_bp: Math.round(+x.fund * 100) } }) }),
-  startvote: () => act(() => api(`/orders/${lv().order.id}/groups/${lv().group.id}/payout/vote`, { method: "POST", body: { leader: lv().group.leader } }),
+    onSubmit: x => api(`/orders/${lv().order.id}/groups/${lv().group.id}/payout`, { method: "POST", body: { fund_bp: Math.round(+x.fund * 100) } }) }),
+  startvote: () => act(() => api(`/orders/${lv().order.id}/groups/${lv().group.id}/payout/vote`, { method: "POST", body: {} }),
     "Vote started; members hear their statements on their calls"),
   seen: () => act(() => api(`/orders/${lv().order.id}/groups/${lv().group.id}/alerts/seen`, { method: "POST",
     body: { day: lv().day, keys: lv().not_told.map(x => x.key) } }), "Marked as read"),
   adv: d => act(() => api(`/orders/${lv().order.id}/groups/${lv().group.id}/advance/answer`, { method: "POST",
-    body: { leader: lv().group.leader, accept: !!d.yes } }), d.yes ? "Accepted the advance" : "Declined the advance"),
+    body: { accept: !!d.yes } }), d.yes ? "Accepted the advance" : "Declined the advance"),
   play: d => { const m = member(d.id); phone(m, m.calls.find(c => c.flow === d.flow), lv().order.id); },
   handover: d => {
     const v = lv(), open = v.members.filter(m => m.assignment?.accepted > 0 && !m.handed_in), m = d.id ? member(d.id) : null;
@@ -823,7 +857,7 @@ Object.assign(ACT, {
         { label: "Passed your check", html: `<input name="passed" type="number" min="0" required value="${m ? m.made : ""}">` }],
       submit: "Record handover", done: "Handover recorded",
       onSubmit: x => api(`/orders/${v.order.id}/handovers`, { method: "POST", body: { member_id: m ? m.id : x.member,
-        handed_in: +x.handed_in, passed: +x.passed, leader: v.group.leader } }) });
+        handed_in: +x.handed_in, passed: +x.passed } }) });
   },
   count: d => { const m = member(d.id), v = lv();
     ask({ title: `${m.name}'s count`, sub: `Pieces she finished on ${fmtDate(v.day)}. This replaces any count for that day; the old one stays in the log.`,
@@ -834,19 +868,19 @@ Object.assign(ACT, {
       fields: [{ label: "From", html: `<input name="start" type="date" required value="${v.day}">` },
         { label: "Days", html: `<input name="days" type="number" min="1" max="30" required value="1">` },
         { label: "Reason", html: `<select name="reason"><option>illness</option><option>farm work</option><option>family event</option><option>other</option></select>` }],
-      submit: "Record absence", onSubmit: x => api(`/orders/${v.order.id}/absences`, { method: "POST", body: { member_id: m.id, start: x.start, days: +x.days, reason: x.reason, actor: v.group.leader } }) }); },
+      submit: "Record absence", onSubmit: x => api(`/orders/${v.order.id}/absences`, { method: "POST", body: { member_id: m.id, start: x.start, days: +x.days, reason: x.reason } }) }); },
   photo: d => { const m = member(d.id), v = lv();
     ask({ title: `Photo of ${m.name}'s piece`, sub: "One finished piece, laid flat, in daylight. The piece only: no faces or hands. Comparing it with the sample can take half a minute.",
       fields: [{ label: "Photo", html: `<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required>` }],
       submit: "Send photo", busy: "Comparing with the sample", done: "Photo added to Photos to check",
       onSubmit: x => send(`/orders/${v.order.id}/photos`, formOf({ member_id: m.id, photo: x.photo })) }); },
-  pass: d => act(() => api(`/quality/${d.id}/decide`, { method: "POST", body: { leader: lv().group.leader, decision: "pass" } }), "Passed"),
+  pass: d => act(() => api(`/quality/${d.id}/decide`, { method: "POST", body: { decision: "pass" } }), "Passed"),
   rework: d => ask({ title: `Send ${d.name}'s piece back`, sub: "Say what she needs to fix. Your note is kept in the log.",
     fields: [{ label: "What to fix", html: `<textarea name="note" rows="3" required></textarea>` }], submit: "Send back for rework", done: "Sent back for rework",
-    onSubmit: x => api(`/quality/${d.id}/decide`, { method: "POST", body: { leader: lv().group.leader, decision: "rework", note: x.note } }) }),
+    onSubmit: x => api(`/quality/${d.id}/decide`, { method: "POST", body: { decision: "rework", note: x.note } }) }),
   resolve: d => ask({ title: `Settle ${d.name}'s dispute`, sub: "Only after you have talked it through with her. The numbers stay as they are; your note is kept in the log.",
     fields: [{ label: "What you agreed", html: `<textarea name="note" rows="3" required></textarea>` }], submit: "Save settlement",
-    onSubmit: x => api(`/payout-lines/${d.line}/resolve`, { method: "POST", body: { leader: lv().group.leader, note: x.note } }) }),
+    onSubmit: x => api(`/payout-lines/${d.line}/resolve`, { method: "POST", body: { note: x.note } }) }),
 });
 
 /* ---------- federation ---------- */
@@ -1002,7 +1036,7 @@ Object.assign(ACT, {
     submit: "Work out the cost", done: "Costed",
     onSubmit: x => api(`/orders/${fv().order.id}/quote`, { method: "POST", body: { daily_wage: toPaise(x.wage), margin_bp: Math.round(+x.margin * 100) } }) }),
   split: () => act(() => api(`/orders/${fv().order.id}/split`, { method: "POST", body: { today: fv().day } }), "Split proposed"),
-  approve: () => act(() => api(`/orders/${fv().order.id}/split/approve`, { method: "POST", body: { approver: fedActor() } }), "Split approved; leaders split their shares"),
+  approve: () => act(() => api(`/orders/${fv().order.id}/split/approve`, { method: "POST", body: {} }), "Split approved; leaders split their shares"),
   receipt: d => { const g = grp(d.id), v = fv();
     ask({ title: `Buyer's receipt for ${g.name}`, sub: `The group handed in ${n(g.passed)} pieces that passed its own check. Members are paid for the pieces the buyer accepts.`,
       fields: [{ label: "Day received", html: `<input name="day" type="date" required value="${v.day}">` },
@@ -1010,39 +1044,39 @@ Object.assign(ACT, {
         { label: "Accepted by the buyer", html: `<input name="accepted" type="number" min="0" required value="${Math.min(g.passed, g.share)}">` },
         { label: "Buyer's reference (optional)", html: `<input name="ref">` }],
       submit: "Record receipt", done: `Recorded ${g.name}'s receipt`,
-      onSubmit: x => api(`/orders/${v.order.id}/groups/${g.id}/receipt`, { method: "POST", body: { day: x.day, sent: +x.sent, accepted: +x.accepted, buyer_ref: x.ref || null, actor: fedActor() } }) }); },
+      onSubmit: x => api(`/orders/${v.order.id}/groups/${g.id}/receipt`, { method: "POST", body: { day: x.day, sent: +x.sent, accepted: +x.accepted, buyer_ref: x.ref || null } }) }); },
   closedel: d => { const g = grp(d.id);
     ask({ title: `Close ${g.name}'s delivery`, sub: "This locks the group's numbers and updates each member's rate and record for the next order. Then its leader prepares the payout.",
-      fields: [], submit: "Close delivery", done: "Closed", onSubmit: () => api(`/orders/${fv().order.id}/groups/${g.id}/close`, { method: "POST", body: { actor: fedActor() } }) }); },
-  release: d => act(() => api(`/orders/${fv().order.id}/groups/${d.id}/payout/release`, { method: "POST", body: { actor: fedActor() } }), "Released"),
-  retry: d => act(() => api(`/payout-lines/${d.line}/retry`, { method: "POST", body: { actor: fedActor() } }), `Tried ${d.name} again`),
-  fund: d => act(() => api(`/orders/${fv().order.id}/groups/${d.id}/payout/retry-fund`, { method: "POST", body: { actor: fedActor() } }), "Tried the group fund again"),
-  advretry: d => act(() => api(`/orders/${fv().order.id}/groups/${d.id}/advance/retry`, { method: "POST", body: { actor: fedActor() } }), "Tried the advance again"),
+      fields: [], submit: "Close delivery", done: "Closed", onSubmit: () => api(`/orders/${fv().order.id}/groups/${g.id}/close`, { method: "POST", body: {} }) }); },
+  release: d => act(() => api(`/orders/${fv().order.id}/groups/${d.id}/payout/release`, { method: "POST", body: {} }), "Released"),
+  retry: d => act(() => api(`/payout-lines/${d.line}/retry`, { method: "POST", body: {} }), `Tried ${d.name} again`),
+  fund: d => act(() => api(`/orders/${fv().order.id}/groups/${d.id}/payout/retry-fund`, { method: "POST", body: {} }), "Tried the group fund again"),
+  advretry: d => act(() => api(`/orders/${fv().order.id}/groups/${d.id}/advance/retry`, { method: "POST", body: {} }), "Tried the advance again"),
   advance: d => { const g = grp(d.id);
     ask({ title: `Advance for ${g.name}`, sub: `Money for material now, paid to the group's account once its leader says yes. It is repaid from the material cost in the buyer's payment, so members' shares don't change. At most Rs ${g.advance.cap_inr}.`,
       fields: [{ label: "Amount (Rs)", html: `<input name="amount" ${RS} value="${esc(g.advance.cap_inr)}">` }],
       submit: "Offer advance", done: "Offered; waiting for the leader",
-      onSubmit: x => api(`/orders/${fv().order.id}/groups/${g.id}/advance`, { method: "POST", body: { actor: fedActor(), amount: toPaise(x.amount) } }) }); },
+      onSubmit: x => api(`/orders/${fv().order.id}/groups/${g.id}/advance`, { method: "POST", body: { amount: toPaise(x.amount) } }) }); },
   deduct: d => { const g = grp(d.id);
     ask({ title: `Buyer paid less for ${g.name}`, sub: "What the buyer held back for this group's pieces. Its payout is worked out again and its members vote on the new numbers; votes on the old ones are dropped.",
       fields: [{ label: "Amount held back (Rs)", html: `<input name="amount" ${RS}>` },
         { label: "Why", html: `<textarea name="reason" rows="2" required placeholder="Late delivery penalty, per the buyer's note"></textarea>` }],
       submit: "Record deduction", done: "Recorded; the group votes again",
-      onSubmit: x => api(`/orders/${fv().order.id}/groups/${g.id}/buyer-deduction`, { method: "POST", body: { actor: fedActor(), amount: toPaise(x.amount), reason: x.reason } }) }); },
+      onSubmit: x => api(`/orders/${fv().order.id}/groups/${g.id}/buyer-deduction`, { method: "POST", body: { amount: toPaise(x.amount), reason: x.reason } }) }); },
   allow: d => ask({ title: `Clear ${d.name}'s account`, sub: `It is also ${d.with}'s account, so payments to it are held. Clear it only after checking, for example one household's account. It needs clearing again if anyone else is added or it changes.`,
     fields: [{ label: "What you checked", html: `<textarea name="note" rows="3" required></textarea>` }], submit: "Clear account", done: "Cleared; payments to it can go ahead",
-    onSubmit: x => api(`/members/${d.id}/shared-account/allow`, { method: "POST", body: { actor: fedActor(), note: x.note } }) }),
+    onSubmit: x => api(`/members/${d.id}/shared-account/allow`, { method: "POST", body: { note: x.note } }) }),
   pay: () => { const v = fv();
     ask({ title: "Buyer's payments", sub: v.buyer.payments.length ? `Recorded: ${v.buyer.payments.map(x => `Rs ${x.amount_inr} (${x.ref}, ${fmtDate(x.day)})`).join("; ")}.`
       : "Nothing recorded yet. No payout is released before the buyer pays.",
       fields: [{ label: "Amount (Rs)", html: `<input name="amount" ${RS}>` }, { label: "Bank reference", html: `<input name="ref" required placeholder="UTR number">` }],
-      submit: "Record payment", onSubmit: x => api(`/orders/${v.order.id}/buyer-payments`, { method: "POST", body: { actor: fedActor(), amount: toPaise(x.amount), ref: x.ref, day: v.day } }) }); },
+      submit: "Record payment", onSubmit: x => api(`/orders/${v.order.id}/buyer-payments`, { method: "POST", body: { amount: toPaise(x.amount), ref: x.ref, day: v.day } }) }); },
   sample: () => { const o = fv().order;
     ask({ title: "Buyer's sample", sub: "The buyer-approved sample. Leaders check members' pieces against it.",
       fields: [...(o.has_sample ? [{ label: "Now", html: `<img class="sample" src="/orders/${o.id}/sample/photo?t=${Date.now()}" alt="The buyer-approved sample">` }] : []),
         { label: o.has_sample ? "Replace with" : "Photo of the sample", html: `<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required>` }],
       submit: o.has_sample ? "Replace sample" : "Upload sample", done: "Sample saved",
-      onSubmit: x => send(`/orders/${o.id}/sample`, formOf({ actor: fedActor(), photo: x.photo })) }); },
+      onSubmit: x => send(`/orders/${o.id}/sample`, formOf({ photo: x.photo })) }); },
   update: () => { const v = fv();
     sheet("Update for the buyer", "A short progress message from the numbers so far. Nothing is sent: read it, edit it, then send it from your phone or email.",
       `<label class="field">Language<select id="up-lang"><option value="en">English</option><option value="hi">Hindi</option></select></label>
@@ -1091,7 +1125,7 @@ function adjust(v, proposed) {
   inputs.forEach(i => i.addEventListener("input", upd)); upd();
   $("#back").onclick = () => load();
   $("#save").onclick = () => act(() => api(`/orders/${v.order.id}/groups/${v.group.id}/split/adjust`, { method: "POST",
-    body: { leader: v.group.leader, numbers: Object.fromEntries(inputs.map(i => [i.dataset.m, +i.value])) } }), "Saved numbers");
+    body: { numbers: Object.fromEntries(inputs.map(i => [i.dataset.m, +i.value])) } }), "Saved numbers");
 }
 
 
@@ -1201,7 +1235,7 @@ function draft(fed, res, src) {
       const o = await api("/orders", { method: "POST", body: { federation_id: fed, buyer: d.buyer.trim(),
         product: d.product.trim(), spec, quantity: +d.quantity, price_per_piece: paise(d.price_per_piece),
         material_per_piece: paise(d.material_per_piece), overhead_total: paise(d.overhead_total), due: d.due } });
-      state.orders = await api("/orders"); fillOrders(); $("#order").value = o.id; fillRoles(); $("#role").value = "federation";
+      state.orders = await api("/orders"); fillOrders(); $("#order").value = o.id; fillRoles();
       toast(`Saved order #${o.id}`); await load();
     } catch (err) { toast(err.message, true); }
   };
@@ -1212,18 +1246,23 @@ function draft(fed, res, src) {
 async function load() {
   const o = order();
   if (!o) {
-    $("#main").innerHTML = `<div class="empty"><p>No orders yet.</p><button class="btn" id="first">New order</button></div>`;
-    $("#first").onclick = () => newOrder(); return;
+    const ob = state.me?.user.role === "office_bearer";
+    $("#main").innerHTML = `<div class="empty"><p>${ob ? "No orders yet." : "No orders for you to see yet."}</p>
+      ${ob ? `<button class="btn red" id="first">New order</button>` : ""}</div>`;
+    if (ob) $("#first").onclick = () => newOrder();
+    return;
   }
   const fresh = await api("/orders").catch(() => null);  // a split adds leaders to the picker
   if (fresh) { state.orders = fresh; fillRoles(); }
-  const role = $("#role").value;
+  const role = viewAs();
   try {
     if (role === "federation") { state.view = await api(`/dashboard/federation?order_id=${o.id}&day=${day()}`); federation(state.view); }
     else { state.view = await api(`/dashboard/leader?order_id=${o.id}&group_id=${encodeURIComponent(role)}&day=${day()}`); leader(state.view); }
   } catch (e) { $("#main").innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
   drawPanel();
-  const u = new URL(location); u.searchParams.set("order", o.id); u.searchParams.set("as", role); u.searchParams.set("day", day());
+  const u = new URL(location); u.searchParams.set("order", o.id); u.searchParams.delete("as");
+  if (role === "federation") u.searchParams.delete("group"); else u.searchParams.set("group", role);
+  if (state.me?.demo) u.searchParams.set("day", day()); else u.searchParams.delete("day");
   history.replaceState(null, "", u);
 }
 
@@ -1231,26 +1270,183 @@ function fillOrders() {
   $("#order").innerHTML = state.orders.map(o => `<option value="${o.id}">#${o.id} ${esc(o.product)}, ${esc(o.buyer)}</option>`).join("");
 }
 
-function fillRoles() {
-  const o = order(), keep = $("#role").value || new URL(location).searchParams.get("as");
-  const gs = state.groups.filter(g => o?.groups.includes(g.id));
-  $("#role").innerHTML = `<option value="federation">Federation office bearer</option>` +
-    gs.map(g => `<option value="${esc(g.id)}">Leader of ${esc(g.name)}</option>`).join("");
-  if ([...$("#role").options].some(x => x.value === keep)) $("#role").value = keep;
+function fillRoles() {  // a leader of more than one group picks which; everyone else sees the federation
+  if (state.me?.user.role !== "leader") { $("#grp-wrap").hidden = true; return; }
+  const o = order(), keep = $("#grp").value || new URL(location).searchParams.get("group");
+  const gs = state.me.groups.filter(g => o?.groups.includes(g.id));
+  $("#grp").innerHTML = gs.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join("");
+  if ([...$("#grp").options].some(x => x.value === keep)) $("#grp").value = keep;
+  $("#grp-wrap").hidden = gs.length < 2;
+}
+const viewAs = () => state.me?.user.role === "leader" ? $("#grp").value : "federation";
+const todayIndia = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+
+/* ---------- signing in ---------- */
+const ROLE = { admin: "Platform admin", office_bearer: "Office bearer", leader: "Group leader", viewer: "Viewer, read only" };
+
+function signedOut() {
+  closePanel(); document.body.classList.add("signed-out");
+  $("#signed").hidden = true; $("#demo-bar").hidden = true;
 }
 
-(async () => {
+function signedIn(me) {
+  state.me = me; state.csrf = me.csrf;
+  start();
+}
+
+async function signIn(msg = "") {
+  signedOut();
+  $("#main").innerHTML = `<section class="signin" aria-labelledby="si-title"><div><h1 id="si-title">Sign in</h1>
+    <p class="soft">For federation office bearers, group leaders and viewers. Members take part through calls on their own phone.</p></div>
+    <form id="si" novalidate>
+      <label class="field">Phone number<input name="phone" type="tel" inputmode="tel" autocomplete="username" placeholder="98450 12345" required></label>
+      <label class="field">Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <p class="err" id="si-err" role="alert">${esc(msg)}</p>
+      <button class="btn red big">Sign in</button>
+    </form><div id="demo-accts"></div></section>`;
+  $("#si").onsubmit = async e => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target)), b = e.submitter;
+    if (!d.phone.trim() || !d.password) { $("#si-err").textContent = "Enter your phone number and password."; return; }
+    b.disabled = true;
+    try { signedIn(await api("/auth/login", { method: "POST", body: d })); }
+    catch (err) { $("#si-err").textContent = err.message; }
+    finally { b.disabled = false; }
+  };
+  $("#si [name=phone]").focus();
+  const demo = await fetch("/auth/demo-users").then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!demo?.length || !$("#demo-accts")) return;
+  $("#demo-accts").innerHTML = `<h2>Demo accounts</h2><p class="soft">Simulated data. One click signs in.</p>
+    <div class="accts">${demo.map(u => `<button class="btn quiet" type="button" data-u="${u.id}">
+      <span>${esc(u.name)}</span><small>${esc(ROLE[u.role])}</small></button>`).join("")}</div>`;
+  $("#demo-accts").querySelectorAll("[data-u]").forEach(b => b.onclick = async () => {
+    try { signedIn(await api("/auth/demo-login", { method: "POST", body: { user_id: +b.dataset.u } })); }
+    catch (err) { $("#si-err").textContent = err.message; }
+  });
+}
+
+function changePassword() {
+  signedOut();
+  $("#main").innerHTML = `<section class="signin" aria-labelledby="cp-title"><div><h1 id="cp-title">Choose your password</h1>
+    <p class="soft">${esc(state.me.user.name)}, someone else set your password. Choose your own before you go on: 8 characters or more.</p></div>
+    <form id="cp">
+      <label class="field">Password you were given<input name="current" type="password" autocomplete="current-password" required></label>
+      <label class="field">New password<input name="new" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label class="field">New password again<input name="again" type="password" autocomplete="new-password" minlength="8" required></label>
+      <p class="err" id="cp-err" role="alert"></p>
+      <button class="btn red big">Save and go on</button>
+      <button class="btn link" type="button" id="cp-out">Sign out</button>
+    </form></section>`;
+  $("#cp-out").onclick = signOut;
+  $("#cp").onsubmit = async e => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    if (d.new !== d.again) { $("#cp-err").textContent = "The two new passwords differ."; return; }
+    try { signedIn(await api("/auth/password", { method: "POST", body: { current: d.current, new: d.new } })); }
+    catch (err) { $("#cp-err").textContent = err.message; }
+  };
+  $("#cp [name=current]").focus();
+}
+
+async function signOut() {
+  try { await api("/auth/logout", { method: "POST" }); } catch { /* signed out already */ }
+  state.me = null; state.csrf = "";
+  history.replaceState(null, "", location.pathname);
+  signIn();
+}
+
+function fillSwitch() {
+  fetch("/auth/demo-users").then(r => r.ok ? r.json() : []).then(users => {
+    $("#switch").innerHTML = users.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join("");
+    $("#switch").value = String(state.me.user.id);
+  });
+}
+
+async function start() {
+  const me = state.me, role = me.user.role;
+  if (me.user.must_change_password) return changePassword();
+  document.body.classList.remove("signed-out");
+  document.body.classList.toggle("demo-on", !!me.demo);
+  document.body.classList.toggle("readonly", role === "viewer" || role === "admin");
+  $("#demo-bar").hidden = !me.demo; $("#signed").hidden = false;
+  $("#who").innerHTML = `<b>${esc(me.user.name)}</b><span>${esc(ROLE[role])}</span>`;
+  $("#new").hidden = role !== "office_bearer";
+  $("#users").hidden = !["admin", "office_bearer"].includes(role);
   const q = new URL(location).searchParams;
-  $("#day").value = q.get("day") || new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);  // India date
+  $("#day").value = (me.demo && q.get("day")) || todayIndia();
+  $("#main").innerHTML = `<p class="empty">Loading</p>`;
   [state.orders, state.groups, state.feds] = await Promise.all([api("/orders"), api("/groups"), api("/federations")]);
   fillOrders();
-  if (q.get("order")) $("#order").value = q.get("order");
-  $("#new").onclick = () => { closePanel(); newOrder(); };
+  if (state.orders.some(o => String(o.id) === q.get("order"))) $("#order").value = q.get("order");
   fillRoles();
-  $("#order").onchange = () => { fillRoles(); load(); };
-  $("#role").onchange = load; $("#day").onchange = load;
+  if (me.demo) fillSwitch();
   load();
-})();
+}
+
+/* ---------- accounts (office bearers for their federation, the admin for everyone) ---------- */
+async function accounts() {
+  let users;
+  try { users = await api("/users"); } catch (e) { return toast(e.message, true); }
+  const me = state.me, d = $("#dlg"), f = $("#dlg-form");
+  d.classList.remove("phone");
+  $("#dlg-title").textContent = "Accounts";
+  $("#dlg-sub").textContent = (me.user.role === "admin" ? "Everyone who signs in to the dashboard."
+    : `Who signs in for ${me.user.federation?.name || "your federation"}.`) + " Members have no accounts: they use their calls and PIN.";
+  const status = u => !u.active ? `<span class="chip bad">Switched off</span>` : u.locked ? `<span class="chip bad">Locked for now</span>`
+    : u.must_change_password ? `<span class="chip">Has not chosen a password</span>` : `<span class="chip good">Active</span>`;
+  f.onsubmit = null;
+  f.innerHTML = `<div class="accounts">${users.map(u => `<div class="acct">
+      <div><b>${esc(u.name)}</b><span class="soft">${esc(ROLE[u.role])} · ${esc(u.phone)}</span></div>${status(u)}
+      <div class="row">${u.id === me.user.id ? "" : `<button class="btn quiet" type="button" data-reset="${u.id}">Reset password</button>
+        <button class="btn quiet" type="button" data-active="${u.id}" data-on="${!u.active}">${u.active ? "Switch off" : "Switch on"}</button>`}</div>
+    </div>`).join("")}</div>
+    <div class="row"><button class="btn quiet" value="cancel" formnovalidate>Close</button>
+      <button class="btn red" type="button" id="acct-add">Add account</button></div>`;
+  const byId = id => users.find(u => u.id === +id);
+  f.querySelectorAll("[data-reset]").forEach(b => b.onclick = () => { const u = byId(b.dataset.reset); ask({
+    title: `New password for ${u.name}`, sub: "They choose their own at the next sign-in. Tell them this one in person or on a call.",
+    fields: [{ label: "Temporary password, 8 characters or more", html: `<input name="password" minlength="8" required autocomplete="off">` }],
+    submit: "Reset password", done: "Password reset; their sessions ended",
+    onSubmit: x => api(`/users/${u.id}/password`, { method: "POST", body: { password: x.password } }) }); });
+  f.querySelectorAll("[data-active]").forEach(b => b.onclick = async () => {
+    try { await api(`/users/${b.dataset.active}/active`, { method: "POST", body: { active: b.dataset.on === "true" } });
+      toast(b.dataset.on === "true" ? "Switched on" : "Switched off; their sessions ended"); accounts(); }
+    catch (e) { toast(e.message, true); }
+  });
+  $("#acct-add").onclick = () => addAccount();
+  if (!d.open) d.showModal();
+}
+
+function addAccount() {
+  const admin = state.me.user.role === "admin";
+  const roles = admin ? ["office_bearer", "leader", "viewer", "admin"] : ["leader", "office_bearer", "viewer"];
+  ask({ title: "Add an account", sub: "They choose their own password at the first sign-in.",
+    fields: [
+      { label: "Name", html: `<input name="name" required maxlength="80" autocomplete="off">` },
+      { label: "Role", html: `<select name="role">${roles.map(r => `<option value="${r}">${esc(ROLE[r])}</option>`).join("")}</select>` },
+      { label: "Group, for a leader", html: `<select name="member_id"><option value="">None</option>${state.groups.filter(g => g.leader)
+          .map(g => `<option value="${esc(g.leader)}">Leader of ${esc(g.name)}</option>`).join("")}</select>` },
+      ...(admin ? [{ label: "Federation, for an office bearer or viewer", html: `<select name="federation_id">${state.feds
+          .map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select>` }] : []),
+      { label: "Phone number (a leader's is taken from her member record if left empty)", html: `<input name="phone" type="tel" inputmode="tel" autocomplete="off">` },
+      { label: "Temporary password, 8 characters or more", html: `<input name="password" minlength="8" required autocomplete="off">` }],
+    submit: "Add account", done: "Account added",
+    onSubmit: x => api("/users", { method: "POST", body: { name: x.name.trim(), role: x.role, phone: x.phone.trim() || null,
+      member_id: x.role === "leader" ? x.member_id || null : null, federation_id: x.federation_id || null, password: x.password } }) });
+}
+
+$("#new").onclick = () => { closePanel(); newOrder(); };
+$("#users").onclick = () => { closePanel(); accounts(); };
+$("#signout").onclick = signOut;
+$("#order").onchange = () => { fillRoles(); load(); };
+$("#grp").onchange = load; $("#day").onchange = load;
+$("#switch").onchange = async () => {
+  try {
+    const me = await api("/auth/demo-login", { method: "POST", body: { user_id: +$("#switch").value } });
+    history.replaceState(null, "", location.pathname); signedIn(me);
+  } catch (e) { toast(e.message, true); }
+};
+api("/auth/me").then(signedIn, () => signIn());
 </script>
 <script>
 /* Dropdowns: except on touch screens, every <select> gets a styled button and list. The native

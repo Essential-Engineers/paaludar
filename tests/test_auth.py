@@ -181,6 +181,7 @@ def test_office_bearer_adds_a_leader_account_for_her_federation_only(oid):
 
 
 def test_demo_routes_exist_only_in_demo_mode(oid, monkeypatch):
+    monkeypatch.setattr(settings, "paaludar_demo", False)  # whatever the local .env says
     lead = signin(LEAD1)
     body = {"flow": "checkin", "member_id": "SIM-SHG-01-M02", "order_id": oid, "day": DAY.isoformat()}
     assert lead.post("/calls", json=body).status_code == 404
