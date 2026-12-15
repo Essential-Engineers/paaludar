@@ -114,6 +114,11 @@ src/paaludar/
   seed.py      simulated demo data
 ```
 
+## Business model
+
+SHGs pay nothing; buyers pay a fee per fulfilled order. Unit economics, the money flow, a 3-year P&L
+and the risks are in docs/business-model.md, with the sourced research in docs/business-model-research.md.
+
 ## Rules the code enforces
 
 - No number from a language model. Agents call `core/` and every outgoing message passes `guard.check`.
