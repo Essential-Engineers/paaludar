@@ -1,21 +1,70 @@
 # Paaludar
 
 Bulk orders for SHG federations: split fairly, tracked by phone, paid openly.
-Tech4Bharat GAVS Hackathon, problem 8.1, Agentic AI track. Prototype due 13 Dec 2026.
+Tech4Bharat GAVS Hackathon, problem 8.1, Agentic AI track. Prototype round closes 16 Dec 2026.
 
 ## Run
 
 ```
 docker compose up -d                      # Postgres on 127.0.0.1:5442
-cp .env.example .env
+cp .env.example .env                      # PAALUDAR_DEMO=1 for the demo
 uv sync
-uv run python -m paaludar.seed            # SIMULATED: 1 federation, 4 SHGs, 40 members
-uv run uvicorn paaludar.api.main:app --reload
-uv run pytest                             # needs database paaludar_test (see below)
+uv run python scripts/demo_setup.py       # SIMULATED: 1 federation, 4 SHGs, 40 members, an order, demo accounts
+uv run uvicorn paaludar.api.main:app --port 8102
 ```
 
-Create the test database once: `docker compose exec db psql -U paaludar -c "CREATE DATABASE paaludar_test"`.
-API docs at http://127.0.0.1:8000/docs.
+Open http://127.0.0.1:8102/dashboard and sign in. `demo_setup.py --stage deciding` starts at the payout vote
+instead (see "Paying members"). API docs at http://127.0.0.1:8102/docs while `API_DOCS` is on.
+
+Tests: create the test database once, `docker compose exec db psql -U paaludar -c "CREATE DATABASE paaludar_test"`,
+then `uv run pytest`.
+
+## Sign-in and roles
+
+Everyone on the dashboard signs in with a phone number and password. Members never do: they take part
+through calls on their own phone, and anything that touches their money needs their PIN.
+
+| Role | Sees | Does |
+|---|---|---|
+| Platform admin | everything | adds federations' first accounts; resets passwords |
+| Office bearer | her federation | orders, the split across groups, quality sample, delivery, buyer payments, deductions, advances, release; adds and manages her federation's accounts |
+| Group leader | the groups she leads | her group's split, counts, absences, handovers, photos, the payout and vote, her members' PINs and accounts |
+| Viewer | her federation, read only | an auditor or a bank; checks the event log |
+
+How it is enforced (`src/paaludar/api/access.py`):
+- **One guard on every route.** Each route has a rule (its roles; public, or demo only). A route without a
+  rule is refused, and a test fails if any route lacks one.
+- **Scope.** An office bearer or viewer reaches only her own federation's orders, groups and members, and a
+  leader only her own group. This is checked from the ids in the path, query and body.
+- **Who acted comes from the session.** The event log names the signed-in person (an office bearer as
+  `<federation>:office-bearer:u<id>`, a leader by her member id). A request cannot claim to be someone else.
+- **Sessions.** A random token in an HttpOnly, SameSite=Strict cookie; only its hash is stored. Every change
+  also needs the session's CSRF token in a header. Sessions end after `SESSION_HOURS` (12).
+- **Passwords.** Salted PBKDF2-SHA256, 8 characters or more. After five wrong tries the account locks for
+  15 minutes. A password set by someone else must be changed at the next sign-in.
+
+**Demo mode (`PAALUDAR_DEMO=1`).** Adds one-click sign-in as each seeded account, the day picker, and the
+on-screen call player. Whoever presses its keys answers as the member, so it is off by default and must stay
+off for real members. Without it those routes do not exist.
+
+Seeded accounts (simulated data only; password `paaludar-demo` for all):
+
+| Phone | Account |
+|---|---|
+| 99000 00001 | Platform admin |
+| 99000 00002 | Office bearer, Mandya CLF |
+| 99000 00003 | Viewer (auditor), Mandya CLF |
+| 90000 00001 | Leader of Sri Lakshmi SHG (SIM-SHG-01) |
+| 90000 00011 | Leader of Chamundeshwari SHG (SIM-SHG-02) |
+| 90000 00021 | Leader of Durga Mahila SHG (SIM-SHG-03, Hindi) |
+| 90000 00031 | Leader of Navachethana SHG (SIM-SHG-04) |
+
+**A real deployment.**
+1. Create the schema with `uv run alembic upgrade head`. `init_db` is only for tests and the demo seed.
+2. Create the first admin with `uv run python scripts/create_admin.py "Name" 98450 12345`.
+3. Leave `PAALUDAR_DEMO` unset, set `COOKIE_SECURE=1` and `API_DOCS=0`, and serve it behind HTTPS.
+4. Only `api/public.py` (Exotel's callbacks, guarded by `EXOTEL_STREAM_TOKEN`) faces the internet.
+   The dashboard and API do not.
 
 ## Layout
 
@@ -143,8 +192,8 @@ The deciding stage works once: after the yes the payout is approved and statemen
 run `demo_setup` again to repeat it.
 
 Dashboard: `uv run uvicorn paaludar.api.main:app --port 8102`, then open
-http://127.0.0.1:8102/dashboard (localhost only; the tunnelled app does not serve it). Pick the order
-and whom to view as. A leader sees each member's number, progress against where she should be by
+http://127.0.0.1:8102/dashboard (localhost only; the tunnelled app does not serve it). Sign in; the
+screen follows your role (see "Sign-in and roles"). A leader sees each member's number, progress against where she should be by
 now, today's count, tonight's call and who couldn't be reached; enters a count or an absence for a
 member; moves pieces between members before they are asked (the total stays the same); and follows
 and settles the payout vote. The federation sees every group's progress, delivery and payout, records
@@ -153,8 +202,7 @@ payments. New order takes the buyer's purchase order as pasted text, a voice not
 the draft beside the source with the words each value was read from, leaves empty every field the
 checks didn't confirm, and saves only what the office bearer submits; if Lyzr can't be reached the
 same form is filled in by hand. A leader adds a photo of a member's finished piece, sees it beside
-the sample with what the photo check noticed, and passes it or sends it back with a note. The view
-picker is a demo switcher, not a sign-in.
+the sample with what the photo check noticed, and passes it or sends it back with a note.
 
 The whole order can be walked on the dashboard. The federation sees a board with each group placed on
 the step it has reached (members say yes, making, delivery, vote, paid), a "Waiting on you" list with
