@@ -207,12 +207,15 @@ checks didn't confirm, and saves only what the office bearer submits; if Lyzr ca
 same form is filled in by hand. A leader adds a photo of a member's finished piece, sees it beside
 the sample with what the photo check noticed, and passes it or sends it back with a note.
 
-The whole order can be walked on the dashboard. The federation sees a board with each group placed on
-the step it has reached (members say yes, making, delivery, vote, paid), a "Waiting on you" list with
-the button for each job, and order tools that open dialogs; clicking a group opens a side panel with
-everything about it. A leader sees her group's thread of seven steps (cost, split, members say yes,
-making, delivery, vote, paid), one card saying who acts next, and a list of members; clicking a member
-opens her panel with her numbers and what can be done for her. The
+The whole order can be walked on the dashboard. The look follows the Mohalla direction: picture-led,
+rounded cards on warm sand, indigo for the one thing to do now, and a bottom bar on phones.
+- **The federation** sees three big tiles at the top: the next job, the buyer's money, and where the groups
+  are. Below them are the other jobs waiting, each with its button, then a card per group showing its step
+  as a picture, how far along it is and whether it is the federation's turn. Order tools are small picture
+  tiles that open dialogs. Clicking a group opens a side panel with everything about it.
+- **A leader** sees her group's seven steps (cost, split, members say yes, making, delivery, vote, paid) as
+  segments, one card saying who acts next, the numbers at a glance, and a card per member. Clicking a
+  member opens her panel with her numbers and what can be done for her. The
 federation works out the cost from a day's wage and margin, splits the order and approves it,
 records each group's buyer receipt and closes its delivery. The leader splits her share among
 members, records each member's handover (pieces handed in and passed), prepares the payout with the
