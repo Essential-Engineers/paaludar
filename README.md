@@ -63,8 +63,11 @@ Seeded accounts (simulated data only; password `paaludar-demo` for all):
 1. Create the schema with `uv run alembic upgrade head`. `init_db` is only for tests and the demo seed.
 2. Create the first admin with `uv run python scripts/create_admin.py "Name" 98450 12345`.
 3. Leave `PAALUDAR_DEMO` unset, set `COOKIE_SECURE=1` and `API_DOCS=0`, and serve it behind HTTPS.
-4. Only `api/public.py` (Exotel's callbacks, guarded by `EXOTEL_STREAM_TOKEN`) faces the internet.
-   The dashboard and API do not.
+4. Only `api/public.py` faces the internet; the dashboard and API do not.
+   - It serves just Exotel's call stream and status callback.
+   - The stream needs `EXOTEL_STREAM_TOKEN`; set it, because without it the stream is accepted unchecked.
+   - The status callback acts only on a CallSid Exotel gave us. It is not signed yet: before a pilot,
+     add a token to the callback URL or check Exotel's signature.
 
 ## Layout
 

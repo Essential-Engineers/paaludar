@@ -70,30 +70,44 @@ def almost_approved(oid: int, g: str) -> None:
     print(f"  {r.approvals} of {r.eligible} approved (simulated); {g}-M02's yes decides it")
 
 
+def build(stage: str = "production", groups=("SIM-SHG-03",), today: date | None = None) -> int:
+    """Reseed and walk the order to `stage`; returns the order id. Runs the API in-process as a
+    trusted principal (each request names its actor) and restores the real guard afterwards."""
+    seed()
+    before = app.dependency_overrides.get(guard)
+    app.dependency_overrides[guard] = trusted_guard  # in this process only: the script names each actor
+    try:
+        c = TestClient(app)
+        day = today or date.today()
+        oid = c.post("/orders", json={
+            "federation_id": "SIM-CLF-01", "buyer": "Simulated Corporate Buyer", "product": "cloth bag",
+            "quantity": 10_000, "price_per_piece": rupees(48), "material_per_piece": rupees(18),
+            "overhead_total": rupees(20_000), "due": (day + timedelta(days=21)).isoformat(),
+        }).json()["id"]
+        c.post(f"/orders/{oid}/quote", json={"daily_wage": rupees(400)})
+        c.post(f"/orders/{oid}/split", json={"today": day.isoformat()})
+        c.post(f"/orders/{oid}/split/approve", json={"approver": "SIM-CLF-01:office-bearer"})
+        for g in GROUPS:
+            c.post(f"/orders/{oid}/groups/{g}/split", json={"leader": f"{g}-M01", "today": day.isoformat()})
+        for a in c.get(f"/orders/{oid}").json()["assignments"]:
+            c.post(f"/assignments/{a['id']}/respond", json={"accept": a["proposed"]})
+        print(f"order {oid} in production; members accepted their shares")
+        if stage in ("voting", "deciding"):
+            for g in groups:
+                to_voting(c, oid, g)
+                if stage == "deciding":
+                    almost_approved(oid, g)
+    finally:
+        if before is None:
+            app.dependency_overrides.pop(guard, None)
+        else:
+            app.dependency_overrides[guard] = before
+    return oid
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", choices=["production", "voting", "deciding"], default="production")
     ap.add_argument("--groups", nargs="+", choices=GROUPS, default=["SIM-SHG-03"], help="groups taken to voting")
     args = ap.parse_args()
-    seed()
-    app.dependency_overrides[guard] = trusted_guard  # in this process only: the script names each actor
-    c = TestClient(app)
-    today = date.today().isoformat()
-    oid = c.post("/orders", json={
-        "federation_id": "SIM-CLF-01", "buyer": "Simulated Corporate Buyer", "product": "cloth bag",
-        "quantity": 10_000, "price_per_piece": rupees(48), "material_per_piece": rupees(18),
-        "overhead_total": rupees(20_000), "due": (date.today() + timedelta(days=21)).isoformat(),
-    }).json()["id"]
-    c.post(f"/orders/{oid}/quote", json={"daily_wage": rupees(400)})
-    c.post(f"/orders/{oid}/split", json={"today": today})
-    c.post(f"/orders/{oid}/split/approve", json={"approver": "SIM-CLF-01:office-bearer"})
-    for g in GROUPS:
-        c.post(f"/orders/{oid}/groups/{g}/split", json={"leader": f"{g}-M01", "today": today})
-    for a in c.get(f"/orders/{oid}").json()["assignments"]:
-        c.post(f"/assignments/{a['id']}/respond", json={"accept": a["proposed"]})
-    print(f"order {oid} in production; members accepted their shares")
-    if args.stage in ("voting", "deciding"):
-        for g in args.groups:
-            to_voting(c, oid, g)
-            if args.stage == "deciding":
-                almost_approved(oid, g)
+    build(args.stage, args.groups)

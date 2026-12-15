@@ -439,6 +439,9 @@ img.sample { display: block; max-width: 100%; max-height: 14rem; border: 0; bord
 .acct .row { grid-column: 1 / -1; display: flex; gap: .4rem; flex-wrap: wrap; }
 .acct .row:empty { display: none; }
 body.signed-out .drawer, body.signed-out .scrim { display: none; }
+.ro-note { margin: 1.25rem 0 0; padding: .6rem 1rem; border-radius: var(--r-small); background: var(--tint);
+  color: var(--soft); font-size: .9rem; }
+body.readonly .now .btn, body.readonly .tools .btn { display: none !important; }
 body:not(.demo-on) [data-act="play"] { display: none !important; }
 body.readonly main .btn.red, body.readonly .drawer .btn.red { display: none !important; }
 @media (max-width: 720px) { .who { display: none; } }
@@ -1259,6 +1262,8 @@ async function load() {
     if (role === "federation") { state.view = await api(`/dashboard/federation?order_id=${o.id}&day=${day()}`); federation(state.view); }
     else { state.view = await api(`/dashboard/leader?order_id=${o.id}&group_id=${encodeURIComponent(role)}&day=${day()}`); leader(state.view); }
   } catch (e) { $("#main").innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+  if (document.body.classList.contains("readonly")) $("#main").insertAdjacentHTML("afterbegin",
+    `<p class="ro-note">Read only. You can see everything here; the federation's office bearers make the changes.</p>`);
   drawPanel();
   const u = new URL(location); u.searchParams.set("order", o.id); u.searchParams.delete("as");
   if (role === "federation") u.searchParams.delete("group"); else u.searchParams.set("group", role);

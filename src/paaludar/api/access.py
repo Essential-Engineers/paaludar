@@ -180,8 +180,8 @@ POLICY: dict[str, Rule] = {
     "list_users": roles(A, OB), "create_user": roles(A, OB), "reset_password": roles(A, OB),
     "set_active": roles(A, OB),
     # reading
-    "list_orders": ANYONE, "get_order": ANYONE, "groups": ANYONE, "federations": ANYONE,
-    "leader_view": ANYONE, "federation_view": READ_FED, "order_progress": ANYONE, "delivery_report": ANYONE,
+    "list_orders": ANYONE, "get_order": READ_FED, "groups": ANYONE, "federations": ANYONE,
+    "leader_view": ANYONE, "federation_view": READ_FED, "order_progress": READ_FED, "delivery_report": ANYONE,
     "payout_report": ANYONE, "sample_photo": ANYONE, "check_photo": ANYONE, "verify": READ_FED,
     "call_schedule": READ_FED,
     # the federation: orders, splitting across groups, quality sample, delivery, money
@@ -196,12 +196,14 @@ POLICY: dict[str, Rule] = {
     "member_split": roles(L), "adjust_member_split": roles(L), "alerts_seen": roles(L), "checkin": roles(L),
     "record_absence": roles(L), "upload_photo": roles(L), "decide_quality": roles(L), "handover": roles(L),
     "prepare_payout": roles(L), "open_vote": roles(L), "resolve_dispute": roles(L), "answer_advance": roles(L),
-    # either: answers a member gave in person, moving work, her PIN and account
-    "respond": roles(OB, L), "respond_transfer": roles(OB, L), "propose_moves": roles(OB, L),
+    # whole-order reads and moves span every group, so they stay with the federation (a leader's
+    # screen is /dashboard/leader, scoped to her group)
+    # either: answers a member gave in person, her PIN and account
+    "respond": roles(OB, L), "respond_transfer": roles(OB, L), "propose_moves": roles(OB),
     "set_pin": roles(OB, L), "set_payout_account": roles(OB, L),
     # demo only: the on-screen call player answers as the member; dial-out rings a test phone
     "start_call": roles(OB, L, demo=True), "call_input": roles(OB, L, demo=True),
-    "checkin_round": roles(OB, L, demo=True), "dial": roles(OB, demo=True),
+    "checkin_round": roles(OB, demo=True), "dial": roles(OB, demo=True),
 }
 
 
