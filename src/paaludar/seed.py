@@ -1,4 +1,6 @@
-"""SIMULATED demo data: 1 federation, 4 SHGs, 40 members. Not real people.
+"""SIMULATED demo data: 1 federation, 4 tailoring SHGs (40 members) and 1 food-processing SHG (8 members).
+Not real people. The food group shows the trade filter: a bag order leaves it out, and the tailoring
+groups' numbers are the same as before it was added.
 
 Run: uv run python -m paaludar.seed
 """
@@ -18,6 +20,7 @@ FIRST_NAMES = [
     "Sarojamma", "Leela", "Chandrika", "Mamatha", "Usha", "Radha", "Sumitra", "Gowramma", "Anitha", "Meena",
     "Shilpa", "Deepa", "Sudha", "Parvathi", "Rathna", "Shwetha", "Indira", "Lalitha", "Nirmala", "Vasantha",
 ]
+FOOD_NAMES = ["Girija", "Sharada", "Prema", "Bharathi", "Kusuma", "Mangala", "Nalini", "Revathi"]
 
 # (id, name, village, pass rate bp, leader checks/day, delivered orders, base rate range, language)
 GROUPS = [
@@ -26,6 +29,9 @@ GROUPS = [
     ("SIM-SHG-03", "Durga Mahila SHG", "Bettadapura", 9200, 260, 3, (15, 22), "hi"),
     ("SIM-SHG-04", "Navachethana SHG", "Malavalli", 9000, 200, 0, (12, 20), "kn"),
 ]
+# pickles and papad, in packs a day; members of SIM-SHG-01 M02 to M04 also embroider
+FOOD_GROUP = ("SIM-SHG-05", "Annapoorna SHG", "Maddur", 9500, 500, 3, (30, 45), "kn")
+EMBROIDERERS = ("SIM-SHG-01-M02", "SIM-SHG-01-M03", "SIM-SHG-01-M04")
 
 
 def _account(i: int, n: int) -> dict:
@@ -71,6 +77,21 @@ def seed() -> None:
                 )
                 s.add(m)
             g.leader_id = f"{gid}-M01"
+        for mid in EMBROIDERERS:
+            s.get(Member, mid).trades = ["tailoring", "embroidery"]
+        # its own random numbers, so the tailoring groups' members are exactly as before
+        food = random.Random(5)
+        gid, gname, village, pass_bp, checks, delivered, (lo, hi), lang = FOOD_GROUP
+        g = Group(id=gid, federation_id=fed.id, name=gname, village=village, pass_rate_bp=pass_bp,
+                  checks_per_day=checks, delivered_orders=delivered, **_group_account(5))
+        s.add(g)
+        for i, name in enumerate(FOOD_NAMES):
+            n += 1
+            s.add(Member(id=f"{gid}-M{i + 1:02d}", group_id=gid, name=name, phone=f"+9190000{n:05d}", language=lang,
+                         upi_id=f"sim{n:02d}@testupi", declared_rate=food.randint(lo, hi) + 6,
+                         measured_rate=food.randint(lo, hi), pin_hash=sim_pin, trades=["food"],
+                         reliability_bp=food.randint(8600, 9800)))
+        g.leader_id = f"{gid}-M01"
         s.flush()
         pw = password.hash_password(DEMO_PASSWORD)
         s.add_all([
@@ -85,8 +106,9 @@ def seed() -> None:
             s.add(User(phone=leader.phone, name=f"{leader.name} (leader, {g.name})", role=Role.LEADER,
                        member_id=leader.id, password_hash=pw, created_by="seed"))
         s.flush()
-        record(s, "seed", "system", {"simulated": True, "federation": fed.id, "groups": 4, "members": n})
-    print("seeded 4 simulated SHGs, 40 simulated members, 7 dashboard accounts (password: %s)" % DEMO_PASSWORD)
+        record(s, "seed", "system", {"simulated": True, "federation": fed.id, "groups": len(GROUPS) + 1, "members": n})
+    print(f"seeded {len(GROUPS) + 1} simulated SHGs, {n} simulated members, {len(GROUPS) + 4} dashboard accounts "
+          f"(password: {DEMO_PASSWORD})")
 
 
 if __name__ == "__main__":

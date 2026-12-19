@@ -27,12 +27,14 @@ from .. import (
     dashboard,
     delivery,
     disbursements,
+    onboarding,
     payers,
     payouts,
     production,
     quality,
     scheduler,
     services,
+    trades,
 )
 from ..core.money import format_inr
 from ..db import get_session, settings
@@ -54,6 +56,7 @@ from ..telephony.bridge import Bridge
 from .access import Me, act, federation_in_scope, guard, member_in_scope, need
 from .auth import router as auth_router
 from .intake import router as intake_router
+from .onboarding import router as onboarding_router
 
 app = FastAPI(title="Paaludar", description="Bulk orders for SHG federations. Money in integer paise.",
               dependencies=[Depends(guard)],  # every route: sign-in, role and scope (api/access.py)
@@ -62,6 +65,7 @@ app = FastAPI(title="Paaludar", description="Bulk orders for SHG federations. Mo
 DB = Annotated[Session, Depends(get_session)]
 app.include_router(auth_router)
 app.include_router(intake_router)
+app.include_router(onboarding_router)
 
 
 @app.get("/healthz", include_in_schema=False)
@@ -91,6 +95,7 @@ class OrderIn(BaseModel):
     federation_id: str
     buyer: str
     product: str
+    trade: str = Field("tailoring", description="who can make it: a key of GET /trades")
     spec: dict = {}
     quantity: int = Field(gt=0)
     price_per_piece: int = Field(ge=0, description="paise")
@@ -102,6 +107,8 @@ class OrderIn(BaseModel):
 @app.post("/orders")
 def create_order(body: OrderIn, p: Me, s: DB):
     federation_in_scope(p, body.federation_id)
+    if body.trade not in trades.TRADES:
+        raise HTTPException(400, f"unknown trade {body.trade!r}")
     o = Order(**body.model_dump())
     s.add(o)
     s.flush()
@@ -185,7 +192,7 @@ def get_order(order_id: int, s: DB):
     o = _order(s, order_id)
     assignments = s.scalars(select(Assignment).where(Assignment.order_id == order_id).order_by(Assignment.member_id)).all()
     return {
-        "id": o.id, "status": o.status, "quantity": o.quantity, "reserve": o.reserve,
+        "id": o.id, "status": o.status, "quantity": o.quantity, "reserve": o.reserve, "trade": o.trade,
         "shares": [{"group": gs.group_id, "capacity": gs.capacity, "proposed": gs.proposed, "approved_by": gs.approved_by} for gs in o.shares],
         "assignments": [{"id": a.id, "member": a.member_id, "proposed": a.proposed, "accepted": a.accepted, "status": a.status} for a in assignments],
         "progress": services.group_progress(s, order_id),
@@ -232,7 +239,9 @@ def dashboard_page():
 
 @app.get("/groups")
 def groups(p: Me, s: DB):
-    return [{"id": g.id, "name": g.name, "village": g.village, "leader": g.leader_id, "members": len(g.members)}
+    return [{"id": g.id, "name": g.name, "village": g.village, "leader": g.leader_id, "members": len(g.members),
+             "pending": sum(1 for m in g.members if m.status == "pending"), "trades": onboarding.group_trades(g),
+             "federation": g.federation_id}
             for g in s.scalars(select(Group).order_by(Group.id)) if p.sees_group(s, g)]
 
 

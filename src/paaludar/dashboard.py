@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import advances, alerts, disbursements, payouts, scheduler
+from . import advances, alerts, disbursements, payouts, scheduler, trades
 from .core.money import format_inr
 from .models import (
     Absence,
@@ -43,6 +43,7 @@ def orders(s: Session) -> list[dict]:
 def _order_head(o: Order, day: date) -> dict:
     end = last_work_day(o)
     return {"id": o.id, "federation": o.federation_id, "buyer": o.buyer, "product": o.product, "quantity": o.quantity, "due": o.due,
+            "trade": o.trade, "trade_label": trades.label(o.trade),
             "status": o.status, "started_on": o.started_on, "last_work_day": end, "has_sample": o.sample_photo is not None,
             "reserve": o.reserve, "price": o.price_per_piece, "value": o.price_per_piece * o.quantity,
             "days_left": max((end - day).days, 0) if o.started_on else None,
@@ -243,7 +244,9 @@ def federation_view(s: Session, o: Order, day: date) -> dict:
                 OrderStatus.DRAFT, OrderStatus.COSTED, OrderStatus.SPLIT_PROPOSED) else None,
             "quote": _quote(s, o),
             "split": None if split is None else {"unplaced": split["unplaced"], "reserve": split["reserve"],
-                                                 "days": split["days"], "notes": split["notes"]},
+                                                 "days": split["days"], "notes": split["notes"],
+                                                 "left_out": [{"id": gid, "name": g.name if (g := s.get(Group, gid)) else gid}
+                                                              for gid in split.get("left_out", [])]},
             "buyer": {"paid": paid, "paid_inr": format_inr(paid),
                       "payments": [{"ref": bp.ref, "amount_inr": format_inr(bp.amount), "day": bp.day} for bp in payments]},
             "calls_tonight": tally,

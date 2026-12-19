@@ -485,6 +485,20 @@ img.sample { display: block; max-width: 100%; max-height: 14rem; border: 0; bord
 .acct .soft { font-size: .85rem; }
 .acct .row { grid-column: 1 / -1; display: flex; gap: .4rem; flex-wrap: wrap; }
 .acct .row:empty { display: none; }
+/* groups and members: the long forms run in two columns */
+dialog.wide { width: min(46rem, calc(100vw - 2rem)); }
+dialog form.grid { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem 1rem; max-height: 70vh; overflow: auto; padding-right: .2rem; }
+dialog form.grid > .full, dialog form.grid > .row { grid-column: 1 / -1; }
+@media (max-width: 560px) { dialog form.grid { grid-template-columns: 1fr; } }
+.part { grid-column: 1 / -1; font-size: 1rem; font-weight: 700; color: var(--ink); margin-top: .35rem; }
+.checks { display: flex; flex-wrap: wrap; gap: .4rem 1rem; border: 0; padding: 0; margin: 0; }
+.checks legend { font-size: .88rem; font-weight: 600; color: var(--soft); margin-bottom: .35rem; padding: 0; }
+.checks label, .consent { display: flex; align-items: center; gap: .45rem; font-size: .95rem; font-weight: 400; color: var(--ink); }
+.checks input, .consent input { width: 1.1rem; height: 1.1rem; accent-color: var(--ink); flex: none; }
+.consent { align-items: flex-start; padding: .75rem .9rem; border-radius: var(--r-small); background: var(--tint); line-height: 1.4; }
+.consent input { margin-top: .15rem; }
+.acct .chips { display: flex; gap: .3rem; flex-wrap: wrap; margin-top: .3rem; }
+.split-out { margin-top: .6rem; }
 body.signed-out .drawer, body.signed-out .scrim { display: none; }
 .ro-note { margin: 1.25rem 0 0; padding: .6rem 1rem; border-radius: var(--r-small); background: var(--tint);
   color: var(--soft); font-size: .9rem; }
@@ -529,6 +543,7 @@ body.readonly .door.act em, body.readonly .alert .btn { display: none; }
       <label class="vh" for="order">Order</label><select id="order"></select>
       <span class="grp" id="grp-wrap" hidden><label class="vh" for="grp">Group</label><select id="grp"></select></span>
       <button class="btn" id="new" hidden>New order</button>
+      <button class="btn quiet" id="shgs" hidden>Groups</button>
       <button class="btn quiet" id="users" hidden>Accounts</button>
       <span class="who" id="who"></span>
       <button class="btn link" id="signout">Sign out</button>
@@ -546,7 +561,7 @@ body.readonly .door.act em, body.readonly .alert .btn { display: none; }
 <script>
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const state = { orders: [], groups: [], feds: [], view: null, sel: null, me: null, csrf: "" };
+const state = { orders: [], groups: [], feds: [], trades: [], view: null, sel: null, me: null, csrf: "" };
 
 async function reply(r) {
   const data = await r.json().catch(() => ({}));
@@ -577,19 +592,24 @@ async function act(fn, ok) {
   catch (e) { toast(e.message, true); }
 }
 
-function ask({ title, sub = "", fields, submit, busy, done, onSubmit }) {
+// every use of the one dialog starts from its plain look; phone, wide and grid are added after
+function plainDlg() { $("#dlg").classList.remove("phone", "wide"); $("#dlg-form").classList.remove("grid"); }
+
+function ask({ title, sub = "", fields, submit, busy, done, onSubmit, wide = false, after }) {
   const d = $("#dlg");
   $("#dlg-title").textContent = title; $("#dlg-sub").textContent = sub;
   const f = $("#dlg-form");
-  f.innerHTML = fields.map(x => `<label class="field">${esc(x.label)}${x.html}</label>`).join("") +
+  plainDlg(); d.classList.toggle("wide", wide); f.classList.toggle("grid", wide);
+  f.innerHTML = fields.map(x => x.raw ? x.raw
+    : `<label class="field${x.full ? " full" : ""}">${esc(x.label)}${x.html}</label>`).join("") +
     `<div class="row"><button class="btn quiet" value="cancel" formnovalidate>Cancel</button>
      <button class="btn" value="ok">${esc(submit)}</button></div>`;
   f.onsubmit = async e => {
     if (e.submitter?.value !== "ok") return;
     e.preventDefault();
-    const data = Object.fromEntries(new FormData(f)), b = e.submitter;
+    const fd = new FormData(f), data = Object.fromEntries(fd), b = e.submitter;
     b.disabled = true; if (busy) b.textContent = busy;
-    try { await onSubmit(data); d.close(); toast(done || submit.replace(/^Save /, "Saved ").replace(/^Record /, "Recorded ")); await load(); }
+    try { await onSubmit(data, fd); d.close(); toast(done || submit.replace(/^Save /, "Saved ").replace(/^Record /, "Recorded ")); await load(); after?.(); }
     catch (err) { toast(err.message, true); }
     finally { b.disabled = false; b.textContent = submit; }
   };
@@ -610,7 +630,7 @@ const LANG = { kn: "Kannada", hi: "Hindi", en: "English" };
 
 function phone(m, call, orderId) {
   const d = $("#dlg"), own = m.language;
-  d.classList.add("phone");
+  plainDlg(); d.classList.add("phone");
   $("#dlg-title").textContent = `${m.name}: ${FLOW[call.flow]}`;
   $("#dlg-sub").textContent = "What her phone says, played here through the same call. Press keys or type what she says.";
   const f = $("#dlg-form");
@@ -703,6 +723,7 @@ function prog(made, committed, expected) {
 /* A plain dialog for things that are not a single form: lists, a result to copy, a file. */
 function sheet(title, sub, html, bind) {
   const d = $("#dlg"), f = $("#dlg-form");
+  plainDlg();
   $("#dlg-title").textContent = title; $("#dlg-sub").textContent = sub;
   f.innerHTML = html + `<div class="row"><button class="btn" value="cancel" formnovalidate>Close</button></div>`;
   f.onsubmit = null;
@@ -1050,7 +1071,8 @@ function fedBefore(v) {
         <td class="num" data-l="Can make">${n(g.capacity)}</td><td class="num" data-l="Share"><b>${n(g.share)}</b></td></tr>`).join("")}</tbody></table>
       <p class="note">Reserve kept back: ${n(v.split.reserve)} pieces.${v.split.unplaced ? ` <span class="bad">${n(v.split.unplaced)} pieces could not
         be placed: the groups can't make the whole order in time.</span>` : ""}</p>
-      ${v.split.notes.length ? `<ul class="flags">${v.split.notes.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</section>`;
+      ${v.split.notes.length ? `<ul class="flags">${v.split.notes.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      ${v.split.left_out?.length ? `<p class="note split-out">Only groups with active members in ${esc(v.order.trade_label.toLowerCase())} are in the split.</p>` : ""}</section>`;
 }
 
 function gcard(v, g) {
@@ -1074,7 +1096,7 @@ function federation(v) {
   const paid = v.buyer.paid, pct = o.value ? Math.min(100, paid / o.value * 100) : 0;
   let h = `<div class="hello" id="top"><p class="kick">${greet()}, ${esc(firstName())}</p><h1>${esc(cap(o.product))} for ${esc(o.buyer)}</h1>
     <p class="meta">${n(o.quantity)} pieces at Rs ${esc(o.price_inr)}, due ${fmtDate(o.due)}${o.days_left != null ? `, ${o.days_left} working days left` : ""}${
-    gs.length ? `, split across ${gs.length} groups` : ""}.</p></div>`;
+    gs.length ? `, split across ${gs.length} groups` : ""}.${o.trade_label ? ` <span class="chip">${esc(o.trade_label)}</span>` : ""}</p></div>`;
   if (v.stage) h += thread(v.steps, v.stage.step) + fedBefore(v);
   else {
     const q = queue(v), first = q[0], counts = {};
@@ -1332,6 +1354,11 @@ function draft(fed, res, src) {
       : f.quote ? `From "${esc(f.quote)}"` : "";
     html += `<div class="field${bad ? " flag" : ""}"><label for="f-${key}">${label}</label>${input}
       <span class="note${bad ? " bad" : ""}" id="w-${key}">${why}</span></div>`;
+    if (key === "product") html += `<div class="field"><label for="f-trade">Who can make it</label>
+      <select id="f-trade" name="trade" required aria-describedby="w-trade"><option value="">Choose a trade</option>${state.trades.map(x =>
+        `<option value="${esc(x.id)}"${x.id === dr.trade ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select>
+      <span class="note" id="w-trade">${dr.trade ? "Guessed from the product's words. Only groups with members in this trade get a share."
+        : "Only groups with members in this trade get a share."}</span></div>`;
   }
   const dropped = (res?.spec || []).filter(x => !x.found_in_source);
   html += `<fieldset class="spec"><legend>Specification</legend><div id="spec-rows">${Object.entries(dr.spec || {})
@@ -1346,6 +1373,14 @@ function draft(fed, res, src) {
   const rows = $("#spec-rows");
   $("#add-spec").onclick = () => { rows.insertAdjacentHTML("beforeend", specRow()); rows.lastElementChild.querySelector("input").focus(); };
   rows.onclick = e => { if (e.target.matches("[data-drop]")) e.target.closest(".spec-row").remove(); };
+  let guessed = !!dr.trade;  // a trade the office bearer picked herself is never replaced
+  $("#f-trade").onchange = () => { guessed = false; };
+  $("#f-product").addEventListener("change", async () => {
+    if ($("#f-trade").value && !guessed) return;
+    const g = await api(`/trades/guess?product=${encodeURIComponent($("#f-product").value)}`).catch(() => null);
+    if (g?.trade) { $("#f-trade").value = g.trade; guessed = true;
+      $("#w-trade").textContent = "Guessed from the product's words. Only groups with members in this trade get a share."; }
+  });
   $("#order-form").onsubmit = async e => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
@@ -1353,7 +1388,7 @@ function draft(fed, res, src) {
       .map(i => i.value.trim())).filter(([n, x]) => n && x));
     try {
       const o = await api("/orders", { method: "POST", body: { federation_id: fed, buyer: d.buyer.trim(),
-        product: d.product.trim(), spec, quantity: +d.quantity, price_per_piece: paise(d.price_per_piece),
+        product: d.product.trim(), trade: d.trade, spec, quantity: +d.quantity, price_per_piece: paise(d.price_per_piece),
         material_per_piece: paise(d.material_per_piece), overhead_total: paise(d.overhead_total), due: d.due } });
       state.orders = await api("/orders"); fillOrders(); $("#order").value = o.id; fillRoles();
       toast(`Saved order #${o.id}`); await load();
@@ -1367,9 +1402,13 @@ async function load() {
   const o = order();
   if (!o) {
     const ob = state.me?.user.role === "office_bearer";
+    const lead = state.me?.user.role === "leader" && state.me.groups.length;
     $("#main").innerHTML = `<div class="empty"><p>${ob ? "No orders yet." : "No orders for you to see yet."}</p>
-      ${ob ? `<button class="btn red" id="first">New order</button>` : ""}</div>`;
+      ${ob ? `<button class="btn red" id="first">New order</button>` : ""}
+      ${lead ? `<p class="soft">Add your group's members now, so the next order can count them.</p>
+        <button class="btn red" id="first-m">Your group's members</button>` : ""}</div>`;
     if (ob) $("#first").onclick = () => newOrder();
+    if (lead) $("#first-m").onclick = () => $("#shgs").click();
     return;
   }
   const fresh = await api("/orders").catch(() => null);  // a split adds leaders to the picker
@@ -1494,10 +1533,12 @@ async function start() {
   $("#who").innerHTML = `<b>${esc(me.user.name)}</b><span>${esc(ROLE[role])}</span>`;
   $("#new").hidden = role !== "office_bearer";
   $("#users").hidden = !["admin", "office_bearer"].includes(role);
+  $("#shgs").hidden = false; $("#shgs").textContent = role === "leader" ? "My group" : "Groups";
   const q = new URL(location).searchParams;
   $("#day").value = (me.demo && q.get("day")) || todayIndia();
   $("#main").innerHTML = `<p class="empty">Loading</p>`;
-  [state.orders, state.groups, state.feds] = await Promise.all([api("/orders"), api("/groups"), api("/federations")]);
+  [state.orders, state.groups, state.feds, state.trades] = await Promise.all([api("/orders"), api("/groups"), api("/federations"),
+    api("/trades").catch(() => [])]);  // an older server has no trades: the rest of the page still works
   fillOrders();
   if (state.orders.some(o => String(o.id) === q.get("order"))) $("#order").value = q.get("order");
   fillRoles();
@@ -1510,7 +1551,7 @@ async function accounts() {
   let users;
   try { users = await api("/users"); } catch (e) { return toast(e.message, true); }
   const me = state.me, d = $("#dlg"), f = $("#dlg-form");
-  d.classList.remove("phone");
+  plainDlg();
   $("#dlg-title").textContent = "Accounts";
   $("#dlg-sub").textContent = (me.user.role === "admin" ? "Everyone who signs in to the dashboard."
     : `Who signs in for ${me.user.federation?.name || "your federation"}.`) + " Members have no accounts: they use their calls and PIN.";
@@ -1557,8 +1598,127 @@ function addAccount() {
       member_id: x.role === "leader" ? x.member_id || null : null, federation_id: x.federation_id || null, password: x.password } }) });
 }
 
+/* ---------- groups and members: who is in Paaludar, what they make, and adding them ---------- */
+const tradeName = id => (state.trades.find(x => x.id === id) || {}).label || id;
+const tradeChips = ts => ts.length ? ts.map(x => `<span class="chip">${esc(tradeName(x))}</span>`).join("")
+  : `<span class="chip bad">No active members yet</span>`;
+const tradeChecks = legend => ({ raw: `<fieldset class="checks full"><legend>${esc(legend)}</legend>${state.trades.map(x =>
+  `<label><input type="checkbox" name="trades" value="${esc(x.id)}"> ${esc(x.label)}</label>`).join("")}</fieldset>` });
+const LANGS = `<select name="language"><option value="kn">Kannada</option><option value="hi">Hindi</option></select>`;
+const consentPart = who => ({ raw: `<label class="consent full"><input type="checkbox" name="consent" value="yes" required>
+  <span>${esc(who)} heard the consent notice read out in her language: Paaludar keeps her name, phone number, LokOS ID, what she makes
+  and where she is paid, to give her work and pay her, and she can ask for it to be removed. She agreed.</span></label>` });
+const memberFields = (prefix = "") => [
+  { label: `${prefix}LokOS member ID`, html: `<input name="id" required maxlength="40" autocomplete="off" placeholder="from her LokOS record">` },
+  { label: `${prefix}Name`, html: `<input name="name" required maxlength="80" autocomplete="off">` },
+  { label: "Phone she answers (a basic phone is enough)", html: `<input name="phone" type="tel" inputmode="tel" required autocomplete="off" placeholder="98450 12345">` },
+  { label: "Language for her calls", html: LANGS },
+  tradeChecks("What she can make (tick every one)"),
+  { label: "Pieces (or packs) a day she says she makes", html: `<input name="declared_rate" type="number" min="1" max="500" required>` },
+];
+const memberBody = (x, fd) => ({ id: x.id.trim(), name: x.name.trim(), phone: x.phone.trim(), language: x.language,
+  trades: fd.getAll("trades"), declared_rate: +x.declared_rate, consent: x.consent === "yes" });
+
+function listDialog(title, sub, html, bind) {
+  const d = $("#dlg"), f = $("#dlg-form");
+  plainDlg(); d.classList.add("wide");
+  $("#dlg-title").textContent = title; $("#dlg-sub").textContent = sub;
+  f.onsubmit = null; f.innerHTML = html; bind(f);
+  if (!d.open) d.showModal();
+}
+
+async function shgs() {
+  try { state.groups = await api("/groups"); } catch (e) { return toast(e.message, true); }
+  const ob = state.me.user.role === "office_bearer";
+  listDialog("Groups", `The SHGs of ${state.me.user.federation?.name || "your federation"} and what their members make.
+    An order goes only to groups with active members in its trade.`,
+    `<div class="accounts">${state.groups.map(g => `<div class="acct"><div><b>${esc(g.name)}</b>
+        <span class="soft">${esc(g.id)}, ${esc(g.village)}. ${g.members} ${g.members === 1 ? "member" : "members"}${g.pending ? `, ${g.pending} waiting for a PIN` : ""}</span>
+        <span class="chips">${tradeChips(g.trades)}</span></div>
+        <button class="btn quiet" type="button" data-g="${esc(g.id)}">Members</button></div>`).join("") || `<p class="soft">No groups yet.</p>`}</div>
+     <div class="row"><button class="btn quiet" value="cancel" formnovalidate>Close</button>
+       ${ob ? `<button class="btn red" type="button" id="shg-add">Add SHG</button>` : ""}</div>`,
+    f => { f.querySelectorAll("[data-g]").forEach(b => b.onclick = () => members(b.dataset.g));
+      if (ob) f.querySelector("#shg-add").onclick = addGroup; });
+}
+
+async function members(gid) {
+  let v;
+  try { v = await api(`/groups/${encodeURIComponent(gid)}/members`); } catch (e) { return toast(e.message, true); }
+  const g = v.group, role = state.me.user.role, leads = role === "leader";
+  const st = m => m.status === "pending" ? `<span class="chip bad">Waiting for her PIN</span>`
+    : m.pin_locked ? `<span class="chip bad">PIN locked</span>` : `<span class="chip good">Active</span>`;
+  const rate = m => m.measured_rate != null ? `${m.measured_rate} a day, measured` : `says ${m.declared_rate} a day (counted as ${m.rate} until measured)`;
+  listDialog(g.name, `${g.id}, ${g.village}. ${g.delivered_orders < 2 ? "A new group: its first orders give it a smaller, safer share. " : ""}`
+    + (leads ? "Add each member at the group meeting, with her there." : "Members are added by their group leader."),
+    `<div class="accounts">${v.members.map(m => `<div class="acct"><div><b>${esc(m.name)}${m.is_leader ? " (leader)" : ""}</b>
+        <span class="soft">${esc(m.id)}. ${esc(LANG[m.language])} calls, phone ${esc(m.phone)}. ${esc(cap(rate(m)))}. ${m.paid_to ? `Paid to ${esc(m.paid_to)}` : "No payout account yet"}.</span>
+        <span class="chips">${m.trades.map(x => `<span class="chip">${esc(tradeName(x))}</span>`).join("")}</span></div>${st(m)}
+        ${leads && m.status === "pending" ? `<div class="row"><button class="btn quiet" type="button" data-pin="${esc(m.id)}">${
+          m.id === state.me.user.member_id ? "Set your own PIN" : "Set her PIN with her"}</button></div>` : ""}
+      </div>`).join("")}</div>
+     <div class="row">${role !== "leader" ? `<button class="btn quiet" type="button" id="m-back">All groups</button>` : ""}
+       <button class="btn quiet" value="cancel" formnovalidate>Close</button>
+       ${leads ? `<button class="btn red" type="button" id="m-add">Add member</button>` : ""}</div>`,
+    f => {
+      f.querySelector("#m-back")?.addEventListener("click", shgs);
+      if (leads) f.querySelector("#m-add").onclick = () => addMember(g);
+      f.querySelectorAll("[data-pin]").forEach(b => b.onclick = () => { const m = v.members.find(x => x.id === b.dataset.pin),
+        own = m.id === state.me.user.member_id; ask({
+        title: own ? "Your PIN" : `${m.name}'s PIN`, sub: own ? "Four digits only you know. You key it before every statement and vote."
+          : "Hand her the phone and let her key it herself: four digits only she knows. She keys it before every statement and vote.",
+        fields: [{ label: "Her PIN", html: `<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off">` }],
+        submit: "Set PIN", done: own ? "You are active: you can now be given work" : `${m.name} is active: she can now be given work`,
+        after: () => members(g.id),
+        onSubmit: x => api(`/members/${encodeURIComponent(m.id)}/pin`, { method: "POST", body: { pin: x.pin } }) }); });
+    });
+}
+
+function addMember(g) {
+  ask({ title: `Add a member to ${g.name}`, wide: true,
+    sub: "With her at the group meeting. She gets no work until she has set her PIN.",
+    fields: [...memberFields(),
+      { label: "Her UPI ID (optional)", html: `<input name="upi_id" autocomplete="off" placeholder="name@bank">` },
+      { label: "Or her bank account number (optional)", html: `<input name="bank_account" inputmode="numeric" autocomplete="off">` },
+      { label: "Bank IFSC, with the account", html: `<input name="ifsc" autocomplete="off" maxlength="11">` },
+      consentPart("She")],
+    submit: "Add member", done: "Member added. Set her PIN with her next.", after: () => members(g.id),
+    onSubmit: async (x, fd) => {
+      if (!fd.getAll("trades").length) throw new Error("Tick at least one thing she can make.");
+      await api(`/groups/${encodeURIComponent(g.id)}/members`, { method: "POST", body: { ...memberBody(x, fd),
+        upi_id: x.upi_id.trim() || null, bank_account: x.bank_account.trim() || null, ifsc: x.ifsc.trim() || null } });
+    } });
+}
+
+function addGroup() {
+  ask({ title: "Add an SHG", wide: true,
+    sub: "IDs come from LokOS, so no group or member is entered twice. The leader is the group's first member; she adds the rest from her own sign-in.",
+    fields: [
+      { label: "SHG's LokOS ID", html: `<input name="gid" required maxlength="40" autocomplete="off">` },
+      { label: "SHG's name", html: `<input name="gname" required maxlength="80" autocomplete="off">` },
+      { label: "Village", html: `<input name="village" required maxlength="80" autocomplete="off">` },
+      { label: "Pieces the leader can check and pack a day (optional)", html: `<input name="checks" type="number" min="1" max="5000">` },
+      { label: "Group's bank account, for its group fund (optional)", html: `<input name="gbank" inputmode="numeric" autocomplete="off">` },
+      { label: "Group's bank IFSC", html: `<input name="gifsc" autocomplete="off" maxlength="11">` },
+      { raw: `<p class="part">The leader</p>` },
+      ...memberFields("Leader's "),
+      { label: "Temporary password for her dashboard sign-in, 8 characters or more", html: `<input name="password" minlength="8" required autocomplete="off">`, full: true },
+      consentPart("The leader")],
+    submit: "Add SHG", done: "SHG added. Give the leader her phone number and temporary password to sign in.", after: shgs,
+    onSubmit: async (x, fd) => {
+      if (!fd.getAll("trades").length) throw new Error("Tick at least one thing the leader can make.");
+      await api("/groups", { method: "POST", body: { federation_id: state.me.user.federation.id, id: x.gid.trim(), name: x.gname.trim(),
+        village: x.village.trim(), checks_per_day: x.checks ? +x.checks : null, bank_account: x.gbank.trim() || null,
+        ifsc: x.gifsc.trim() || null, leader: memberBody(x, fd), leader_password: x.password } });
+      state.groups = await api("/groups");
+      if (state.me.demo) fillSwitch();  // her new account, for the demo switcher
+    } });
+}
+
 $("#new").onclick = () => { closePanel(); newOrder(); };
 $("#users").onclick = () => { closePanel(); accounts(); };
+$("#shgs").onclick = () => { closePanel(); state.me.user.role === "leader" && state.me.groups.length === 1
+  ? members(state.me.groups[0].id) : shgs(); };
 $("#signout").onclick = signOut;
 $("#order").onchange = () => { fillRoles(); load(); };
 $("#grp").onchange = load; $("#day").onchange = load;

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from . import lyzr
+from . import lyzr, trades
 from .core import guard
 from .core.money import rupees
 from .db import settings
@@ -252,6 +252,7 @@ def read_order(s: Session, federation_id: str, text: str, kind: str, today: date
         "federation_id": federation_id,
         "buyer": fields["buyer"]["value"] if ok("buyer") else None,
         "product": fields["product"]["value"] if ok("product") else None,
+        "trade": trades.guess(fields["product"]["value"]) if ok("product") else None,  # a guess from its words
         "spec": {x["name"]: x["value"] for x in spec if x["found_in_source"] and x["name"]},
         "quantity": fields["quantity"]["value"] if ok("quantity") else None,
         "price_per_piece": fields["price_per_piece_rupees"].get("paise") if ok("price_per_piece_rupees") else None,

@@ -50,9 +50,14 @@ class Member(Base):
     pin_hash: Mapped[str | None]
     pin_set_by: Mapped[str | None]  # who set the current PIN; None for the seed
     pin_failures: Mapped[int] = mapped_column(default=0)  # wrong PINs since the last right one
-    declared_rate: Mapped[int]  # pieces/day she said at onboarding
+    declared_rate: Mapped[int]  # pieces/day she said at onboarding, in her main trade (the first)
     measured_rate: Mapped[int | None]  # pieces/day from trial batch and real orders
     reliability_bp: Mapped[int] = mapped_column(default=9000)
+    # What she can make (trades.TRADES keys). An order goes only to members whose list has its trade.
+    trades: Mapped[list] = mapped_column(JSON, default=lambda: ["tailoring"], server_default=text("'[\"tailoring\"]'"))
+    # pending: added, but no PIN yet, so she can neither hear her statement nor vote; she gets no work
+    # until her PIN is set (payouts.set_pin makes her active)
+    status: Mapped[str] = mapped_column(default="active", server_default="active")
     group: Mapped[Group] = relationship(back_populates="members")
 
 
@@ -72,6 +77,7 @@ class Order(Base):
     federation_id: Mapped[str] = mapped_column(ForeignKey("federations.id"))
     buyer: Mapped[str]
     product: Mapped[str]
+    trade: Mapped[str] = mapped_column(default="tailoring", server_default="tailoring")  # who can make it
     spec: Mapped[dict] = mapped_column(JSON, default=dict)
     quantity: Mapped[int]
     price_per_piece: Mapped[int] = mapped_column(BigInteger)

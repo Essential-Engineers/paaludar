@@ -9,7 +9,7 @@ Tech4Bharat GAVS Hackathon, problem 8.1, Agentic AI track. Prototype round close
 docker compose up -d                      # Postgres on 127.0.0.1:5442
 cp .env.example .env                      # PAALUDAR_DEMO=1 for the demo
 uv sync
-uv run python scripts/demo_setup.py       # SIMULATED: 1 federation, 4 SHGs, 40 members, an order, demo accounts
+uv run python scripts/demo_setup.py       # SIMULATED: 1 federation, 5 SHGs (4 tailoring, 1 food), 48 members, an order, demo accounts
 uv run uvicorn paaludar.api.main:app --port 8102
 ```
 

@@ -10,6 +10,7 @@ from statistics import median
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
+from . import trades
 from .core import allocation, capacity, costing, ledger
 from .models import (
     Assignment,
@@ -63,9 +64,18 @@ def member_cap(m: Member, days: int) -> capacity.MemberCapacity:
     return capacity.MemberCapacity(m.id, member_rate(m), days, m.reliability_bp)
 
 
-def group_cap(g: Group, days: int) -> int:
+def works_on(m: Member, trade: str) -> bool:
+    """She can be given work on an order of this trade: it is one of hers and she is active."""
+    return m.status == "active" and trade in (m.trades or [])
+
+
+def makers(g: Group, trade: str) -> list[Member]:
+    return [m for m in g.members if works_on(m, trade)]
+
+
+def group_cap(g: Group, days: int, trade: str = "tailoring") -> int:
     bottleneck = None if g.checks_per_day is None else g.checks_per_day * days
-    gc = capacity.GroupCapacity(g.id, tuple(member_cap(m, days) for m in g.members), g.pass_rate_bp, bottleneck)
+    gc = capacity.GroupCapacity(g.id, tuple(member_cap(m, days) for m in makers(g, trade)), g.pass_rate_bp, bottleneck)
     return capacity.group_pieces(gc)
 
 
@@ -74,11 +84,10 @@ def group_cap(g: Group, days: int) -> int:
 def quote(s: Session, order: Order, daily_wage: int, margin_bp: int) -> costing.Quote:
     if order.status not in (OrderStatus.DRAFT, OrderStatus.COSTED):
         raise WorkflowError(f"order is {order.status}; it was costed before the split")
-    members = s.scalars(
-        select(Member).join(Group).where(Group.federation_id == order.federation_id)
-    ).all()
+    members = [m for m in s.scalars(select(Member).join(Group).where(Group.federation_id == order.federation_id))
+               if works_on(m, order.trade)]
     if not members:
-        raise WorkflowError("federation has no members")
+        raise WorkflowError(f"no active member of this federation does {trades.label(order.trade).lower()}")
     inputs = costing.CostInputs(
         quantity=order.quantity,
         material_per_piece=order.material_per_piece,
@@ -99,9 +108,15 @@ def propose_group_split(s: Session, order: Order, today: date | None = None) -> 
     if order.status not in (OrderStatus.COSTED, OrderStatus.SPLIT_PROPOSED):
         raise WorkflowError(f"order is {order.status}; cost it first")
     days = days_free(order, today)
-    groups = s.scalars(select(Group).where(Group.federation_id == order.federation_id).order_by(Group.id)).all()
-    inputs = [allocation.GroupInput(g.id, group_cap(g, days), g.delivered_orders < NEW_GROUP_ORDERS) for g in groups]
+    every = s.scalars(select(Group).where(Group.federation_id == order.federation_id).order_by(Group.id)).all()
+    groups = [g for g in every if makers(g, order.trade)]
+    left_out = [g for g in every if not makers(g, order.trade)]
+    if not groups:
+        raise WorkflowError(f"no group in this federation has an active member who does {trades.label(order.trade).lower()}")
+    inputs = [allocation.GroupInput(g.id, group_cap(g, days, order.trade), g.delivered_orders < NEW_GROUP_ORDERS)
+              for g in groups]
     split = allocation.split_order(order.quantity, inputs)
+    split.notes += [f"{g.name} left out: no active member does {trades.label(order.trade).lower()}" for g in left_out]
     for gs in list(order.shares):
         s.delete(gs)
     s.flush()
@@ -112,6 +127,7 @@ def propose_group_split(s: Session, order: Order, today: date | None = None) -> 
     record(s, "order.split_proposed", "system", {
         "order": order.id, "days": days, "shares": split.shares,
         "reserve": split.reserve, "unplaced": split.unplaced, "notes": split.notes,
+        "trade": order.trade, "left_out": [g.id for g in left_out],
     })
     s.flush()
     s.refresh(order)
@@ -144,7 +160,7 @@ def propose_member_split(s: Session, order: Order, group_id: str, leader: str, t
     if answered:
         raise WorkflowError(f"{len(answered)} members have answered; change numbers by moving work instead")
     days = days_free(order, today)
-    caps = {m.id: capacity.member_pieces(member_cap(m, days)) for m in group.members}
+    caps = {m.id: capacity.member_pieces(member_cap(m, days)) for m in makers(group, order.trade)}
     # Members make extra to cover the group's expected rejects.
     target = -(-share.proposed * 10_000 // group.pass_rate_bp)
     shares, unplaced = allocation.capped_split(target, caps)

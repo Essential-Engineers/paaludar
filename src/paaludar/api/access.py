@@ -183,7 +183,10 @@ POLICY: dict[str, Rule] = {
     "list_orders": ANYONE, "get_order": READ_FED, "groups": ANYONE, "federations": ANYONE,
     "leader_view": ANYONE, "federation_view": READ_FED, "order_progress": READ_FED, "delivery_report": ANYONE,
     "payout_report": ANYONE, "sample_photo": ANYONE, "check_photo": ANYONE, "verify": READ_FED,
-    "call_schedule": READ_FED,
+    "call_schedule": READ_FED, "list_trades": ANYONE, "guess_trade": ANYONE,
+    "group_members": ANYONE,
+    # onboarding: the federation adds an SHG with its leader; the leader adds her members
+    "add_group": roles(OB), "add_member": roles(L),
     # the federation: orders, splitting across groups, quality sample, delivery, money
     "create_order": roles(OB), "quote": roles(OB), "propose_split": roles(OB), "approve_split": roles(OB),
     "read_text": roles(OB), "read_voice": roles(OB), "read_photo": roles(OB),

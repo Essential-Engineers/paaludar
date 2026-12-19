@@ -121,6 +121,9 @@ def set_pin(s: Session, member: Member, new_pin: str, actor: str) -> None:
         raise WorkflowError(str(e)) from e
     member.pin_failures, member.pin_set_by = 0, actor
     record(s, "pin.set", actor, {"member": member.id})
+    if member.status == "pending":  # she joined without a PIN; with one she can hear her statement and vote
+        member.status = "active"
+        record(s, "member.activated", actor, {"member": member.id})
     if actor != member.id and member.pending_by == actor:
         member.pending_upi_id = member.pending_bank_account = member.pending_bank_ifsc = member.pending_by = None
         record(s, "member.payout_account_dropped", actor, {"member": member.id, "reason": "proposer set her PIN"})
