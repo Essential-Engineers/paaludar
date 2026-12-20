@@ -65,6 +65,18 @@
 - Only allowlisted numbers can be dialled.
 - Uploads are limited to 10 MB.
 
+**Buyer tracking links** (`buyer_view.py`)
+- An office bearer creates a link for one order; only the SHA-256 of its random token is stored, and the
+  token never goes into the event log. The token sits after `#`, so browsers never send it to the server
+  in the URL or in a Referer header; the page posts it to `/track/view`.
+- A link expires (90 days by default) and can be switched off; revoked, expired and unknown tokens all
+  return the same 404.
+- The view is a fixed list of fields: the order, its stage, progress, the buyer's own receipts and
+  payments, and counts of women and SHGs. No names, villages, members' pay, costs, wage, margin or reserve.
+  `tests/test_buyer_link.py` fails if the list grows.
+- The page is separate from the dashboard (`web/buyer.html`), sets no cookies, and is served with
+  `no-store`, `no-referrer` and `noindex`.
+
 ## Known gaps, in order
 
 | # | Gap | Fix | Before |

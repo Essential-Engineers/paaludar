@@ -15,7 +15,8 @@ from fastapi import (
     UploadFile,
     WebSocket,
 )
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -24,6 +25,7 @@ from .. import (
     advances,
     alerts,
     buyer_update,
+    buyer_view,
     calls,
     dashboard,
     delivery,
@@ -43,6 +45,7 @@ from ..core.schedule import IST
 from ..db import get_session, settings
 from ..models import (
     Assignment,
+    BuyerLink,
     Call,
     Federation,
     Group,
@@ -693,6 +696,59 @@ def draft_buyer_update(order_id: int, body: BuyerUpdateIn, s: DB):
     """A progress update for the buyer, from the logged numbers. Nothing is sent: the office bearer
     reads it, edits it if she wants, and sends it herself."""
     return _run(s, buyer_update.draft, _order(s, order_id), body.day, body.language)
+
+
+# ---- the buyer's private tracking link (buyer_view.py) ----
+
+class BuyerLinkIn(BaseModel):
+    days: int = Field(buyer_view.DEFAULT_DAYS, ge=1, le=buyer_view.MAX_DAYS, description="how long the link works")
+
+
+@app.post("/orders/{order_id}/buyer-links")
+def create_buyer_link(order_id: int, body: BuyerLinkIn, p: Me, s: DB):
+    """A private, read-only tracking link for the buyer. The token is in this response only: send the
+    buyer the whole link. The token sits after '#', so browsers never send it to the server in the URL."""
+    link, token = _run(s, buyer_view.create, _order(s, order_id), act(p), body.days)
+    return {"id": link.id, "path": f"/track#{token}", "expires_at": link.expires_at}
+
+
+@app.get("/orders/{order_id}/buyer-links")
+def list_buyer_links(order_id: int, s: DB):
+    return buyer_view.links(s, _order(s, order_id))
+
+
+@app.post("/orders/{order_id}/buyer-links/{link_id}/revoke")
+def revoke_buyer_link(order_id: int, link_id: int, p: Me, s: DB):
+    link = s.get(BuyerLink, link_id)
+    if link is None or link.order_id != order_id:
+        raise HTTPException(404, "link not found")
+    _run(s, buyer_view.revoke, link, act(p))
+    return {"id": link.id, "active": False}
+
+
+PRIVATE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow",
+           "X-Frame-Options": "DENY"}
+
+
+@app.get("/track", response_class=HTMLResponse, include_in_schema=False)
+def track_page():
+    """The buyer's tracking page. It reads the token from the link's '#' part and asks /track/view."""
+    return HTMLResponse((Path(__file__).parent.parent / "web" / "buyer.html").read_text(), headers=PRIVATE)
+
+
+class TrackIn(BaseModel):
+    token: str = Field(max_length=200)
+
+
+@app.post("/track/view")
+def track_view(body: TrackIn, s: DB):
+    """One order, as its buyer may see it (buyer_view.view). Revoked, expired and unknown links all 404."""
+    o = buyer_view.resolve(s, body.token)
+    if o is None:
+        raise HTTPException(404, "This link is not active. Ask the federation for a new one.")
+    out = buyer_view.view(s, o, datetime.now(IST).date())
+    s.commit()  # when the buyer last looked
+    return JSONResponse(jsonable_encoder(out), headers=PRIVATE)
 
 
 @app.post("/orders/{order_id}/groups/{group_id}/payout/retry-fund")

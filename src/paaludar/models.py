@@ -446,6 +446,22 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class BuyerLink(Base):
+    """A private, read-only tracking link for one order, sent to its buyer. Only the SHA-256 of the
+    token is stored; the token itself is shown once, to the office bearer who creates it."""
+
+    __tablename__ = "buyer_links"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String, unique=True)
+    created_by: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_by: Mapped[str | None]
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # when the buyer last opened it
+
+
 class LoginSession(Base):
     """A signed-in browser. The cookie holds a random token; only its SHA-256 is stored here."""
 

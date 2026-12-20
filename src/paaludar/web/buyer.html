@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Order tracking · Paaludar</title>
+<style>
+:root {
+  --serif: Georgia, "Times New Roman", serif;
+  --bg:#faf6ee; --surface:#fffaf2; --ink:#352719; --soft:#705f4c; --line:#dbd0be; --line-strong:#998060; --tint:#f1e8da;
+  --act:#a0371b; --green:#436046; --green-tint:#e8eddf; --amber:#874c14; --amber-tint:#f6e8cc;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.55; font-size: 1rem;
+  font-family: -apple-system, BlinkMacSystemFont, Arial, sans-serif; overflow-wrap: anywhere; }
+.wrap { max-width: 52rem; margin: 0 auto; padding: 0 1.25rem; }
+header { border-bottom: 1px solid var(--line); }
+header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 4.5rem; }
+.mark { display: inline-flex; align-items: center; gap: .5rem; font: 1.6rem var(--serif); letter-spacing: -.04em; color: var(--ink); }
+.mark svg { width: 1.4rem; height: 1.4rem; color: var(--act); }
+header small { color: var(--soft); font-size: .9rem; }
+main.wrap { padding-top: 2.25rem; padding-bottom: 3rem; }
+h1 { font: clamp(2rem, 5vw, 3rem)/1.1 var(--serif); letter-spacing: -.035em; margin: 0 0 .4rem; }
+h2 { font: 1.5rem/1.2 var(--serif); letter-spacing: -.02em; margin: 0 0 .75rem; }
+p { margin: 0; }
+.soft { color: var(--soft); }
+.head { padding-bottom: 1.5rem; border-bottom: 2px solid var(--ink); }
+.stage { display: inline-block; margin-top: .9rem; padding: .2rem .6rem; font-weight: 600; font-size: .9rem;
+  background: var(--tint); border: 1px solid var(--line-strong); }
+section { padding: 1.75rem 0; border-bottom: 1px solid var(--line); }
+section:last-of-type { border-bottom: 0; }
+.big { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem .75rem; margin-bottom: 1rem; }
+.big b { font: 3rem/1 var(--serif); letter-spacing: -.04em; color: var(--act); }
+.bar { display: flex; height: .9rem; background: var(--tint); border: 1px solid var(--line-strong); overflow: hidden; }
+.bar i { display: block; height: 100%; }
+.bar .ok { background: var(--green); }
+.bar .sent { background: #8aa28c; }
+.bar .made { background: #c9b79c; }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; margin: .7rem 0 0; padding: 0; list-style: none; font-size: .9rem; color: var(--soft); }
+.legend li::before { content: ""; display: inline-block; width: .75rem; height: .75rem; margin-right: .4rem; vertical-align: -.05em;
+  background: var(--c); border: 1px solid var(--line-strong); }
+.note { margin-top: 1rem; padding: .75rem 1rem; border-left: 3px solid var(--green); background: var(--green-tint); }
+.note.warn { border-color: var(--amber); background: var(--amber-tint); }
+table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+th, td { text-align: left; padding: .55rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--soft); font-size: .875rem; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+dl.money { display: grid; grid-template-columns: 1fr auto; gap: .45rem 1.5rem; margin: 0 0 1rem; max-width: 26rem; }
+dl.money dt { color: var(--soft); }
+dl.money dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+dl.money .total { font-weight: 700; color: var(--ink); padding-top: .45rem; border-top: 1px solid var(--line-strong); }
+.makers { font: 1.25rem/1.45 var(--serif); }
+.empty { padding: 3rem 0; }
+footer { border-top: 1px solid var(--line); color: var(--soft); font-size: .875rem; padding: 1.25rem 0 2rem; }
+@media (max-width: 600px) { .big b { font-size: 2.4rem; } th:nth-child(4), td:nth-child(4) { display: none; } }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <span class="mark"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4.5" aria-hidden="true"><path d="M4 30V13a10 10 0 1 1 10 10H1M12 31V13a2 2 0 1 1 2 2H0"/></svg>Paaludar</span>
+  <small>Order tracking</small>
+</div></header>
+<main class="wrap" id="main" aria-live="polite"><p class="empty soft">Loading your order</p></main>
+<footer><div class="wrap">This link is private to your company and shows this order only. Please do not forward it.
+  The federation can switch it off at any time.</div></footer>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const n = x => Number(x || 0).toLocaleString("en-IN");
+const inr = paise => "₹" + (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const longDate = d => new Date(d + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+const pct = (part, whole) => whole ? Math.min(100, Math.max(0, part * 100 / whole)) : 0;
+
+function render(v) {
+  const o = v.order, g = v.progress, pay = v.payments, mk = v.makers;
+  let h = `<div class="head"><p class="soft">${esc(o.buyer)}, your order</p><h1>${esc(o.product[0].toUpperCase() + o.product.slice(1))}</h1>
+    <p class="soft">${n(o.quantity)} pieces, due ${longDate(o.due)}${o.made_by ? `. Made by ${esc(o.made_by)}` : ""}.</p>
+    <span class="stage">${esc(v.stage)}</span></div>`;
+
+  h += `<section aria-labelledby="p-h"><h2 id="p-h">Progress</h2>`;
+  if (!g) h += `<p>The groups have not started making it yet. Progress appears here once they do.</p>`;
+  else {
+    const sent = g.delivered, made = Math.max(g.made, sent);
+    h += `<div class="big"><b>${n(g.accepted)}</b><span>of ${n(o.quantity)} pieces accepted by you</span></div>
+      <div class="bar" role="img" aria-label="${n(g.accepted)} accepted, ${n(sent)} delivered, ${n(made)} made, of ${n(o.quantity)}">
+        <i class="ok" style="width:${pct(g.accepted, o.quantity)}%"></i><i class="sent" style="width:${pct(sent - g.accepted, o.quantity)}%"></i>
+        <i class="made" style="width:${pct(made - sent, o.quantity)}%"></i></div>
+      <ul class="legend"><li style="--c:var(--green)">Accepted ${n(g.accepted)}</li><li style="--c:#8aa28c">Delivered, not accepted ${n(sent - g.accepted)}</li>
+        <li style="--c:#c9b79c">Made, not yet delivered ${n(made - sent)}</li><li style="--c:var(--tint)">Still to make or deliver ${n(Math.max(o.quantity - made, 0))}</li></ul>`;
+    h += g.on_track
+      ? `<p class="note">On track: at the current pace the remaining ${n(g.outstanding)} pieces will be ready by ${longDate(o.due)}.</p>`
+      : `<p class="note warn">${n(g.short)} pieces may not be ready by ${longDate(o.due)} at the current pace. The federation will contact you about them.</p>`;
+  }
+  h += `</section>`;
+
+  if (v.receipts.length) h += `<section aria-labelledby="r-h"><h2 id="r-h">Your receipts</h2>
+    <table><thead><tr><th>Received</th><th class="n">Sent</th><th class="n">Accepted</th><th>Your receipt note</th></tr></thead><tbody>
+    ${v.receipts.map(r => `<tr><td>${longDate(r.day)}</td><td class="n">${n(r.sent)}</td><td class="n">${n(r.accepted)}</td><td>${esc(r.ref || "")}</td></tr>`).join("")}
+    </tbody></table></section>`;
+
+  if (pay) h += `<section aria-labelledby="m-h"><h2 id="m-h">Payments</h2>
+    <dl class="money"><dt>Accepted pieces at ${inr(o.price_per_piece)}</dt><dd>${inr(pay.for_accepted)}</dd>
+      ${pay.deducted ? `<dt>Your deductions</dt><dd>−${inr(pay.deducted)}</dd>` : ""}
+      <dt>Paid by you</dt><dd>−${inr(pay.paid)}</dd><dt class="total">Balance due now</dt><dd class="total">${inr(pay.balance)}</dd></dl>
+    ${pay.received.length ? `<table><thead><tr><th>Paid on</th><th class="n">Amount</th><th>Reference</th></tr></thead><tbody>
+      ${pay.received.map(p => `<tr><td>${longDate(p.day)}</td><td class="n">${inr(p.amount)}</td><td>${esc(p.ref)}</td></tr>`).join("")}</tbody></table>`
+      : `<p class="soft">No payment recorded yet.</p>`}
+    <p class="soft" style="margin-top:.75rem">You pay the federation's own account. Your money for accepted pieces is what releases the women's pay.</p></section>`;
+
+  if (mk) h += `<section aria-labelledby="w-h"><h2 id="w-h">Who made it</h2>
+    <p class="makers">${mk.women ? `${n(mk.women)} women` : "Women"} in ${n(mk.groups)} self-help group${mk.groups === 1 ? "" : "s"}${o.made_by ? ` of ${esc(o.made_by)}` : ""}.</p>
+    ${mk.paid_to_women_bp != null ? `<p style="margin-top:.6rem">${(mk.paid_to_women_bp / 100).toFixed(1)}% of the value of the pieces paid out so far went straight to the women's own accounts.</p>` : ""}
+    <p class="soft" style="margin-top:.6rem">Each woman agreed her share of the work on a phone call, and her group voted on the pay before it was released.</p></section>`;
+
+  $("#main").innerHTML = h + `<p class="soft" style="margin-top:1rem">As of ${longDate(v.as_of)}.</p>`;
+  document.title = `${o.product}: order tracking · Paaludar`;
+}
+
+async function start() {
+  const token = location.hash.slice(1);
+  const fail = msg => { $("#main").innerHTML = `<div class="empty"><h1>Link not active</h1><p class="soft">${esc(msg)}</p></div>`; };
+  if (!token) return fail("This page needs the full tracking link the federation sent you.");
+  try {
+    const r = await fetch("/track/view", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }), referrerPolicy: "no-referrer", cache: "no-store" });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) return fail(body.detail || "This link is not active. Ask the federation for a new one.");
+    render(body);
+  } catch { fail("The page could not reach Paaludar. Check your connection and reload."); }
+}
+start();
+window.addEventListener("hashchange", start);
+</script>
+</body>
+</html>
