@@ -1,12 +1,12 @@
 # CI on every push and pull request; on main and on v* tags, also publish the image and deploy it.
 #
-#   lint ─┐
-#   web  ─┤
-#   test ─┼─> image (build + smoke test) ─> publish (GHCR, main and tags) ─> deploy (production, when enabled)
+#   lint       ─┐
+#   web        ─┤
+#   test       ─┼─> image (build + smoke test) ─> publish (GHCR, main and tags) ─> deploy (production, when enabled)
+#   migrations ─┤
+#   audit      ─┘
 #
 # publish pushes the very image the smoke test ran (handed over as an artifact), not a rebuild.
-#   audit ┘
-#
 # Third-party actions are pinned to commit SHAs; Dependabot (.github/dependabot.yml) proposes updates.
 name: CI/CD
 
@@ -104,6 +104,37 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: pytest-results, path: pytest.xml, retention-days: 14 }
 
+  migrations:
+    name: Migrations up, down and up again
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: paaludar
+          POSTGRES_PASSWORD: paaludar
+          POSTGRES_DB: migrations
+        ports: ["5442:5432"]
+        options: >-
+          --health-cmd "pg_isready -U paaludar -d migrations"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://paaludar:paaludar@127.0.0.1:5442/migrations
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "${{ env.UV_VERSION }}", enable-cache: true }
+      - run: uv sync --frozen
+      - name: Every migration can be applied, undone and applied again
+        run: |
+          uv run --frozen alembic upgrade head
+          uv run --frozen alembic downgrade base
+          uv run --frozen alembic upgrade head
+      - name: The models match the migrations
+        run: uv run --frozen alembic check
+
   audit:
     name: Secrets and dependency audit
     runs-on: ubuntu-24.04
@@ -122,7 +153,7 @@ jobs:
 
   image:
     name: Build and smoke-test the image
-    needs: [lint, web, test, audit]
+    needs: [lint, web, test, migrations, audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:

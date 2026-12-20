@@ -8,6 +8,7 @@ publishes the image and, once enabled, deploys it. `.github/workflows/codeql.yml
 | Lint, lockfile, migrations | `uv lock --check`, ruff (bug rules only: syntax, undefined names, unused imports), one Alembic head | `uv.lock` is stale, ruff finds a bug, two branches added migrations |
 | Page scripts | Pulls the inline scripts out of `src/paaludar/web/*.html`; `node --check` and eslint `no-undef` (`tools/web-lint`) | A page script has a syntax error or calls something that no longer exists |
 | Tests | The full pytest suite on Postgres 17, including the migration test | Any test fails |
+| Migrations up, down and up again | Every migration applied to an empty database, undone to empty, applied again; `alembic check` | A migration cannot be undone, or the models and migrations differ |
 | Secrets and dependency audit | gitleaks over the whole history; pip-audit on the locked, hashed runtime dependencies | A key is committed, or a dependency has a known vulnerability |
 | Build and smoke-test the image | Builds `Dockerfile`, migrates an empty database from it, starts both apps, probes them, runs the scheduler, checks it is not root | The image does not start, or the public app serves more than the Exotel endpoints |
 | Publish | Pushes to `ghcr.io/essential-engineers/paaludar` tagged by commit SHA, `main`, `latest` and the version on tags | Pushes and manual runs only |
