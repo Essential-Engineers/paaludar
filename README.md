@@ -13,7 +13,7 @@ uv run python scripts/demo_setup.py       # SIMULATED: 1 federation, 5 SHGs (4 t
 uv run uvicorn paaludar.api.main:app --port 8102
 ```
 
-Open http://127.0.0.1:8102/dashboard and sign in. `demo_setup.py --stage deciding` starts at the payout vote
+Build the dashboard once (`cd frontend && npm ci && npm run build`), then open http://127.0.0.1:8102/dashboard/ and sign in. `demo_setup.py --stage deciding` starts at the payout vote
 instead (see "Paying members"). API docs at http://127.0.0.1:8102/docs while `API_DOCS` is on.
 
 Tests: create the test database once, `docker compose exec db psql -U paaludar -c "CREATE DATABASE paaludar_test"`,
@@ -107,7 +107,7 @@ src/paaludar/
   calls.py     dialog <-> database; a telephony adapter only plays text and posts input
   scheduler.py the leaders' morning calls, the evening round and retries: queues, re-checks and places calls, settles outcomes
   dashboard.py what the leader and federation screens show, one read per screen (accounts masked)
-  web/dashboard.html the leader and federation screens: plain HTML and JS, no build step
+  web/app/     the leader and federation screens, built from frontend/ (React; docs/frontend.md), not committed
   telephony/   Exotel dialling, AgentStream websocket bridge, audio endpointer (docs/telephony-exotel.md)
   api/public.py the only app exposed to the internet: Exotel stream and status callback
   api/main.py  FastAPI routes
@@ -240,7 +240,7 @@ The deciding stage works once: after the yes the payout is approved and statemen
 run `demo_setup` again to repeat it.
 
 Dashboard: `uv run uvicorn paaludar.api.main:app --port 8102`, then open
-http://127.0.0.1:8102/dashboard (localhost only; the tunnelled app does not serve it). Sign in; the
+http://127.0.0.1:8102/dashboard/ (localhost only; the tunnelled app does not serve it). Sign in; the
 screen follows your role (see "Sign-in and roles"). A leader sees each member's number, progress against where she should be by
 now, today's count, tonight's call and who couldn't be reached; enters a count or an absence for a
 member; moves pieces between members before they are asked (the total stays the same); and follows
@@ -252,15 +252,15 @@ checks didn't confirm, and saves only what the office bearer submits; if Lyzr ca
 same form is filled in by hand. A leader adds a photo of a member's finished piece, sees it beside
 the sample with what the photo check noticed, and passes it or sends it back with a note.
 
-The whole order can be walked on the dashboard. The look follows the Mohalla direction: picture-led,
-rounded cards on warm sand, indigo for the one thing to do now, and a bottom bar on phones.
-- **The federation** sees three big tiles at the top: the next job, the buyer's money, and where the groups
-  are. Below them are the other jobs waiting, each with its button, then a card per group showing its step
-  as a picture, how far along it is and whether it is the federation's turn. Order tools are small picture
-  tiles that open dialogs. Clicking a group opens a side panel with everything about it.
-- **A leader** sees her group's seven steps (cost, split, members say yes, making, delivery, vote, paid) as
-  segments, one card saying who acts next, the numbers at a glance, and a card per member. Clicking a
-  member opens her panel with her numbers and what can be done for her. The
+The whole order can be walked on the dashboard. The look is the Daybook direction (docs/frontend.md):
+a white page read like a day's diary, the date at the top, one rani pink block for the one thing
+waiting on you, and the order picker in the page rather than the top bar.
+- **The federation** sees the job waiting on it, the other jobs below it, each with its button, the
+  delivery plan, and one line per group saying where it stands and whether it is the federation's turn.
+  Order tools open dialogs. Clicking a group opens a side panel with everything about it.
+- **A leader** sees what is happening now and whose turn it is, news about her members, photos to
+  check, the pay vote, and one row per member. Clicking a member opens her panel with her numbers and
+  what can be done for her. The
 federation works out the cost from a day's wage and margin, splits the order and approves it,
 records each group's buyer receipt and closes its delivery. The leader splits her share among
 members, records each member's handover (pieces handed in and passed), prepares the payout with the

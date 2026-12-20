@@ -1,15 +1,15 @@
-# The Daybook dashboard (frontend/)
+# The dashboard (frontend/)
 
-React and TypeScript, built by Vite. FastAPI serves it at `/app/` from the same address as the API,
-so the sign-in cookie and the `X-CSRF-Token` header work as on `/dashboard`. The old `/dashboard`
-stays the default until every screen is rebuilt here.
+React and TypeScript, built by Vite. FastAPI serves it at `/dashboard/` from the same address as the
+API, so the sign-in cookie and the `X-CSRF-Token` header need no extra setup. `/dashboard` redirects
+there. The JSON views it reads (`/dashboard/federation`, `/dashboard/leader`) are separate routes.
 
 ## Working on it
 
 ```
 cd frontend
 npm ci
-npm run build      # writes src/paaludar/web/app/, which FastAPI serves at /app/
+npm run build      # writes src/paaludar/web/app/, which FastAPI serves at /dashboard/
 npm run check      # lint, type-check, build, then scripts/check-dist.mjs
 npm run dev        # Vite dev server; proxies the API to a demo server on 127.0.0.1:8103
 ```
@@ -31,10 +31,16 @@ small fake build (`tests/test_app_page.py`), so they do not need Node.
 - **Types** in `src/types.ts` are written by hand: the view endpoints return plain dicts, so the
   OpenAPI schema has nothing to generate them from. Keep them in step with `dashboard.py`.
 
-## Rebuilt so far
+## Where things are
 
-Sign-in, the office bearer's order home and the leader's home, read only. Their buttons open the
-same job on `/dashboard`. Still on `/dashboard` only: every form and action (new order, costing,
-split, receipts, payments, payouts, advances, handovers, quality checks, buyer links), groups,
-members, accounts, the record check, password change, and the call player. "What happened today"
-needs an endpoint for the order's event log first.
+- `App.tsx`: session, navigation by role, loading the order lists and the day's view.
+- `federation.tsx`: the office bearer's order home, its jobs, the group panel and the order tools.
+- `leader.tsx`: the leader's home, the member panel and changing numbers.
+- `neworder.tsx`: reading a purchase order (text, voice, photo) into a draft, and checking it.
+- `people.tsx`: groups and members, accounts, the record check, choosing a password.
+- `ui.tsx`: dialogs, the side panel, messages. Dialogs render outside the app context, so what a
+  dialog's fields need is passed in, not read with `useApp()`.
+- `tasks.ts`: what is waiting on whom, as sentences, from the view payloads.
+- `demo/main.tsx`: the demo bar, one-click accounts and the call player.
+
+Not built yet: "What happened today" needs an endpoint for the order's event log first.

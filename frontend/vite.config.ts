@@ -2,10 +2,10 @@ import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// Two entries. "main" is the dashboard. "demo" is the demo bar: built to assets/demo-*.js, and the
+// Two entries. "main" is the dashboard. "demo" is the demo extras (bar, accounts, call player): built to assets/demo-*.js, and the
 // server adds its <script> tag to the page (and serves the file) only when PAALUDAR_DEMO is on.
 export default defineConfig({
-  base: "/app/",
+  base: "/dashboard/",
   plugins: [react()],
   input: {
     main: resolve(import.meta.dirname, "index.html"),
@@ -21,5 +21,11 @@ export default defineConfig({
       },
     },
   },
-  server: { proxy: { "^/(auth|orders|dashboard|groups|federations|trades)": "http://127.0.0.1:8103" } },
+  // Everything but the page and its files goes to the API.
+  server: {
+    proxy: {
+      "^/(auth|orders|groups|federations|trades|users|ledger|members|quality|payout-lines|transfers|calls|intake|assignments)(/|$)": "http://127.0.0.1:8103",
+      "^/dashboard/(federation|leader)": "http://127.0.0.1:8103",
+    },
+  },
 });

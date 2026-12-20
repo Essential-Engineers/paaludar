@@ -1,7 +1,7 @@
 # One image runs all three services; the command picks which (see deploy/compose.yml).
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
-# The Daybook dashboard (frontend/), built once; only its output goes into the image.
+# The dashboard (frontend/), built once; only its output goes into the image.
 FROM node:22.23.1-bookworm-slim AS web
 WORKDIR /web/frontend
 COPY frontend/package.json frontend/package-lock.json ./

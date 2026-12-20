@@ -12,7 +12,7 @@ uv run python scripts/demo_setup.py
 uv run uvicorn paaludar.api.main:app --port 8102
 ```
 
-Put `PAALUDAR_DEMO=1` in `.env`, then open http://127.0.0.1:8102/dashboard. Sign in with a demo account
+Put `PAALUDAR_DEMO=1` in `.env`, build the dashboard (`cd frontend && npm ci && npm run build`), then open http://127.0.0.1:8102/dashboard/. Sign in with a demo account
 (one click on the sign-in page, or phone + password `paaludar-demo`, see the README). Switch accounts with
 **Signed in as** in the dark demo strip at the top, and move days with **Day**.
 
