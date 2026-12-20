@@ -193,7 +193,8 @@ POLICY: dict[str, Rule] = {
     "upload_sample": roles(OB), "receipt": roles(OB), "close_delivery": roles(OB),
     "release_payout": roles(OB), "retry_payment": roles(OB), "buyer_deduction": roles(OB),
     "allow_shared_account": roles(OB), "set_group_account": roles(OB), "record_buyer_payment": roles(OB),
-    "draft_buyer_update": roles(OB), "retry_fund": roles(OB), "offer_advance": roles(OB),
+    "draft_buyer_update": roles(OB), "create_buyer_link": roles(OB), "list_buyer_links": roles(OB),
+    "revoke_buyer_link": roles(OB), "track_page": PUBLIC, "track_view": PUBLIC, "retry_fund": roles(OB), "offer_advance": roles(OB),
     "retry_advance": roles(OB),
     # the leader: her group's split, members' work, handovers, photos, payout and vote
     "member_split": roles(L), "adjust_member_split": roles(L), "alerts_seen": roles(L), "checkin": roles(L),

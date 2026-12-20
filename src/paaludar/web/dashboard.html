@@ -432,6 +432,10 @@ img.sample { display: block; max-width: 100%; max-height: 14rem; border: 1px sol
 .acct .row { grid-column: 1 / -1; display: flex; gap: .4rem; flex-wrap: wrap; margin: 0; padding: 0; border: 0; justify-content: flex-start; }
 .acct .row:empty { display: none; }
 dialog.wide { width: min(46rem, calc(100vw - 2rem)); }
+dialog ul.links { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+dialog ul.links li .btn { white-space: nowrap; flex: none; }
+dialog ul.links li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .6rem 0; border-bottom: 1px solid var(--line); font-size: .9375rem; }
+#bl-url { width: 100%; font: inherit; padding: .5rem .6rem; border: 1px solid var(--line-strong); background: var(--field); }
 dialog form.grid { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem 1rem; max-height: 70vh; overflow: auto; padding-right: .2rem; }
 dialog form.grid > .full, dialog form.grid > .row { grid-column: 1 / -1; }
 @media (max-width: 560px) { dialog form.grid { grid-template-columns: 1fr; } }
@@ -1338,6 +1342,7 @@ function federation(v) {
   h += `<section class="block" id="tools"><div class="bhead"><div><h2>Order tools</h2></div></div><div class="tiles">
     ${tile("pay", "p-coin", "sun", "Buyer's payments", `${v.buyer.payments.length} recorded, Rs ${v.buyer.paid_inr}`)}
     ${tile("sample", "p-camera", "sky", "Buyer's sample", o.has_sample ? "Uploaded" : "Not uploaded yet")}
+    ${state.me.user.role === "office_bearer" ? tile("track", "p-truck", "leaf", "Buyer's tracking link", "A private page for the buyer") : ""}
     ${o.started_on ? tile("update", "p-doc", "peach", "Update for the buyer", "Draft a progress message")
       + tile("calls", "p-phone", "leaf", `Calls on ${fmtDate(v.day)}`, `${callsTotal} scheduled${v.unreached.length ? `, ${v.unreached.length} not reached` : ""}`) : ""}
   </div></section>`;
@@ -1473,6 +1478,39 @@ Object.assign(ACT, {
           } catch (err) { toast(err.message, true); }
           finally { b.disabled = false; b.textContent = "Write update"; }
         };
+      }); },
+  track: () => { const o = fv().order;
+    sheet("Buyer's tracking link", "A private, read-only page for the buyer: progress, their receipts and payments, and how many women made the order. "
+      + "It never shows names, groups, members' pay or your costs.",
+      `<div id="bl-new"></div><div class="btns"><button class="btn ink" type="button" id="bl-go">Create a link</button></div>
+       <h3>Links for this order</h3><div id="bl-list"><p class="soft">Loading</p></div>`, f => {
+        const day = x => fmtDate(x.slice(0, 10));
+        const list = async () => {
+          const rows = await api(`/orders/${o.id}/buyer-links`);
+          f.querySelector("#bl-list").innerHTML = rows.length ? `<ul class="links">${rows.map(x => `<li><span><b>${x.active ? "Active" : x.revoked_at ? "Switched off" : "Expired"}</b>
+              Created ${day(x.created_at)}${x.active ? `, works until ${day(x.expires_at)}` : ""}. ${x.last_seen_at ? `Buyer last opened it ${day(x.last_seen_at)}.` : "Not opened yet."}</span>
+              ${x.active ? `<button class="btn quiet" type="button" data-off="${x.id}">Switch off</button>` : ""}</li>`).join("")}</ul>`
+            : `<p class="soft">No links yet.</p>`;
+          f.querySelectorAll("[data-off]").forEach(b => b.onclick = async () => {
+            try { await api(`/orders/${o.id}/buyer-links/${b.dataset.off}/revoke`, { method: "POST", body: {} }); toast("Link switched off"); await list(); }
+            catch (err) { toast(err.message, true); }
+          });
+        };
+        f.querySelector("#bl-go").onclick = async e => {
+          const b = e.target; b.disabled = true;
+          try {
+            const r = await api(`/orders/${o.id}/buyer-links`, { method: "POST", body: {} });
+            f.querySelector("#bl-new").innerHTML = `<label class="field">Send this link to the buyer. It is shown only now, so copy it before you close this.
+                <input id="bl-url" readonly value="${esc(location.origin + r.path)}"></label>
+              <div class="btns"><button class="btn" type="button" id="bl-copy">Copy link</button></div>
+              <p class="soft">It works until ${day(r.expires_at)}. Anyone with the link sees this order's page, so send it only to the buyer.</p>`;
+            f.querySelector("#bl-copy").onclick = () => navigator.clipboard.writeText(f.querySelector("#bl-url").value)
+              .then(() => toast("Copied"), () => { f.querySelector("#bl-url").select(); toast("Select the link and copy it", true); });
+            await list();
+          } catch (err) { toast(err.message, true); }
+          finally { b.disabled = false; }
+        };
+        list().catch(err => { f.querySelector("#bl-list").innerHTML = `<p class="bad">${esc(err.message)}</p>`; });
       }); },
   calls: () => { const v = fv(), c = v.calls_tonight;
     const label = { pending: "waiting", placed: "in progress", answered: "answered", missed: "missed", skipped: "not needed", placing: "being placed" };

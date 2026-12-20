@@ -41,7 +41,8 @@ for scale until one federation has run a real order end to end. Details are in t
 - Member names in Kannada and Hindi script for speech
 - Material advances financed by a bank: money goes straight between the bank and the group, Paaludar
   shares delivery records with the group's consent
-- Buyer view: progress and proof of who made the order and what they were paid
+- Buyer view: built as a private tracking link per order (progress, the buyer's own receipts and payments,
+  how many women and SHGs made it). Next: send the link by WhatsApp from the dashboard, a buyer statement for BRSR
 
 **Business**
 - Three to five federations; first conversation turned into a pilot with a bank (for example Karnataka Grameena Bank)
