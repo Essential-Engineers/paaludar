@@ -52,6 +52,12 @@ def verify_log(s: Session) -> tuple[int, int | None]:
 
 # ---- capacity ----
 
+def lock_order(s: Session, order: Order) -> None:
+    """Serialize changes to receipts, reserve offers and accepted quantities for this order."""
+    s.refresh(order, with_for_update=True)
+    s.expire(order, ["shares"])
+
+
 def days_free(order: Order, today: date | None = None) -> int:
     return max(((order.due - (today or date.today())).days) - PACKING_DAYS, 0)
 

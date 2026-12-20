@@ -37,7 +37,7 @@ for scale until one federation has run a real order end to end. Details are in t
 ## Q3 (Jul to Sep): more federations, first lender
 
 **Product**
-- Moves of work across groups, and reserve release to groups running ahead
+- Moves of already assigned work across groups
 - Member names in Kannada and Hindi script for speech
 - Material advances financed by a bank: money goes straight between the bank and the group, Paaludar
   shares delivery records with the group's consent

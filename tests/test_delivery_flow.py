@@ -121,14 +121,14 @@ def test_absence_is_excused(c):
     assert upd[f"{g}-M02"]["excused"] == 20 and upd[f"{g}-M02"]["order_reliability_bp"] == 10_000
 
 
-def test_order_is_delivered_when_every_group_is_closed(c):
+def test_closed_groups_with_a_shortfall_are_partial(c):
     for g in GROUPS[2:]:
         for m, n in _committed(c, g).items():
             c.post(f"/orders/{c.oid}/handovers", json={"member_id": m, "handed_in": n, "passed": n, "leader": f"{g}-M01"})
         share = next(x["proposed"] for x in _order(c)["shares"] if x["group"] == g)
         c.post(f"/orders/{c.oid}/groups/{g}/receipt", json={"day": "2026-12-14", "sent": share, "accepted": share, "actor": FED})
         r = c.post(f"/orders/{c.oid}/groups/{g}/close", json={"actor": FED})
-    assert r.json()["order_status"] == "delivered"
+    assert r.json()["order_status"] == "partial"
     assert c.get("/ledger/verify").json()["intact"]
 
 

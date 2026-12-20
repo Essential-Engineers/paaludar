@@ -7,6 +7,7 @@ from typing import Protocol
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from . import fulfilment
 from .core import progress
 from .models import (
     Absence,
@@ -21,7 +22,7 @@ from .models import (
     Transfer,
     TransferStatus,
 )
-from .services import PACKING_DAYS, WorkflowError, member_rate, record
+from .services import PACKING_DAYS, WorkflowError, lock_order, member_rate, record
 
 
 def last_work_day(order: Order) -> date:
@@ -141,15 +142,18 @@ def progress_report(s: Session, order: Order, today: date) -> list[dict]:
 
 def propose_moves(s: Session, order: Order, today: date) -> list[Transfer]:
     """Propose moves for members projected to fall short. Unanswered older proposals lapse."""
+    lock_order(s, order)
     if order.status != OrderStatus.IN_PRODUCTION:
         raise WorkflowError(f"order is {order.status}")
-    for t in s.scalars(select(Transfer).where(Transfer.order_id == order.id, Transfer.status == TransferStatus.PROPOSED)):
+    reserved = {t.to_member for t in fulfilment.pending(s, order.id)}
+    for t in s.scalars(select(Transfer).where(Transfer.order_id == order.id, Transfer.from_member.is_not(None),
+                                              Transfer.status == TransferStatus.PROPOSED)):
         t.status = TransferStatus.LAPSED
     days_left = max((last_work_day(order) - today).days, 0)
     created = []
     handed = handed_in(s, order)
     for group_id, members in member_progress(s, order, today).items():
-        plan = progress.plan_moves([p for m, p in members if m.id not in handed], days_left)
+        plan = progress.plan_moves([p for m, p in members if m.id not in handed and m.id not in reserved], days_left)
         for mv in plan.moves:
             t = Transfer(order_id=order.id, from_member=mv.from_member, to_member=mv.to_member,
                          pieces=mv.pieces, proposed_on=today)
@@ -164,10 +168,15 @@ def propose_moves(s: Session, order: Order, today: date) -> list[Transfer]:
     return created
 
 
-def respond_transfer(s: Session, t: Transfer, accept: bool) -> Transfer:
+def respond_transfer(s: Session, t: Transfer, accept: bool, day: date | None = None) -> Transfer:
     """The receiving member says yes or no. On yes, the pieces move from giver to receiver."""
+    order = s.get(Order, t.order_id)
+    lock_order(s, order)
+    s.refresh(t)
     if t.status != TransferStatus.PROPOSED:
         raise WorkflowError(f"transfer is {t.status}")
+    if t.reserve_pieces:
+        return fulfilment.answer(s, order, t, accept, day or date.today())
     if not accept:
         t.status = TransferStatus.DECLINED
         record(s, "transfer.declined", t.to_member, {"order": t.order_id, "transfer": t.id})

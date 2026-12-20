@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, BigInteger, Date, DateTime, ForeignKey, Index, String, UniqueConstraint, func, text
+from sqlalchemy import JSON, BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, String, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -67,6 +67,7 @@ class OrderStatus(StrEnum):
     SPLIT_PROPOSED = "split_proposed"
     SPLIT_APPROVED = "split_approved"
     IN_PRODUCTION = "in_production"
+    PARTIAL = "partial"  # all groups closed, but the buyer accepted fewer than ordered
     DELIVERED = "delivered"
     PAID = "paid"
 
@@ -165,8 +166,8 @@ class CallJob(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     member_id: Mapped[str] = mapped_column(ForeignKey("members.id"))
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
-    flow: Mapped[str]  # checkin | statement | leader
-    ref_id: Mapped[int | None]  # payout line for a statement
+    flow: Mapped[str]  # checkin | statement | leader | offer
+    ref_id: Mapped[int | None]  # payout line for a statement or transfer for an offer
     day: Mapped[date] = mapped_column(Date)  # the working day the call is about
     attempt: Mapped[int] = mapped_column(default=1)
     reason: Mapped[str]  # round | retry (later: callback, when someone else answered)
@@ -185,12 +186,17 @@ class TransferStatus(StrEnum):
 
 
 class Transfer(Base):
-    """Pieces moved from a member who is short to one with room. Moves only when the receiver accepts."""
+    """Extra work offered from another member or the reserve. Only acceptance changes commitments."""
 
     __tablename__ = "transfers"
+    __table_args__ = (CheckConstraint(
+        "(from_member IS NOT NULL AND reserve_pieces IS NULL) OR "
+        "(from_member IS NULL AND reserve_pieces IS NOT NULL AND reserve_pieces BETWEEN 1 AND pieces)",
+        name="transfer_source"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
-    from_member: Mapped[str] = mapped_column(ForeignKey("members.id"))
+    from_member: Mapped[str | None] = mapped_column(ForeignKey("members.id"))  # None for reserve work
+    reserve_pieces: Mapped[int | None]  # delivery target. pieces includes extras for expected rejects
     to_member: Mapped[str] = mapped_column(ForeignKey("members.id"))
     pieces: Mapped[int]
     status: Mapped[TransferStatus] = mapped_column(String, default=TransferStatus.PROPOSED)

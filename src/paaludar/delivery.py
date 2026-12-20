@@ -10,11 +10,12 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import fulfilment
 from .core import delivery as core
 from .core.capacity import update_rate
-from .models import Absence, Assignment, CheckIn, Delivery, Group, GroupShare, Handover, Member, Order, OrderStatus
+from .models import Absence, Assignment, CheckIn, Delivery, Group, GroupShare, Handover, Member, Order, OrderStatus, TransferStatus
 from .production import _made, last_work_day
-from .services import WorkflowError, member_rate, record
+from .services import WorkflowError, lock_order, member_rate, record
 
 
 def _members(s: Session, order: Order, group_id: str) -> list[tuple[Assignment, Member]]:
@@ -49,6 +50,7 @@ def _set_paid(handovers: dict[str, Handover], sent: int, accepted: int, tagged: 
 def record_handover(s: Session, order: Order, member_id: str, handed_in: int, passed: int, leader: str) -> Handover:
     """The leader counts and checks one member's pieces. A re-count replaces the row (the log keeps
     both) and, if the buyer's receipt is already in, re-works the paid pieces. Locked once closed."""
+    lock_order(s, order)
     if order.status != OrderStatus.IN_PRODUCTION:
         raise WorkflowError(f"order is {order.status}")
     member = s.get(Member, member_id)
@@ -64,6 +66,10 @@ def record_handover(s: Session, order: Order, member_id: str, handed_in: int, pa
     if d is not None and d.closed_by:
         raise WorkflowError("group's delivery is closed")
     h = s.scalars(select(Handover).where(Handover.order_id == order.id, Handover.member_id == member_id)).first()
+    for offer in fulfilment.pending(s, order.id):
+        if offer.to_member == member_id:
+            offer.status = TransferStatus.LAPSED
+            record(s, "reserve.lapsed", leader, {"order": order.id, "transfer": offer.id, "reason": "handed in"})
     previous = None if h is None else {"handed_in": h.handed_in, "passed": h.passed}
     if h is None:
         h = Handover(order_id=order.id, member_id=member_id, handed_in=handed_in, passed=passed, recorded_by=leader)
@@ -86,6 +92,7 @@ def record_delivery(s: Session, order: Order, group_id: str, day: date, sent: in
                     tagged: dict[str, int], buyer_ref: str | None, actor: str) -> Delivery:
     """The buyer's receipt for one group. Works out the pieces each member is paid for.
     Can be re-recorded until the group is closed."""
+    lock_order(s, order)
     if order.status != OrderStatus.IN_PRODUCTION:
         raise WorkflowError(f"order is {order.status}")
     members = _members(s, order, group_id)
@@ -138,7 +145,8 @@ def _record(s: Session, order: Order, a: Assignment, m: Member, h: Handover) -> 
 
 
 def close_delivery(s: Session, order: Order, group_id: str, actor: str) -> list[core.MemberUpdate]:
-    """Lock the group's numbers and learn from them. The order is delivered once every group is closed."""
+    """Lock the group's numbers and learn from them. Closing the last group also reconciles the order."""
+    lock_order(s, order)
     if order.status != OrderStatus.IN_PRODUCTION:
         raise WorkflowError(f"order is {order.status}")
     d = _delivery(s, order, group_id)
@@ -170,9 +178,12 @@ def close_delivery(s: Session, order: Order, group_id: str, actor: str) -> list[
     groups = s.scalars(select(GroupShare.group_id).where(GroupShare.order_id == order.id, GroupShare.proposed > 0)).all()
     closed = s.scalars(select(Delivery.group_id).where(Delivery.order_id == order.id, Delivery.closed_by.is_not(None))).all()
     if set(groups) <= set(closed) | {group_id}:
-        order.status = OrderStatus.DELIVERED
-        record(s, "order.delivered", actor, {"order": order.id, "accepted": sum(
-            x.accepted for x in s.scalars(select(Delivery).where(Delivery.order_id == order.id)))})
+        accepted = sum(s.scalars(select(Delivery.accepted).where(Delivery.order_id == order.id)))
+        outstanding = order.quantity - accepted
+        order.status = OrderStatus.PARTIAL if outstanding else OrderStatus.DELIVERED
+        order.reserve = min(order.reserve, outstanding)
+        record(s, f"order.{order.status}", actor, {"order": order.id, "accepted": accepted,
+                                                   "outstanding": outstanding, "reserve": order.reserve})
     s.flush()
     return updates
 

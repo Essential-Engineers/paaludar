@@ -92,6 +92,7 @@ src/paaludar/
   speech/      TTS/STT on Sarvam behind one interface, fixed prompt sentences cached (docs/speech-sarvam.md)
   models.py    tables (paise and bp as integers)
   services.py  week 1 workflow: each change writes an event; approvals carry the actor
+  fulfilment.py receipt totals, reserve offers and member acceptance
   production.py week 2: check-ins, absences, moves, quality checks
   delivery.py  week 3: handover to the leader, buyer's receipt, closing a group's delivery
   payouts.py   week 3: group payout and each member's statement, from closed delivery numbers
@@ -163,7 +164,39 @@ check). The federation records the buyer's receipt per group: rejects traced to 
 against her, untagged rejects and pieces the buyer did not need are shared by passed pieces. Closing a
 group locks the paid pieces and updates each member's rate (the first real order replaces the
 declared rate) and reliability (reported absence excused), and the group's pass rate. The order is
-delivered when every group is closed.
+marked `delivered` only when every group has closed and the buyer has accepted the full order.
+Otherwise, closing the final group leaves the order `partial`. The outstanding quantity is the
+original quantity minus buyer acceptances. Closing a group still unlocks its payout. A short order
+stays visible for follow-up with the buyer. There is no automatic replacement shipment.
+
+### Reserve allocation
+
+Existing databases need `uv run alembic upgrade head`. The migration corrects previously delivered
+orders with a shortfall and preserves their receipts, payout lines and original events.
+
+1. The initial split keeps 10% of the order in reserve, rounded down to whole pieces. Unplaced
+   demand beyond this reserve and buyer rejects are separate from the reserve.
+2. During production, record check-ins. The federation dashboard shows **Review reserve offers**
+   when eligible members are ahead of schedule. The plan uses remaining days, measured pace,
+   reliability, current commitments, expected rejects and checking capacity. Members with upcoming
+   absences, handovers or outstanding work offers are excluded. Groups need a covered initial
+   share and must still be working on this order.
+3. The office bearer reviews the proposed delivery targets and extra pieces to make. Approval
+   holds the quantities pending a reply. The evening scheduler queues offer calls. A leader can
+   also open a member with an offer and record her answer in person.
+4. A yes increases the group target, reduces the reserve by the same number and adds the promised
+   work to the member's commitment. For example, to deliver 40 more pieces at a 96% pass rate,
+   a member is asked to make 42. A no leaves her work unchanged and prevents another reserve
+   offer to her on this order. The federation can withdraw unanswered offers before replanning.
+5. The dashboard and buyer draft both count buyer acceptances. For 10,000 ordered, 9,000 sent and
+   8,960 accepted, 1,040 remain outstanding, including 40 rejects.
+
+The federation view returns `fulfilment` and `reserve_plan`. Send the reviewed plan's `day`,
+`revision` and `offers` to `POST /orders/{id}/reserve/release`. Stale plans return HTTP 409.
+To withdraw the outstanding batch, post its `pending_ids` array to `/orders/{id}/reserve/withdraw`.
+The existing offer call and `POST /transfers/{id}/respond` handle replies.
+
+### Payouts
 
 Payout statements: once a group is closed its leader prepares the payout. Received (buyer-accepted
 pieces x price) minus material (every piece handed in), overhead (order's per-piece rate x accepted)
@@ -329,5 +362,5 @@ Next:
 - Pickup delay on calls, and Kannada prompt review
 - Speech: test on real phone recordings (docs/speech-sarvam.md)
 - Photo check on real pieces with known defects (only synthetic images so far)
-- Reserve release to groups running ahead; moves across groups
+- Moves of already assigned work across groups
 - Member names in Kannada/Hindi script for TTS

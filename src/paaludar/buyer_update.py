@@ -11,16 +11,15 @@ import re
 from datetime import date
 from string import Formatter
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import lyzr
+from . import fulfilment, lyzr
 from .core import guard
 from .core.money import format_inr
 from .db import settings
 from .intake import MONTHS
 from .ivr import numbers
-from .models import Delivery, Group, Order
+from .models import Group, Order, OrderStatus
 from .production import progress_report
 from .services import WorkflowError, record
 
@@ -33,6 +32,7 @@ FACTS = {  # placeholder -> what it means, as the model is told
     "as_of": "the date of this update", "quantity": "pieces ordered",
     "made": "pieces made so far by all the groups together",
     "delivered": "pieces delivered to the buyer so far", "accepted": "of those, pieces the buyer accepted",
+    "outstanding": "pieces ordered minus pieces accepted by the buyer",
     "short": "pieces that would not be ready by the due date at the current pace", "due": "the due date",
 }
 NAMES = ("buyer", "product")  # come from the buyer's own order; any number in them is allowed, not required
@@ -79,27 +79,31 @@ def facts(s: Session, o: Order, day: date) -> dict:
 
 
 def _facts(s: Session, o: Order, day: date) -> tuple[dict, list[str], int]:
-    """The numbers the update may state, all from the log. Made counts every group, including any
-    that have delivered. Short is summed over the groups still working: each group's pieces not yet
-    made, less what its members can make by the last working day at their pace. Work moves within a
-    group (production.propose_moves), so a member ahead covers one behind in her group only."""
+    """Use actual receipts for delivered groups and forecast only the remaining groups' targets."""
     if o.started_on is None:
         raise WorkflowError("production hasn't started; there is nothing to report yet")
     if day < o.started_on:
         raise WorkflowError("that day is before production started")
     report = progress_report(s, o, day)
-    deliveries = s.scalars(select(Delivery).where(Delivery.order_id == o.id)).all()
+    deliveries = fulfilment.receipts(s, o)
+    totals = fulfilment.totals(o, deliveries)
     done = {d.group_id for d in deliveries}
     made = sum(r["made"] for r in report)
-    short = 0
-    for g in {r["group"] for r in report} - done:
-        rows = [r for r in report if r["group"] == g]
-        short += max(sum(r["committed"] - r["made"] for r in rows) - sum(r["can_still_make"] for r in rows), 0)
+    # Forecast only work members have accepted. Unreleased reserve, missing commitments
+    # and rejected deliveries cannot be covered by spare capacity without a new offer.
+    projected = 0
+    for share in o.shares:
+        if share.group_id in done or not share.proposed:
+            continue
+        rows = [r for r in report if r["group"] == share.group_id]
+        possible = min(sum(r["committed"] for r in rows),
+                       sum(r["made"] + r["can_still_make"] for r in rows))
+        projected += min(share.proposed, possible * s.get(Group, share.group_id).pass_rate_bp // 10_000)
+    short = max(totals["outstanding"] - projected, 0)
     out = {"buyer": o.buyer, "product": o.product, "as_of": day, "quantity": o.quantity, "made": made, "due": o.due}
     if deliveries:
-        out["delivered"] = sum(d.sent for d in deliveries)
-        out["accepted"] = sum(d.accepted for d in deliveries)
-    if short > 0:
+        out.update(delivered=totals["sent"], accepted=totals["accepted"], outstanding=totals["outstanding"])
+    if short:
         out["short"] = short
     working = {gs.group_id for gs in o.shares if gs.proposed}
     quiet = working - done - {r["group"] for r in report if r["made"] or r["days_out"]}
@@ -111,6 +115,10 @@ def template(f: dict) -> str:
     t = "Progress on your order of {quantity} pieces of {product}, as of {as_of}: {made} pieces are made."
     if "delivered" in f:
         t += " {delivered} pieces have been delivered and you have accepted {accepted}."
+    if "outstanding" in f:
+        if f["outstanding"] == 0:
+            return t + " The order due on {due} is complete with {outstanding} pieces outstanding."
+        t += " {outstanding} pieces remain outstanding."
     if "short" in f:
         t += " At the current pace about {short} pieces would not be ready by {due}. We will share our plan to close the gap."
     else:
@@ -179,7 +187,15 @@ def draft(s: Session, o: Order, day: date, language: str = "en", agent: lyzr.Lyz
     f, quiet, behind = _facts(s, o, day)
     model_text, refused, writer = None, None, "template"
     message = None
-    if language not in MODEL_LANGUAGES:
+    if o.status == OrderStatus.PARTIAL:
+        # At closure the measured balance replaces the forecast. Both counts are identical.
+        message, why = fill("For your order of {quantity} pieces of {product} due on {due}, we made {made} "
+                            "and delivered {delivered}. As of {as_of} you accepted {accepted}. "
+                            "{outstanding} pieces remain outstanding.",
+                            {k: v for k, v in f.items() if k != "short"}, "en")
+        if not message:
+            raise WorkflowError(f"the closing update failed its own check: {why}")
+    elif language not in MODEL_LANGUAGES:
         refused = f"machine-written {LANGUAGES[language]} isn't good enough to send yet"
     elif settings.lyzr_update_agent_id and settings.lyzr_api_key:
         try:
@@ -189,21 +205,21 @@ def draft(s: Session, o: Order, day: date, language: str = "en", agent: lyzr.Lyz
             refused = f"the writer could not be reached ({e})"
         if message:
             writer = f"lyzr:{AGENT.model}"
-    lang = language if message else "en"
+    lang = language if writer != "template" else "en"
     if message is None:
         message, why = fill(template(f), f, "en")
         if message is None:  # the template is ours; a failure here is a bug, never sent
             raise WorkflowError(f"the update template failed its own check: {why}")
     notes = ["Made counts every group, including any that have delivered."]
     if "short" in f:
-        notes.append("Short is each group's pieces its members can't finish by the last working day at their "
-                     "pace so far, even with work moved between them; check it with the groups before sending.")
+        notes.append("The shortfall includes work still in reserve, uncovered pieces and projected delays. "
+                     "Check the remaining quantity with the groups before sending.")
     if behind > f.get("short", 0):
         notes.append(f"Members behind add up to {behind} pieces on the dashboard; others in their groups can make "
                      f"{'all' if 'short' not in f else 'some'} of that up if work is moved to them, so the buyer is "
                      f"told {'the order is on track' if 'short' not in f else 'the rest'}. Propose the moves.")
     if quiet:
-        notes.append(f"No one has reported any pieces yet in {', '.join(quiet)}, so they count as on track.")
+        notes.append(f"No one has reported any pieces yet in {', '.join(quiet)}, so their projections use prior rates.")
     if refused:
         notes.append(f"The written draft was dropped because {refused}; this is the plain"
                      f"{' English' if language != 'en' else ''} version.")

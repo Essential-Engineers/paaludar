@@ -31,9 +31,9 @@ def _context(s: Session, flow: str, member: Member, order: Order, day: date, ref
         ctx |= {"n": a.proposed, "day": order.due.day, "month": MONTHS.get(lang, MONTHS["en"])[order.due.month - 1]}
     elif flow == "offer":
         t = s.get(Transfer, ref_id)
-        if t is None or t.to_member != member.id or t.status != TransferStatus.PROPOSED:
+        if t is None or t.order_id != order.id or t.to_member != member.id or t.status != TransferStatus.PROPOSED:
             raise services.WorkflowError("no open offer for this member")
-        ctx |= {"giver": s.get(Member, t.from_member).name, "n": t.pieces}
+        ctx |= {"giver": s.get(Member, t.from_member).name if t.from_member else None, "n": t.pieces}
     elif flow == "statement":
         line = s.get(PayoutLine, ref_id)
         if line is None or line.member_id != member.id or line.payout.order_id != order.id:
@@ -122,7 +122,7 @@ def _apply(s: Session, call: Call, kind: str, data: dict) -> None:
     elif kind == "accept":
         services.respond(s, s.get(Assignment, call.ref_id), data["accept"])
     elif kind == "transfer":
-        production.respond_transfer(s, s.get(Transfer, call.ref_id), data["accept"])
+        production.respond_transfer(s, s.get(Transfer, call.ref_id), data["accept"], call.day)
     elif kind == "pin.failed":
         payouts.pin_failed(s, s.get(Member, call.member_id))
     elif kind == "statement.heard":

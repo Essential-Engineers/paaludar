@@ -203,6 +203,7 @@ POLICY: dict[str, Rule] = {
     # screen is /dashboard/leader, scoped to her group)
     # either: answers a member gave in person, her PIN and account
     "respond": roles(OB, L), "respond_transfer": roles(OB, L), "propose_moves": roles(OB),
+    "release_reserve": roles(OB), "withdraw_reserve": roles(OB),
     "set_pin": roles(OB, L), "set_payout_account": roles(OB, L),
     # demo only: the on-screen call player answers as the member; dial-out rings a test phone
     "start_call": roles(OB, L, demo=True), "call_input": roles(OB, L, demo=True),
@@ -226,7 +227,7 @@ def _member_of(s: Session, key: str, value) -> Member | None:
         row = a and a.member_id
     elif key == "transfer_id" and i is not None:
         t = s.get(Transfer, i)
-        row = t and t.from_member
+        row = t and t.to_member
     elif key == "call_id" and i is not None:
         c = s.get(Call, i)
         row = c and c.member_id

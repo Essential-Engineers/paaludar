@@ -615,10 +615,10 @@ const fmtDate = d => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 const rupees = paise => (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 /* ---------- her phone, played on screen ---------- */
-const FLOW = { accept: "Her number for this order", checkin: "Tonight's count", statement: "Her statement and vote",
+const FLOW = { offer: "Extra work from the reserve", accept: "Her number for this order", checkin: "Tonight's count", statement: "Her statement and vote",
   account: "Confirm her new account" };
-const RING = { accept: "Ring her phone", checkin: "Ring her phone", statement: "Ring her phone", account: "Ring her phone" };
-const PLAY = { accept: "Play her call", checkin: "Play tonight's call", statement: "Play her vote call", account: "Play her account call" };
+const RING = { offer: "Ring her phone", accept: "Ring her phone", checkin: "Ring her phone", statement: "Ring her phone", account: "Ring her phone" };
+const PLAY = { offer: "Play her offer", accept: "Play her call", checkin: "Play tonight's call", statement: "Play her vote call", account: "Play her account call" };
 const LANG = { kn: "Kannada", hi: "Hindi", en: "English" };
 
 function phone(m, call, orderId) { return state.me?.ring_real ? ringReal(m, call, orderId) : phoneScreen(m, call, orderId); }
@@ -846,6 +846,8 @@ function payChip(pay) {
 function memberFig(v, m) {
   const a = m.assignment, st = v.payout?.statements.find(x => x.member === m.id);
   const chips = [];
+  const offer = m.calls.find(c => c.flow === "offer");
+  if (offer) chips.push(`<span class="chip">Offered ${n(offer.pieces)} extra</span>`);
   if (m.away) chips.push(`<span class="chip">Away</span>`);
   if (m.unreached) chips.push(`<span class="chip bad">Not reached</span>`);
   if (m.pin_locked) chips.push(`<span class="chip bad">PIN locked</span>`);
@@ -947,6 +949,11 @@ function memberPanel(v, m) {
     <button class="btn" data-act="close">Close</button></div>`;
   const calls = m.calls.map(c => `<button class="btn ink" data-act="play" data-id="${esc(m.id)}" data-flow="${c.flow}">${state.me?.ring_real ? RING[c.flow] : PLAY[c.flow]}<small>${esc(FLOW[c.flow])}</small></button>`);
   const acts = [...calls];
+  const offer = m.calls.find(c => c.flow === "offer");
+  if (offer) {
+    h += `<h3>Reserve offer</h3><p>Can she make ${n(offer.pieces)} extra pieces? Her current commitment stays the same until she agrees.</p>`;
+    if (state.me.user.role === "leader") acts.push(`<button class="btn" data-act="recordOffer" data-id="${esc(m.id)}">Record her answer in person</button>`);
+  }
   if (canWork) acts.push(`<button class="btn" data-act="handover" data-id="${esc(m.id)}">Record handover<small>pieces she brings</small></button>`,
     `<button class="btn" data-act="count" data-id="${esc(m.id)}">Enter her count<small>for ${fmtDate(v.day)}</small></button>`,
     `<button class="btn" data-act="away" data-id="${esc(m.id)}">Record an absence</button>`);
@@ -996,6 +1003,14 @@ Object.assign(ACT, {
     body: { day: lv().day, keys: lv().not_told.map(x => x.key) } }), "Marked as read"),
   adv: d => act(() => api(`/orders/${lv().order.id}/groups/${lv().group.id}/advance/answer`, { method: "POST",
     body: { accept: !!d.yes } }), d.yes ? "Accepted the advance" : "Declined the advance"),
+  recordOffer: d => {
+    const m = member(d.id), offer = m.calls.find(c => c.flow === "offer"), day = lv().day;
+    ask({ title: `Record ${m.name}’s answer`, sub: `Ask her before recording an answer. She can keep her current commitment of ${n(m.assignment.accepted)} pieces.`,
+      fields: [{ label: "Her answer", html: `<select name="accept" required><option value="">Choose her answer</option>
+        <option value="yes">Yes, add ${n(offer.pieces)} pieces</option><option value="no">No, keep my current number</option></select>` }],
+      submit: "Record answer", done: "Answer recorded",
+      onSubmit: x => api(`/transfers/${offer.ref}/respond`, { method: "POST", body: { accept: x.accept === "yes", day } }) });
+  },
   play: d => { const m = member(d.id); phone(m, m.calls.find(c => c.flow === d.flow), lv().order.id); },
   handover: d => {
     const v = lv(), open = v.members.filter(m => m.assignment?.accepted > 0 && !m.handed_in), m = d.id ? member(d.id) : null;
@@ -1121,6 +1136,25 @@ const alertRow = (x, first = false) => { const [pic, tint] = JOB[x.act] || ["p-d
   return `<div class="alert"><span class="pic t-${tint}">${icon(pic)}</span><span class="what"><b>${esc(x.what)}</b><span>${esc(x.why || "")}</span></span>
     <button class="btn${first ? " red" : ""}" data-act="${x.act}" ${x.data || ""}>${esc(x.label)}</button></div>`; };
 
+function fulfilmentCard(v) {
+  const f = v.fulfilment, p = v.reserve_plan;
+  const counts = [["leaf", f.accepted, "accepted by buyer"], ["sky", f.outstanding, "still outstanding"],
+                  ["peach", f.rejected, "rejected by buyer"], ["sun", f.reserve, "held in reserve"]];
+  let h = `<div class="stats">${counts.map(([c, b, s]) => `<div class="stat t-${c}"><b>${n(b)}</b><span>${s}</span></div>`).join("")}</div>`;
+  if (v.order.status === "partial") return h + nowCard("Partial delivery", true,
+    `All groups have closed. Agree with the buyer how to handle the remaining <b>${n(f.outstanding)} pieces</b>. Group payouts can proceed for accepted work.`);
+  if (!f.outstanding) return h + nowCard("Order fulfilled", false, "The buyer accepted the full quantity.");
+  let note = `${n(f.assigned)} pieces are assigned to groups awaiting a receipt. ${n(f.uncovered)} still need a group.`;
+  if (p.pending) note += ` Members are considering offers for ${n(p.pending)} reserve pieces.`;
+  if (p.offers.length) note += " Members ahead of schedule have room for more work.";
+  else if (!p.pending && f.reserve) note += " Offers need members ahead of schedule with time left to make and check the pieces.";
+  const actions = [];
+  if (p.offers.length) actions.push('<button class="btn red" data-act="reserve">Review reserve offers</button>');
+  if (p.pending) actions.push('<button class="btn" data-act="withdrawReserve">Withdraw unanswered offers</button>');
+  return h + nowCard("Delivery plan", !!p.offers.length, note, state.me.user.role === "office_bearer"
+    ? `<div class="btns">${actions.join("")}</div>` : "");
+}
+
 function federation(v) {
   const o = v.order, gs = v.groups;
   const paid = v.buyer.paid, pct = o.value ? Math.min(100, paid / o.value * 100) : 0;
@@ -1129,18 +1163,19 @@ function federation(v) {
     gs.length ? `, split across ${gs.length} groups` : ""}.${o.trade_label ? ` <span class="chip">${esc(o.trade_label)}</span>` : ""}</p></div>`;
   if (v.stage) h += thread(v.steps, v.stage.step) + fedBefore(v);
   else {
+    h += fulfilmentCard(v);
     const q = queue(v), first = q[0], counts = {};
     for (const g of gs) counts[g.stage.step] = (counts[g.stage.step] || 0) + 1;
     const where = v.steps.filter(s => counts[s]).map(s => `${counts[s]} ${STEP[s].toLowerCase()}`).join(", ");
     h += `<div class="doors">${first
       ? `<button class="door act" data-act="${first.act}" ${first.data || ""}><span class="ic">${icon((JOB[first.act] || ["p-doc"])[0])}</span>
           <span class="t"><small>Next for you</small>${esc(first.what)}<em>${esc(first.label)}</em></span></button>`
-      : `<div class="door act"><span class="ic">${icon("p-check")}</span><span class="t"><small>Next for you</small>Nothing is waiting
-          <em>The groups are working. Open one to see how it is doing.</em></span></div>`}
+      : `<div class="door act"><span class="ic">${icon("p-check")}</span><span class="t"><small>Next for you</small>${o.status === "partial" ? "Review short delivery" : "Check group progress"}
+          <em>Open a group for details.</em></span></div>`}
       <button class="door warm" data-act="pay"><span class="ic">${icon("p-coin")}</span><span class="t"><small>Buyer's money</small>Rs ${esc(v.buyer.paid_inr)}
         <em>paid of Rs ${rupees(o.value)}</em><span class="bar"><b style="width:${pct}%"></b></span></span></button>
       <a class="door cool" href="#groups"><span class="ic">${icon("p-people")}</span><span class="t"><small>Groups</small>${esc(where || "No groups yet")}
-        <em>${gs.length} groups making ${n(o.quantity)} pieces</em></span></a></div>`;
+        <em>${n(v.fulfilment.sent)} sent of ${n(o.quantity)} ordered</em></span></a></div>`;
     if (q.length > 1) h += `<section class="block" id="tasks"><div class="bhead"><div><h2>Also waiting on you</h2>
       <p>Each job, with the button that does it.</p></div></div><div class="alerts">${q.slice(1).map(x => alertRow(x)).join("")}</div></section>`;
     h += `<section class="block" id="groups"><div class="bhead"><div><h2>Groups</h2><p>Each group moves through the seven steps on its own.
@@ -1198,6 +1233,26 @@ function groupPanel(v, g) {
 
 const fv = () => state.view;
 Object.assign(ACT, {
+  withdrawReserve: () => {
+    const v = fv(), plan = v.reserve_plan;
+    ask({ title: "Withdraw unanswered offers?", sub: `This frees ${n(plan.pending)} pieces for new offers. Accepted work stays with the members who agreed to it.`,
+      fields: [], submit: "Withdraw offers", done: "Unanswered offers withdrawn",
+      onSubmit: () => api(`/orders/${v.order.id}/reserve/withdraw`, { method: "POST", body: plan.pending_ids }) });
+  },
+  reserve: () => {
+    const v = fv(), { day, revision, offers } = v.reserve_plan;
+    const rows = v.groups.map(g => {
+      const group = offers.filter(x => x.group === g.id);
+      if (!group.length) return "";
+      const count = group.reduce((sum, x) => sum + x.reserve_pieces, 0);
+      const pieces = group.reduce((sum, x) => sum + x.pieces, 0);
+      return `<p><b>${esc(g.name)}</b> · ${n(count)} for delivery<br><span class="soft">Members will be asked to make ${n(pieces)} including extras for expected rejects.</span></p>`;
+    }).join("");
+    const total = offers.reduce((sum, x) => sum + x.reserve_pieces, 0);
+    ask({ title: `Offer ${n(total)} pieces from the reserve`, sub: "Only members who agree will receive extra work. Declined pieces stay in reserve.",
+      fields: [{ raw: rows }], submit: "Approve offers", done: "Offers ready for members to answer",
+      onSubmit: () => api(`/orders/${v.order.id}/reserve/release`, { method: "POST", body: { day, revision, offers } }) });
+  },
   group: d => openPanel("group", d.id),
   cost: () => { const w = $("#wage").value, m = $("#margin").value;
     if (!w || !m) return toast("Enter the wage and margin", true);
@@ -1218,7 +1273,10 @@ Object.assign(ACT, {
       submit: "Record receipt", done: `Recorded ${g.name}'s receipt`,
       onSubmit: x => api(`/orders/${v.order.id}/groups/${g.id}/receipt`, { method: "POST", body: { day: x.day, sent: +x.sent, accepted: +x.accepted, buyer_ref: x.ref || null } }) }); },
   closedel: d => { const g = grp(d.id);
-    ask({ title: `Close ${g.name}'s delivery`, sub: "This locks the group's numbers and updates each member's rate and record for the next order. Then its leader prepares the payout.",
+    const last = fv().groups.every(x => x.id === g.id || x.delivery?.closed);
+    const balance = fv().fulfilment.outstanding;
+    const warning = last && balance ? `The buyer still needs ${n(balance)} pieces. Closing this last group marks the order as partially delivered. ` : "";
+    ask({ title: `Close ${g.name}'s delivery`, sub: warning + "Closing locks the group's numbers and updates member rates. The leader can then prepare the payout.",
       fields: [], submit: "Close delivery", done: "Closed", onSubmit: () => api(`/orders/${fv().order.id}/groups/${g.id}/close`, { method: "POST", body: {} }) }); },
   release: d => act(() => api(`/orders/${fv().order.id}/groups/${d.id}/payout/release`, { method: "POST", body: {} }), "Released"),
   retry: d => act(() => api(`/payout-lines/${d.line}/retry`, { method: "POST", body: {} }), `Tried ${d.name} again`),

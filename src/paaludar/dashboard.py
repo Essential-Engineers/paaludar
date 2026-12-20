@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import advances, alerts, disbursements, payouts, scheduler, trades
+from . import advances, alerts, disbursements, fulfilment, payouts, scheduler, trades
 from .core.money import format_inr
 from .models import (
     Absence,
@@ -145,6 +145,7 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
     names = {m.id: m.name for m in g.members}
     pay = s.scalars(select(Payout).where(Payout.order_id == o.id, Payout.group_id == group_id)).first()
     lines = {ln.member_id: ln for ln in pay.lines} if pay is not None and pay.status == "voting" else {}
+    offers = {t.to_member: t for t in fulfilment.pending(s, o.id)}
     members = []
     for m in g.members:
         a, p = assignments.get(m.id), progress.get(m.id, {})
@@ -153,6 +154,8 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
         h, j = handovers.get(m.id), jobs.get(m.id)
         # what her phone would ring with now; played on screen through the same call flow
         can_call = []
+        if offer := offers.get(m.id):
+            can_call.append({"flow": "offer", "ref": offer.id, "pieces": offer.pieces})
         if a is not None and a.status == AssignmentStatus.PROPOSED:
             can_call.append({"flow": "accept", "ref": a.id})
         if (o.status == OrderStatus.IN_PRODUCTION and a is not None and a.accepted and h is None and away is None
@@ -239,11 +242,14 @@ def federation_view(s: Session, o: Order, day: date) -> dict:
         if c["order"] == o.id and c["flow"] != "leader":  # the leaders' calls are in the morning
             tally[c["status"]] = tally.get(c["status"], 0) + 1
     split = _last(s, "order.split_proposed", o.id) if o.shares else None
+    receipts = list(deliveries.values())
     return {"order": _order_head(o, day), "day": day, "groups": groups, "steps": STEPS,
+            "fulfilment": fulfilment.totals(o, receipts),
+            "reserve_plan": fulfilment.plan(s, o, day, progress, receipts),
             "stage": group_stage(s, o, "") if not groups or o.status in (
                 OrderStatus.DRAFT, OrderStatus.COSTED, OrderStatus.SPLIT_PROPOSED) else None,
             "quote": _quote(s, o),
-            "split": None if split is None else {"unplaced": split["unplaced"], "reserve": split["reserve"],
+            "split": None if split is None else {"unplaced": split["unplaced"], "reserve": o.reserve,
                                                  "days": split["days"], "notes": split["notes"],
                                                  "left_out": [{"id": gid, "name": g.name if (g := s.get(Group, gid)) else gid}
                                                               for gid in split.get("left_out", [])]},

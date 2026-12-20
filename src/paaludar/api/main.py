@@ -27,6 +27,7 @@ from .. import (
     dashboard,
     delivery,
     disbursements,
+    fulfilment,
     onboarding,
     payers,
     payouts,
@@ -37,6 +38,7 @@ from .. import (
     trades,
 )
 from ..core.money import format_inr
+from ..core.schedule import IST
 from ..db import get_session, settings
 from ..models import (
     Assignment,
@@ -196,6 +198,7 @@ def get_order(order_id: int, s: DB):
         "shares": [{"group": gs.group_id, "capacity": gs.capacity, "proposed": gs.proposed, "approved_by": gs.approved_by} for gs in o.shares],
         "assignments": [{"id": a.id, "member": a.member_id, "proposed": a.proposed, "accepted": a.accepted, "status": a.status} for a in assignments],
         "progress": services.group_progress(s, order_id),
+        "fulfilment": fulfilment.totals(o, fulfilment.receipts(s, o)),
     }
 
 
@@ -305,7 +308,35 @@ def order_progress(order_id: int, today: date, s: DB):
 
 
 def _transfer_out(t: Transfer) -> dict:
-    return {"id": t.id, "from": t.from_member, "to": t.to_member, "pieces": t.pieces, "status": t.status}
+    return {"id": t.id, "from": t.from_member, "to": t.to_member, "pieces": t.pieces, "status": t.status,
+            "reserve_pieces": t.reserve_pieces}
+
+
+class ReserveOffer(BaseModel):
+    group: str
+    member: str
+    reserve_pieces: int = Field(gt=0)
+    pieces: int = Field(gt=0)
+
+
+class ReserveRelease(BaseModel):
+    day: date
+    revision: int
+    offers: list[ReserveOffer]
+
+
+@app.post("/orders/{order_id}/reserve/release")
+def release_reserve(order_id: int, body: ReserveRelease, p: Me, s: DB):
+    if not (p.trusted or settings.paaludar_demo) and body.day != datetime.now(IST).date():
+        raise HTTPException(409, "refresh the order for today before releasing reserve work")
+    offers = [x.model_dump() for x in body.offers]
+    rows = _run(s, fulfilment.release, _order(s, order_id), body.day, body.revision, offers, act(p))
+    return [_transfer_out(t) for t in rows]
+
+
+@app.post("/orders/{order_id}/reserve/withdraw")
+def withdraw_reserve(order_id: int, ids: list[int], p: Me, s: DB):
+    return {"withdrawn": _run(s, fulfilment.withdraw, _order(s, order_id), ids, act(p))}
 
 
 @app.post("/orders/{order_id}/moves")
@@ -315,14 +346,16 @@ def propose_moves(order_id: int, body: Today, s: DB):
 
 class TransferResponse(BaseModel):
     accept: bool
+    day: date | None = None
 
 
 @app.post("/transfers/{transfer_id}/respond")
-def respond_transfer(transfer_id: int, body: TransferResponse, s: DB):
+def respond_transfer(transfer_id: int, body: TransferResponse, p: Me, s: DB):
     t = s.get(Transfer, transfer_id)
     if t is None:
         raise HTTPException(404, "transfer not found")
-    return _transfer_out(_run(s, production.respond_transfer, t, body.accept))
+    day = body.day if (settings.paaludar_demo or p.trusted) and body.day else datetime.now(IST).date()
+    return _transfer_out(_run(s, production.respond_transfer, t, body.accept, day))
 
 
 def _turn_out(call: Call, turn) -> dict:

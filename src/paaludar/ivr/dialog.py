@@ -258,6 +258,9 @@ def _accept(call, digits, speech) -> Turn:
 def _offer(call, digits, speech) -> Turn:
     c, st = call["ctx"], call["state"]
     if st == "start":
+        if c["giver"] is None:
+            return _ask(call, "choice", "reserve_ask", retry="offer_reask", hint="hint_yesno",
+                        name=c["name"], n=c["n"], product=c["product"])
         return _ask(call, "choice", "offer_ask", retry="offer_reask", hint="hint_yesno",
                     name=c["name"], giver=c["giver"], n=c["n"], product=c["product"])
     if st == "choice":

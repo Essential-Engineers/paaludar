@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from . import alerts, calls, payouts
 from .core import schedule
 from .models import (Absence, Assignment, Call, CallJob, CheckIn, Group, Handover, JobStatus, Member, Order, OrderStatus,
-                     Payout, PayoutLine, PayoutStatus)
+                     Payout, PayoutLine, PayoutStatus, Transfer, TransferStatus)
 from .production import last_work_day
 from .services import WorkflowError, record
 from .telephony import exotel
@@ -44,11 +44,14 @@ def _queue(s: Session, rows: list[dict]) -> int:
 def plan_round(s: Session, day: date) -> int:
     """Tonight's calls: a check-in for every member with accepted pieces in an order in production
     who hasn't handed them in yet,
-    and a statement call for every member who hasn't voted on an open payout. Safe to run again."""
+    a call for each pending reserve offer and a statement call for every member who hasn't voted on an open payout. Safe to run again."""
     due, rows = schedule.round_at(day), []
     for o in s.scalars(select(Order).where(Order.status == OrderStatus.IN_PRODUCTION)):
         if not (o.started_on and o.started_on <= day <= last_work_day(o)):
             continue
+        for t in s.scalars(select(Transfer).where(Transfer.order_id == o.id, Transfer.from_member.is_(None),
+                                                   Transfer.status == TransferStatus.PROPOSED, Transfer.proposed_on <= day)):
+            rows.append({"member_id": t.to_member, "order_id": o.id, "flow": "offer", "ref_id": t.id, "day": day})
         handed = select(Handover.member_id).where(Handover.order_id == o.id)
         for m in s.scalars(select(Assignment.member_id).where(Assignment.order_id == o.id, Assignment.accepted > 0,
                                                               Assignment.member_id.not_in(handed))):
@@ -89,6 +92,13 @@ def _absent(s: Session, order_id: int, member_id: str, day: date) -> bool:
 def not_needed(s: Session, job: CallJob) -> str | None:
     """Why this call should no longer be placed, checked just before placing it."""
     member = s.get(Member, job.member_id)
+    if job.flow == "offer":
+        t = s.get(Transfer, job.ref_id)
+        if not t or t.status != TransferStatus.PROPOSED:
+            return "offer no longer open"
+        if _absent(s, job.order_id, job.member_id, job.day):
+            return "away that day"
+        return None
     if job.flow == "checkin":
         order = s.get(Order, job.order_id)
         if order.status != OrderStatus.IN_PRODUCTION:
