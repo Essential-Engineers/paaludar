@@ -1,0 +1,17 @@
+# Only code goes into the image: no keys, no local data, no demo workspace.
+.env
+.env.*
+!.env.example
+.git
+.github
+.venv
+.pytest_cache
+.ruff_cache
+**/__pycache__
+data/
+video/
+docs/
+tests/
+tools/
+.claude/
+docker-compose.yml

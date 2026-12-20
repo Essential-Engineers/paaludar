@@ -1,0 +1,27 @@
+# One image runs all three services; the command picks which (see deploy/compose.yml).
+FROM ghcr.io/astral-sh/uv:0.12.10 AS uv
+
+FROM python:3.12-slim-bookworm AS build
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PYTHON=/usr/local/bin/python3.12
+WORKDIR /app
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --frozen --no-dev --no-install-project
+COPY src ./src
+RUN uv sync --frozen --no-dev --no-editable
+
+FROM python:3.12-slim-bookworm
+RUN useradd --system --uid 10001 --create-home --home-dir /home/paaludar paaludar
+WORKDIR /app
+COPY --from=build /app/.venv /app/.venv
+COPY alembic.ini ./
+COPY migrations ./migrations
+COPY scripts ./scripts
+RUN mkdir -p /app/data && chown paaludar:paaludar /app/data
+ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 \
+    PAALUDAR_DEMO=0 COOKIE_SECURE=1 API_DOCS=0
+USER paaludar
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"
+CMD ["uvicorn", "paaludar.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

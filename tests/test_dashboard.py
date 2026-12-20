@@ -98,7 +98,9 @@ def test_the_page_is_never_on_the_public_app(c):
 
 def test_leader_sees_each_photo_beside_the_sample_and_decides(c):
     png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
-    view = lambda: c.get("/dashboard/leader", params={"order_id": c.oid, "group_id": G, "day": DAY.isoformat()}).json()
+    def view():
+        return c.get("/dashboard/leader", params={"order_id": c.oid, "group_id": G, "day": DAY.isoformat()}).json()
+
     assert view()["order"]["has_sample"] is False and view()["photos"] == []
     assert c.get(f"/orders/{c.oid}/sample/photo").status_code == 404
     c.post(f"/orders/{c.oid}/sample", data={"actor": "SIM-CLF-01:office-bearer"}, files={"photo": ("s.png", png, "image/png")})

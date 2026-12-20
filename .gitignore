@@ -10,3 +10,7 @@ docs/for-you.md
 docs/federations-and-the-kerala-case.md
 .claude/
 video/
+
+# page-script checker (tools/web-lint)
+tools/web-lint/node_modules/
+tools/web-lint/out/

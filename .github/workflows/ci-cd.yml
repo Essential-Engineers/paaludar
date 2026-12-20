@@ -1,0 +1,277 @@
+# CI on every push and pull request; on main and on v* tags, also publish the image and deploy it.
+#
+#   lint ─┐
+#   web  ─┤
+#   test ─┼─> image (build + smoke test) ─> publish (GHCR, main and tags) ─> deploy (production, when enabled)
+#
+# publish pushes the very image the smoke test ran (handed over as an artifact), not a rebuild.
+#   audit ┘
+#
+# Third-party actions are pinned to commit SHAs; Dependabot (.github/dependabot.yml) proposes updates.
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Deploy even inside a call window (6:15 to 9:45 pm, 8:15 to 9:15 am IST)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  # cancel superseded runs on pull requests; let a release on main finish
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.12.10"
+  PG_IMAGE: postgres:17-alpine
+  # Same database the tests default to (tests/conftest.py), served by the job's Postgres service.
+  DATABASE_URL: postgresql+psycopg://paaludar:paaludar@127.0.0.1:5442/paaludar_test
+
+jobs:
+  lint:
+    name: Lint, lockfile, migrations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "${{ env.UV_VERSION }}", enable-cache: true }
+      - name: Lockfile matches pyproject.toml
+        run: uv lock --check
+      - name: Ruff (bugs only, see [tool.ruff] in pyproject.toml)
+        run: uv run --frozen ruff check --output-format=github .
+      - name: One Alembic head
+        run: |
+          heads=$(uv run --frozen alembic heads | grep -c '(head)' || true)
+          if [ "$heads" -ne 1 ]; then
+            uv run --frozen alembic heads
+            echo "::error::Alembic has $heads heads. Two branches added migrations: run 'alembic merge heads'."
+            exit 1
+          fi
+
+  web:
+    name: Page scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tools/web-lint/package-lock.json
+      - name: Syntax and undefined names in the dashboard and landing scripts
+        working-directory: tools/web-lint
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+
+  test:
+    name: Tests (Postgres 17)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: paaludar
+          POSTGRES_PASSWORD: paaludar
+          POSTGRES_DB: paaludar_test
+        ports: ["5442:5432"]
+        options: >-
+          --health-cmd "pg_isready -U paaludar -d paaludar_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "${{ env.UV_VERSION }}", enable-cache: true }
+      - run: uv sync --frozen
+      - name: pytest (includes tests/test_migrations.py, which upgrades a scratch database and compares it with the models)
+        run: uv run --frozen pytest -q -p no:cacheprovider --junitxml=pytest.xml
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: pytest-results, path: pytest.xml, retention-days: 14 }
+
+  audit:
+    name: Secrets and dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: gitleaks over the full history
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "${{ env.UV_VERSION }}", enable-cache: true }
+      - name: pip-audit on the locked, hashed runtime dependencies
+        run: |
+          uv export --frozen --no-dev --no-emit-project -o requirements.txt
+          uvx --python 3.12 pip-audit==2.10.1 -r requirements.txt --disable-pip --progress-spinner off
+
+  image:
+    name: Build and smoke-test the image
+    needs: [lint, web, test, audit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: paaludar
+          POSTGRES_PASSWORD: paaludar
+          POSTGRES_DB: smoke
+        ports: ["5442:5432"]
+        options: >-
+          --health-cmd "pg_isready -U paaludar -d smoke"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SMOKE_DB: postgresql+psycopg://paaludar:paaludar@127.0.0.1:5442/smoke
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: ref
+        name: Image name (GHCR needs lower case)
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: meta
+        with:
+          images: ${{ steps.ref.outputs.image }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: paaludar:smoke
+          labels: ${{ steps.meta.outputs.labels }}   # links the GHCR package to this repository
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Migrate an empty database from the image
+        run: docker run --rm --network host -e DATABASE_URL="$SMOKE_DB" paaludar:smoke alembic upgrade head
+      - name: Start the dashboard app and the public app
+        run: |
+          docker run -d --name app --network host -e DATABASE_URL="$SMOKE_DB" paaludar:smoke \
+            uvicorn paaludar.api.main:app --host 127.0.0.1 --port 8000
+          docker run -d --name public --network host -e DATABASE_URL="$SMOKE_DB" paaludar:smoke \
+            uvicorn paaludar.api.public:app --host 127.0.0.1 --port 8001
+      - name: Probe them
+        run: |
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8000/healthz && break; sleep 1; done
+          expect() { got=$(curl -s -o /dev/null -w '%{http_code}' "${@:2}"); echo "$got ${*:2}"; [ "$got" = "$1" ]; }
+          expect 200 http://127.0.0.1:8000/healthz
+          expect 200 http://127.0.0.1:8000/
+          expect 200 http://127.0.0.1:8000/dashboard
+          expect 404 http://127.0.0.1:8000/docs        # API_DOCS=0 in the image
+          expect 401 http://127.0.0.1:8000/auth/me     # signed out
+          expect 404 http://127.0.0.1:8000/auth/demo-users   # PAALUDAR_DEMO=0 in the image
+          if curl -s http://127.0.0.1:8000/dashboard | grep -qi demo; then
+            echo "::error::the production dashboard still carries demo material"; exit 1
+          fi
+          expect 404 http://127.0.0.1:8001/dashboard   # the public app serves only the Exotel endpoints
+          expect 200 -X POST http://127.0.0.1:8001/exotel/status
+          docker run --rm --network host -e DATABASE_URL="$SMOKE_DB" paaludar:smoke python scripts/scheduler.py status
+          [ "$(docker exec app id -u)" != 0 ] || { echo "::error::the image runs as root"; exit 1; }
+      - if: failure()
+        run: docker logs app; docker logs public
+      - name: Save the tested image for publish
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: docker save -o paaludar-image.tar paaludar:smoke
+      - if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: paaludar-image, path: paaludar-image.tar, retention-days: 1, if-no-files-found: error }
+
+  publish:
+    name: Publish the tested image to GHCR
+    needs: image
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - id: ref
+        name: Image name (GHCR needs lower case)
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: meta
+        with:
+          images: ${{ steps.ref.outputs.image }}
+          tags: |
+            type=sha,format=long
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable={{is_default_branch}}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: paaludar-image }
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: push
+        name: Tag and push
+        env:
+          IMAGE: ${{ steps.ref.outputs.image }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          docker load -i paaludar-image.tar
+          while read -r tag; do
+            [ -n "$tag" ] || continue
+            docker tag paaludar:smoke "$tag"
+            docker push --quiet "$tag"
+          done <<< "$TAGS"
+          ref=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' paaludar:smoke | grep -m1 "^$IMAGE@")
+          echo "image=$ref" >> "$GITHUB_OUTPUT"
+          echo "published $ref" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy to production
+    needs: publish
+    # Off until the server exists: set the repository variable DEPLOY_ENABLED=true and the
+    # production environment's secrets (docs/ci-cd.md). Require a reviewer on that environment.
+    if: vars.DEPLOY_ENABLED == 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ vars.DEPLOY_URL }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, sparse-checkout: deploy }
+      - name: SSH key and known host
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Copy deploy files and release the image
+        env:
+          TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/paaludar' }}
+          IMAGE: ${{ needs.publish.outputs.image }}
+          FORCE: ${{ inputs.force && '1' || '0' }}
+        run: |
+          ssh_() { ssh -i ~/.ssh/deploy -o StrictHostKeyChecking=yes "$TARGET" "$@"; }
+          ssh_ "mkdir -p '$DEPLOY_PATH'"
+          scp -i ~/.ssh/deploy -o StrictHostKeyChecking=yes deploy/compose.yml deploy/deploy.sh "$TARGET:$DEPLOY_PATH/"
+          ssh_ "FORCE=$FORCE '$DEPLOY_PATH/deploy.sh' '$IMAGE'"

@@ -1,0 +1,36 @@
+# Production: the three services from docs/deployment.md, all from one image.
+# deploy.sh sets PAALUDAR_IMAGE to the image digest that passed the pipeline's smoke test.
+# Settings and keys live in ENV_FILE on the server, never in the repo.
+x-paaludar: &paaludar
+  image: ${PAALUDAR_IMAGE:?set PAALUDAR_IMAGE}
+  env_file: ${ENV_FILE:-/etc/paaludar/paaludar.env}
+  volumes:
+    - paaludar-data:/app/data   # uploads, cached prompt audio, per-call audio
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "10" }
+
+services:
+  app:   # dashboard and API; the reverse proxy sends the dashboard domain here
+    <<: *paaludar
+    ports: ["127.0.0.1:8000:8000"]
+
+  public:   # only the two Exotel endpoints; the reverse proxy sends a separate domain here
+    <<: *paaludar
+    command: ["uvicorn", "paaludar.api.public:app", "--host", "0.0.0.0", "--port", "8001", "--proxy-headers"]
+    ports: ["127.0.0.1:8001:8001"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8001), 3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  scheduler:   # exactly one copy, or calls are placed twice
+    <<: *paaludar
+    command: ["python", "scripts/scheduler.py", "run"]
+    healthcheck: { disable: true }
+    deploy: { replicas: 1 }
+
+volumes:
+  paaludar-data:

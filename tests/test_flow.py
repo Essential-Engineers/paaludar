@@ -1,7 +1,5 @@
 """Week 1 flow against Postgres: intake -> costing -> group split -> approval -> member split -> acceptance."""
 
-from datetime import date
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text

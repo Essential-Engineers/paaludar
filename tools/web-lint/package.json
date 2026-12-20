@@ -1,0 +1,8 @@
+{
+  "name": "paaludar-web-lint",
+  "private": true,
+  "description": "Checks the inline scripts of the dashboard and landing pages: syntax and undefined names.",
+  "type": "module",
+  "scripts": { "check": "node check.mjs" },
+  "devDependencies": { "eslint": "10.17.0", "globals": "17.15.0" }
+}

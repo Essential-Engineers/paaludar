@@ -16,8 +16,8 @@ buyer update drafts), and a payout provider (RazorpayX or Cashfree; simulated to
 ## Today
 
 Everything runs on one laptop: Postgres in docker compose (`127.0.0.1:5442`), the apps with uvicorn,
-the public app behind a tunnel for Exotel. There is no Dockerfile for the app, no CI, no backups and
-no monitoring.
+the public app behind a tunnel for Exotel. CI builds and tests every change and publishes a container
+image ([ci-cd.md](ci-cd.md)); there are no backups and no monitoring yet.
 
 ## Pilot setup
 
@@ -50,9 +50,10 @@ accounts from the Accounts screen.
 
 ## Releasing a change
 
-1. Tests pass (`uv run pytest`, 184 tests, needs Postgres).
+1. CI passes on `main` (tests, lint, audit, image smoke test).
 2. Back up the database.
-3. Deploy the new code, run `uv run alembic upgrade head`, restart the three services.
+3. Deploy the new image, run `alembic upgrade head`, restart the three services.
+   `deploy/deploy.sh` does steps 2 and 3 and the health checks ([ci-cd.md](ci-cd.md)).
 4. Check `/healthz`, sign in, and run `GET /ledger/verify` to confirm the event chain is intact.
 5. To roll back, deploy the previous version. Restore the backup only if a migration changed data.
 
