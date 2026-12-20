@@ -37,7 +37,9 @@
 - Four roles: admin and viewer can look but not change; office bearers act for their own federation;
   leaders only for their own group. Whole-order reads and moves stay with the federation.
 - Every action is logged under the person who did it, taken from the session, not from the request.
-- Demo-only routes (one-click sign-in, the on-screen call player) exist only when `PAALUDAR_DEMO=1`.
+- Demo-only routes (one-click sign-in, the on-screen call player, ringing the test phone) exist only when
+  `PAALUDAR_DEMO=1`; otherwise they return 404. The dashboard page is served without its demo blocks too
+  (`<!-- demo -->` and `/* demo */` markers in `dashboard.html`), so it carries no demo controls or code.
 
 **Members' money**
 - A member's PIN is entered on the keypad only: no audio goes to the speech service and the digits are

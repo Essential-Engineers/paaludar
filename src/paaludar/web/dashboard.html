@@ -562,6 +562,36 @@ summary { cursor:pointer }
 @media(max-width:600px) {
   .context { flex-direction:column; margin-bottom:1.15rem; font-size:.85rem }
 }
+/* demo */
+/* Demo mode only (PAALUDAR_DEMO=1). The server removes every block between these markers otherwise. */
+.demo { background:var(--amber-tint); color:var(--ink); font-size:.875rem; border-bottom:1px solid var(--line) }
+.demo .wrap { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem 1rem; padding-block:.4rem }
+.demo b { color:var(--amber); font-weight:600 }
+.demo label { display:inline-flex; align-items:center; gap:.4rem }
+.demo select, .demo input { font:inherit; font-size:.875rem; min-height:2.25rem; padding:.2rem .5rem;
+  border:1px solid var(--line-strong); background:var(--field); color:var(--ink) }
+.demo .why { margin-left:auto; color:var(--soft) }
+@media(max-width:820px) { .demo .why { margin-left:0; flex-basis:100% } }
+#demo-accts { border-top:1px solid var(--line); padding-top:1.1rem; margin-top:.4rem }
+#demo-accts h2 { font-size:1.25rem }
+.accts { display:grid; margin-top:.6rem; border:1px solid var(--line) }
+.accts .btn { justify-content:space-between; gap:1rem; border:0; border-bottom:1px solid var(--line); text-align:left }
+.accts .btn:last-child { border-bottom:0 }
+.accts small { color:var(--soft); font-weight:400 }
+dialog.phone { width:min(32rem, calc(100vw - 2rem)) }
+.phone-head { display:flex; justify-content:space-between; align-items:end; gap:1rem }
+.said { display:flex; flex-direction:column; gap:.5rem; max-height:20rem; overflow:auto; margin:.75rem 0; padding:.75rem;
+  list-style:none; background:var(--tint); border:1px solid var(--line) }
+.said:empty { display:none }
+.said li { padding:.55rem .8rem; background:var(--surface); border:1px solid var(--line); max-width:92%; line-height:1.5 }
+.said li.her { align-self:flex-end; background:var(--act-tint); border-color:var(--line-strong) }
+.keys { display:grid; grid-template-columns:repeat(3, 1fr); gap:.4rem }
+.keys button { min-height:2.75rem; font-size:1.125rem; font-weight:500; border:1px solid var(--line-strong); background:var(--surface);
+  color:var(--ink); cursor:pointer }
+.keys button:hover { background:var(--tint) }
+.typed { display:flex; gap:.4rem; margin-top:.6rem }
+.typed input { flex:1; min-width:0; border:1px solid var(--line-strong); padding:.45rem .75rem; background:var(--field) }
+/* /demo */
 </style>
 </head>
 <body>
@@ -582,6 +612,16 @@ summary { cursor:pointer }
   <symbol id="p-home" viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21L24 7l17 14v18.5a2.5 2.5 0 0 1-2.5 2.5h-29A2.5 2.5 0 0 1 7 39.5Z" fill="var(--tone)"/><path d="M19 42V30h10v12"/></g></symbol>
   <symbol id="p-clock" viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="17" fill="var(--tone)"/><path d="M24 14v10l7 5"/></g></symbol>
 </defs></svg>
+<!-- demo -->
+<div class="demo" id="demo-bar" role="region" aria-label="Demo controls" hidden>
+  <div class="wrap">
+    <b>Demo</b>
+    <label>Signed in as <select id="switch"></select></label>
+    <label>Day <input id="day" type="date"></label>
+    <span class="why">Simulated data. The call player answers as the member: never use it for real members.</span>
+  </div>
+</div>
+<!-- /demo -->
 <header class="top">
   <div class="wrap">
     <a class="mark" href="/"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4.5" aria-hidden="true"><path d="M4 30V13a10 10 0 1 1 10 10H1M12 31V13a2 2 0 1 1 2 2H0"/></svg>Paaludar</a>
@@ -668,7 +708,9 @@ function ask({ title, sub = "", fields, submit, busy, done, onSubmit, wide = fal
   f.querySelector("input, select, textarea")?.focus();
 }
 
-const day = () => todayIndia();
+// Optional tools the server includes only when switched on (see dashboard_page); without them every call below is a no-op.
+const EXTRAS = {};
+const day = () => EXTRAS.day?.() || todayIndia();
 function dashboardContext(date) {
   const user = state.me.user;
   const label = new Date(date + "T12:00:00").toLocaleDateString("en-IN",
@@ -681,6 +723,142 @@ const fmtDate = d => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 const rupees = paise => (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const LANG = { kn: "Kannada", hi: "Hindi", en: "English" };
+
+/* demo */
+/* ---------- demo mode only: her phone, played on screen or rung for real; one-click accounts; the day ---------- */
+const FLOW = { offer: "Extra work from the reserve", accept: "Her number for this order", checkin: "Tonight's count", statement: "Her statement and vote",
+  account: "Confirm her new account" };
+const PLAY = { offer: "Play her offer", accept: "Play her call", checkin: "Play tonight's call", statement: "Play her vote call", account: "Play her account call" };
+const CALL_STATUS = { dialled: "Ringing her phone", ringing: "Ringing her phone", "in-progress": "On the call",
+  completed: "Call ended", busy: "Her phone was busy", "no-answer": "She didn't pick up", failed: "The call didn't go through", canceled: "Call ended" };
+
+function ringReal(m, call, orderId) {
+  // With a test phone set (DEMO_RING_TO): ring it for real, and follow the call here while she talks.
+  const d = $("#dlg"), f = $("#dlg-form");
+  plainDlg(); d.classList.add("phone");
+  $("#dlg-title").textContent = `${m.name}: ${FLOW[call.flow]}`;
+  $("#dlg-sub").textContent = `A real call to the test phone, in ${LANG[m.language]}. What Paaludar says appears here as the call goes on.`;
+  f.innerHTML = `<div class="phone-head"><b id="rr-state">Placing the call</b></div><ol class="said" id="ph-said"></ol>
+    <div class="row"><button class="btn quiet" type="button" id="rr-screen">Run it on screen instead</button>
+    <button class="btn" value="cancel" formnovalidate>Close</button></div>`;
+  f.onsubmit = () => {};
+  let timer = null, last = null, stopped = false;
+  const add = (x, her) => { $("#ph-said").insertAdjacentHTML("beforeend", `<li${her ? ` class="her"` : ""}>${esc(x)}</li>`); $("#ph-said").scrollTop = 1e6; };
+  const stop = () => { stopped = true; clearTimeout(timer); };
+  const follow = async id => {
+    if (stopped) return;
+    try {
+      const r = await api(`/calls/${id}/progress`);
+      if (r.say && r.say !== last && r.status !== "dialled") { last = r.say; add(r.say); }
+      const ended = r.done || ["completed", "busy", "no-answer", "failed", "canceled"].includes(r.status);
+      $("#rr-state").textContent = r.done ? "Done: saved from her answers" : CALL_STATUS[r.status] || "On the call";
+      if (ended) { stop(); $("#rr-screen").hidden = true; return; }
+    } catch { /* keep following; a slow poll is not a failed call */ }
+    timer = setTimeout(() => follow(id), 1200);
+  };
+  $("#rr-screen").onclick = () => { stop(); d.onclose = null; d.close(); phoneScreen(m, call, orderId); };
+  d.onclose = () => { stop(); d.classList.remove("phone"); d.onclose = null; load(); };
+  d.showModal();
+  api("/calls/dial", { method: "POST", body: { flow: call.flow, member_id: m.id, order_id: orderId, ref_id: call.ref, day: day() } })
+    .then(r => { $("#rr-state").textContent = "Ringing her phone"; follow(r.call); })
+    .catch(e => { $("#rr-state").textContent = "The call couldn't be placed"; add(e.message, true); });
+}
+
+function phoneScreen(m, call, orderId) {
+  const d = $("#dlg"), own = m.language;
+  plainDlg(); d.classList.add("phone");
+  $("#dlg-title").textContent = `${m.name}: ${FLOW[call.flow]}`;
+  $("#dlg-sub").textContent = "What her phone says, played here through the same call. Press keys or type what she says.";
+  const f = $("#dlg-form");
+  let id = null, ended = false;
+  const render = said => {
+    f.innerHTML = `<div class="phone-head"><label class="field">Language<select id="ph-lang">
+        <option value="${own}">${LANG[own]} (hers)</option>${own !== "en" ? `<option value="en">English</option>` : ""}</select></label>
+        <span class="muted" id="ph-state">${ended ? "Call ended" : id ? "On the call" : ""}</span></div>
+      <ol class="said" id="ph-said">${said}</ol>
+      ${ended ? "" : `<div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, "*", 0, "#"].map(k => `<button type="button" data-k="${k}">${k}</button>`).join("")}</div>
+      <div class="typed"><input id="ph-type" placeholder="Digits or words she says" aria-label="What she says or presses">
+        <button class="btn quiet" type="button" id="ph-send">Send</button></div>`}
+      <div class="row"><button class="btn${ended ? "" : " quiet"}" value="cancel" formnovalidate>${ended ? "Close" : "Hang up"}</button></div>`;
+    $("#ph-said").scrollTop = 1e6;
+  };
+  const line = (t, her) => `<li${her ? ` class="her"` : ""}>${esc(t)}</li>`;
+  let said = "";
+  const turn = async (body, shown) => {
+    if (shown != null) said += line(shown, true);
+    try {
+      const r = id == null
+        ? await api("/calls", { method: "POST", body: { flow: call.flow, member_id: m.id, order_id: orderId, ref_id: call.ref,
+            day: day(), language: $("#ph-lang")?.value || own } })
+        : await api(`/calls/${id}/input`, { method: "POST", body });
+      id = r.call; said += line(r.say); ended = r.done;
+    } catch (e) { said += line(e.message, true); ended = true; }
+    const lang = $("#ph-lang")?.value;
+    render(said); if (lang && $("#ph-lang")) { $("#ph-lang").value = lang; $("#ph-lang").disabled = true; }
+    bind();
+  };
+  const bind = () => {
+    f.querySelectorAll("[data-k]").forEach(b => b.onclick = () => turn({ digits: b.dataset.k }, b.dataset.k));
+    const send = () => { const x = $("#ph-type").value.trim(); if (!x) return;
+      turn(/^[0-9*#]+$/.test(x) ? { digits: x } : { speech: x }, x); };
+    $("#ph-send")?.addEventListener("click", send);
+    $("#ph-type")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); send(); } });
+  };
+  render("");
+  f.querySelector("#ph-said").insertAdjacentHTML("beforeend", `<li class="her">Choose the language, then ring.</li>`);
+  f.querySelector(".keys").insertAdjacentHTML("beforebegin", `<div class="row-l"><button class="btn" type="button" id="ph-ring">Ring her phone (on screen)</button></div>`);
+  f.querySelector(".keys").hidden = f.querySelector(".typed").hidden = true;
+  $("#ph-ring").onclick = () => turn(null);
+  f.onsubmit = () => {};
+  d.onclose = () => { d.classList.remove("phone"); d.onclose = null; load(); };
+  d.showModal();
+  $("#ph-ring").focus();
+}
+
+function fillSwitch() {
+  fetch("/auth/demo-users").then(r => r.ok ? r.json() : []).then(users => {
+    $("#switch").innerHTML = users.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join("");
+    $("#switch").value = String(state.me.user.id);
+  });
+}
+
+Object.assign(EXTRAS, {
+  day: () => state.me?.demo && $("#day").value,
+  // one button per call her phone would ring with now: rung for real when a test phone is set, otherwise played on screen
+  callButtons: m => state.me?.demo ? m.calls.map(c => `<button class="btn ink" data-act="play" data-id="${esc(m.id)}" data-flow="${c.flow}">${
+    state.me.ring_real ? "Ring her phone" : PLAY[c.flow]}<small>${esc(FLOW[c.flow])}</small></button>`) : [],
+  play: d => {
+    const m = member(d.id), call = m.calls.find(c => c.flow === d.flow), orderId = lv().order.id;
+    return state.me.ring_real ? ringReal(m, call, orderId) : phoneScreen(m, call, orderId);
+  },
+  async accounts() {  // one-click sign-in, under the sign-in form
+    const users = await fetch("/auth/demo-users").then(r => r.ok ? r.json() : null).catch(() => null);
+    if (!users?.length || !$("#si")) return;
+    $("#si").insertAdjacentHTML("afterend", `<div id="demo-accts"><h2>Demo accounts</h2><p class="soft">Simulated data. One click signs in.</p>
+      <div class="accts">${users.map(u => `<button class="btn quiet" type="button" data-u="${u.id}">
+        <span>${esc(u.name)}</span><small>${esc(ROLE[u.role])}</small></button>`).join("")}</div></div>`);
+    $("#demo-accts").querySelectorAll("[data-u]").forEach(b => b.onclick = async () => {
+      try { signedIn(await api("/auth/demo-login", { method: "POST", body: { user_id: +b.dataset.u } })); }
+      catch (err) { $("#si-err").textContent = err.message; }
+    });
+  },
+  start(me) {
+    $("#demo-bar").hidden = !me.demo;
+    if (!me.demo) return;
+    $("#day").value = new URL(location).searchParams.get("day") || todayIndia();
+    fillSwitch();
+  },
+  signedOut: () => { $("#demo-bar").hidden = true; },
+  accountsChanged: () => state.me?.demo && fillSwitch(),
+});
+$("#day").onchange = () => load();
+$("#switch").onchange = async () => {
+  try {
+    const me = await api("/auth/demo-login", { method: "POST", body: { user_id: +$("#switch").value } });
+    history.replaceState(null, "", location.pathname); signedIn(me);
+  } catch (e) { toast(e.message, true); }
+};
+/* /demo */
 
 /* ---------- shared pieces ---------- */
 const STEP = { cost: "Cost", split: "Split", members: "Members say yes", making: "Making", delivery: "Delivery",
@@ -918,7 +1096,7 @@ function memberPanel(v, m) {
   let h = `<h2 id="drawer-title">${esc(m.name)}${m.is_leader ? `<span class="you">You</span>` : ""}</h2>
     <p class="dsub">${esc(m.id)}, ${esc(LANG[m.language] || m.language)}${m.account.to ? `. Paid to ${esc(m.account.to)}` : ""}</p></div>
     <button class="btn" data-act="close">Close</button></div>`;
-  const acts = [];
+  const acts = [...(EXTRAS.callButtons?.(m) || [])];
   const offer = m.calls.find(c => c.flow === "offer");
   if (offer) {
     h += `<h3>Reserve offer</h3><p>Can she make ${n(offer.pieces)} extra pieces? Her current commitment stays the same until she agrees.</p>`;
@@ -960,6 +1138,7 @@ function callText(m) {
 Object.assign(ACT, {
   close: closePanel,
   member: d => openPanel("member", d.id),
+  play: d => EXTRAS.play?.(d),
   share: () => act(() => api(`/orders/${lv().order.id}/groups/${lv().group.id}/split`, { method: "POST",
     body: { today: lv().day } }), "Numbers suggested; members hear them on their calls"),
   adjust: () => { closePanel(); adjust(lv(), lv().members.filter(m => m.assignment?.status === "proposed")); },
@@ -1499,7 +1678,7 @@ async function load() {
   drawPanel();
   const u = new URL(location); u.searchParams.set("order", o.id); u.searchParams.delete("as");
   if (role === "federation") u.searchParams.delete("group"); else u.searchParams.set("group", role);
-  u.searchParams.delete("day");
+  if (EXTRAS.day?.()) u.searchParams.set("day", day()); else u.searchParams.delete("day");
   history.replaceState(null, "", u);
 }
 
@@ -1524,6 +1703,7 @@ const ROLE = { admin: "Platform admin", office_bearer: "Office bearer", leader: 
 function signedOut() {
   closePanel(); document.body.classList.remove("readonly"); document.body.classList.add("signed-out");
   $("#signed").hidden = true;
+  EXTRAS.signedOut?.();
 }
 
 function signedIn(me) {
@@ -1551,6 +1731,7 @@ async function signIn(msg = "") {
     finally { b.disabled = false; }
   };
   $("#si [name=phone]").focus();
+  EXTRAS.accounts?.();
 }
 
 function changePassword() {
@@ -1589,6 +1770,7 @@ async function start() {
   document.body.classList.remove("signed-out");
   document.body.classList.toggle("readonly", role === "viewer" || role === "admin");
   $("#signed").hidden = false;
+  EXTRAS.start?.(me);
   $("#new").hidden = role !== "office_bearer";
   $("#users").hidden = !["admin", "office_bearer"].includes(role);
   $("#ledger").hidden = role === "leader";
@@ -1789,6 +1971,7 @@ function addGroup() {
         village: x.village.trim(), checks_per_day: x.checks ? +x.checks : null, bank_account: x.gbank.trim() || null,
         ifsc: x.gifsc.trim() || null, leader: memberBody(x, fd), leader_password: x.password } });
       state.groups = await api("/groups");
+      EXTRAS.accountsChanged?.();  // her new account, for the switcher
     } });
 }
 

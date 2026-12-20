@@ -1,3 +1,4 @@
+import re
 import shutil
 import uuid
 from datetime import UTC, date, datetime
@@ -240,10 +241,16 @@ def landing_page():
     return (Path(__file__).parent.parent / "web" / "landing.html").read_text()
 
 
+# Demo-only markup, styles and script sit between these markers in dashboard.html.
+DEMO_BLOCK = re.compile(r"(?:<!-- demo -->|/\* demo \*/).*?(?:<!-- /demo -->|/\* /demo \*/)\n?", re.S)
+
+
 @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
 def dashboard_page():
-    """The leader and federation screens. Served by this (localhost) app only, never by api/public.py."""
-    return (Path(__file__).parent.parent / "web" / "dashboard.html").read_text()
+    """The leader and federation screens. Served by this (localhost) app only, never by api/public.py.
+    Without PAALUDAR_DEMO the demo blocks are cut out, so the page carries no demo controls at all."""
+    html = (Path(__file__).parent.parent / "web" / "dashboard.html").read_text()
+    return html if settings.paaludar_demo else DEMO_BLOCK.sub("", html)
 
 
 @app.get("/groups")
