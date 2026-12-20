@@ -40,6 +40,9 @@
 - Demo-only routes (one-click sign-in, the on-screen call player, ringing the test phone) exist only when
   `PAALUDAR_DEMO=1`; otherwise they return 404. The dashboard page is served without its demo blocks too
   (`<!-- demo -->` and `/* demo */` markers in `dashboard.html`), so it carries no demo controls or code.
+  The Daybook dashboard at `/app/` keeps its demo bar in a separate built file (`assets/demo-*.js`): the
+  server adds it to the page and serves it only in demo mode, and `frontend/scripts/check-dist.mjs` fails
+  the build if any other file mentions it.
 
 **Members' money**
 - A member's PIN is entered on the keypad only: no audio goes to the speech service and the digits are

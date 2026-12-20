@@ -1,3 +1,5 @@
+import json
+import mimetypes
 import re
 import shutil
 import uuid
@@ -16,7 +18,7 @@ from fastapi import (
     WebSocket,
 )
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -254,6 +256,52 @@ def dashboard_page():
     Without PAALUDAR_DEMO the demo blocks are cut out, so the page carries no demo controls at all."""
     html = (Path(__file__).parent.parent / "web" / "dashboard.html").read_text()
     return html if settings.paaludar_demo else DEMO_BLOCK.sub("", html)
+
+
+# ---- the Daybook dashboard (frontend/, built by Vite into web/app) ----
+# Served through these routes rather than a static mount, so each sits under the guard's POLICY.
+APP_DIR = Path(__file__).parent.parent / "web" / "app"
+APP_ASSET = re.compile(r"[A-Za-z0-9_-]+\.(?:js|css|svg|png|woff2)")
+NOT_BUILT = ("<!doctype html><meta charset=utf-8><title>Paaludar</title><p>This dashboard has not been built. "
+             "Run <code>npm run build</code> in <code>frontend/</code>, or use <a href=\"/dashboard\">/dashboard</a>.</p>")
+
+
+def _demo_script() -> str | None:
+    """The demo bar's built file, from Vite's manifest."""
+    manifest = APP_DIR / ".vite" / "manifest.json"
+    if not manifest.is_file():
+        return None
+    return json.loads(manifest.read_text()).get("src/demo/main.tsx", {}).get("file")
+
+
+@app.get("/app", include_in_schema=False)
+def app_redirect():
+    return RedirectResponse("/app/", status_code=308)
+
+
+@app.get("/app/", response_class=HTMLResponse, include_in_schema=False)
+def app_page():
+    """The Daybook dashboard. With PAALUDAR_DEMO the demo bar's script is added; without it the page
+    and every file it loads carry no demo code (frontend/scripts/check-dist.mjs checks the build)."""
+    index = APP_DIR / "index.html"
+    if not index.is_file():
+        return HTMLResponse(NOT_BUILT, status_code=503)
+    html = index.read_text()
+    if settings.paaludar_demo and (demo := _demo_script()):
+        html = html.replace('<script type="module"', f'<script type="module" crossorigin src="/app/{demo}"></script>\n'
+                            '  <script type="module"', 1)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/app/assets/{name}", include_in_schema=False)
+def app_asset(name: str):
+    """A built file. Names carry a content hash, so they can be cached for good. The demo bar's
+    file does not exist outside demo mode."""
+    path = APP_DIR / "assets" / name
+    if not APP_ASSET.fullmatch(name) or (name.startswith("demo-") and not settings.paaludar_demo) or not path.is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(path, media_type=mimetypes.guess_type(name)[0],
+                        headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @app.get("/groups")

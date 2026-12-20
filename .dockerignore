@@ -13,5 +13,7 @@ video/
 docs/
 tests/
 tools/
+frontend/node_modules/
+src/paaludar/web/app/
 .claude/
 docker-compose.yml

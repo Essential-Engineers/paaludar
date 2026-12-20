@@ -1,0 +1,113 @@
+/* Daybook: white ground, near-black ink, one rani pink for "waiting on you", turmeric tint for
+   the smaller jobs. Atkinson Hyperlegible Next for Latin; Noto Sans Kannada and Devanagari. */
+:root {
+  --bg: #ffffff;
+  --ink: #17171c;
+  --soft: #55565f;
+  --line: #e6e6ea;
+  --well: #f0f0f3;
+  --rani: #c2185b;
+  --rani-ink: #a3134b;
+  --turmeric: #fff4d1;
+  --bad: #b3261e;
+  --font: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+:lang(kn), [lang="kn"] { font-family: "Noto Sans Kannada", var(--font); }
+:lang(hi), [lang="hi"] { font-family: "Noto Sans Devanagari", var(--font); }
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.5 var(--font); }
+h1, h2, h3, p { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+a { color: var(--rani-ink); }
+.soft { color: var(--soft); }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---------- shell ---------- */
+.top { border-bottom: 1px solid var(--line); }
+.top-in { max-width: 1180px; margin: 0 auto; padding: 0 24px; min-height: 64px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
+.brand { font-weight: 800; font-size: 22px; letter-spacing: -0.01em; }
+.top nav { display: flex; flex-wrap: wrap; gap: 2px; margin-left: auto; }
+.top nav a { padding: 10px 12px; color: var(--ink); text-decoration: none; border-radius: 10px; }
+.top nav a[aria-current="page"] { font-weight: 700; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 6px; }
+.who { display: flex; align-items: center; gap: 12px; font-size: 15px; color: var(--soft); }
+.page { max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; }
+
+/* ---------- controls ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 14px;
+  border: 2px solid var(--ink); background: var(--bg); color: var(--ink); font-weight: 700; text-decoration: none; cursor: pointer; }
+.btn.small { min-height: 44px; padding: 0 18px; border-radius: 12px; }
+.btn.quiet { border-color: transparent; text-decoration: underline; padding: 0 8px; }
+.btn:disabled { opacity: 0.55; cursor: default; }
+.btn.ink { background: var(--ink); color: #fff; }
+.field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.field input, .field select, .picker select { min-height: 48px; padding: 8px 14px; border: 2px solid var(--ink); border-radius: 12px; background: var(--bg); font-weight: 400; }
+.err { color: var(--bad); min-height: 1.5em; }
+
+/* ---------- the order picker sits in the page, above the day ---------- */
+.picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 20px; }
+.picker label { display: flex; align-items: center; gap: 10px; color: var(--soft); font-size: 15px; min-width: 0; max-width: 100%; }
+.picker select { min-height: 44px; font-size: 16px; color: var(--ink); min-width: 0; flex: 1 1 auto; max-width: 100%; }
+.facts .person { display: flex; flex-direction: column; }
+.facts .person small { color: var(--soft); font-size: 15px; }
+
+/* ---------- home ---------- */
+.home { display: flex; flex-wrap: wrap; gap: 48px; align-items: flex-start; }
+.home-main { flex: 3 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 28px; }
+.home-side { flex: 2 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+.day h1 { font-size: 48px; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; }
+.day p { color: var(--soft); font-size: 19px; margin-top: 4px; }
+.section-h { font-size: 22px; font-weight: 800; }
+
+.now { border-radius: 24px; padding: 28px; display: flex; flex-direction: column; gap: 14px; }
+.now.yours { background: var(--rani); color: #fff; }
+.now.theirs { border: 2px solid var(--ink); }
+.now .kick { font-weight: 700; }
+.now h2 { font-size: 30px; line-height: 1.25; font-weight: 800; text-wrap: pretty; }
+.now p.why { max-width: 62ch; }
+.now .btns { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; }
+.now.yours .btn { border-color: #fff; background: #fff; color: var(--rani-ink); }
+.now.yours .btn.ghost { background: transparent; color: #fff; }
+
+.jobs { display: flex; flex-direction: column; gap: 10px; }
+.job { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 18px; border-radius: 16px; background: var(--turmeric); }
+.job .what { flex: 1 1 300px; display: flex; flex-direction: column; }
+.job .what span { color: var(--soft); }
+
+.story { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.story li { display: grid; grid-template-columns: 28px 1fr; column-gap: 14px; }
+.story .rail { display: flex; flex-direction: column; align-items: center; }
+.story .dot { width: 14px; height: 14px; margin-top: 6px; border-radius: 50%; background: var(--ink); }
+.story .dot.open { background: #fff; border: 3px solid var(--rani); }
+.story .line { flex: 1; width: 2px; background: var(--line); }
+.story li:last-child .line { background: transparent; }
+.story .text { padding-bottom: 18px; text-wrap: pretty; }
+.story .text b { font-weight: 700; }
+
+.big { display: flex; flex-direction: column; }
+.big b { font-size: 64px; line-height: 1; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.meter { height: 14px; border-radius: 7px; background: var(--well); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--ink); }
+.facts { list-style: none; margin: 0; padding: 0; }
+.facts li { padding: 12px 0; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 16px; }
+.facts li > span:last-child { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.full-link { font-size: 15px; color: var(--soft); }
+
+/* ---------- sign in ---------- */
+.signin { max-width: 440px; margin: 48px auto; display: flex; flex-direction: column; gap: 24px; }
+.signin h1 { font-size: 40px; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; }
+.signin form { display: flex; flex-direction: column; gap: 16px; }
+.empty { padding: 64px 0; display: flex; flex-direction: column; gap: 12px; }
+
+@media (max-width: 640px) {
+  body { font-size: 16px; }
+  .page { padding: 20px 16px 48px; }
+  .top-in { padding: 0 16px; }
+  .day h1 { font-size: 34px; }
+  .now { padding: 22px; border-radius: 20px; }
+  .now h2 { font-size: 24px; }
+  .big b { font-size: 48px; }
+  .home { gap: 32px; }
+}
