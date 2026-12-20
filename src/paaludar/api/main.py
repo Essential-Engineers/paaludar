@@ -231,6 +231,12 @@ def federation_view(order_id: int, day: date, s: DB):
     return dashboard.federation_view(s, _order(s, order_id), day)
 
 
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def landing_page():
+    """What Paaludar is, for anyone who opens the address; the dashboard is one click on."""
+    return (Path(__file__).parent.parent / "web" / "landing.html").read_text()
+
+
 @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
 def dashboard_page():
     """The leader and federation screens. Served by this (localhost) app only, never by api/public.py."""
@@ -708,7 +714,8 @@ def dial(body: DialIn, p: Me, s: DB):
     member_in_scope(s, p, body.member_id)
     need(p.sees_order(s, _order(s, body.order_id)))
     try:
-        call = telephony.place_call(s, body.flow, body.member_id, body.order_id, body.day or date.today(), body.ref_id, body.to)
+        to = body.to or (settings.demo_ring_to if settings.paaludar_demo else None)  # never a simulated member's number
+        call = telephony.place_call(s, body.flow, body.member_id, body.order_id, body.day or date.today(), body.ref_id, to)
     except services.WorkflowError as e:
         s.rollback()
         raise HTTPException(409, str(e))
@@ -716,6 +723,17 @@ def dial(body: DialIn, p: Me, s: DB):
         s.rollback()
         raise HTTPException(502, str(e))
     return {"call": call.id, "exotel_sid": call.provider_sid, "dialled": call.dialled}
+
+
+@app.get("/calls/{call_id}/progress")
+def call_progress(call_id: int, p: Me, s: DB):
+    """PAALUDAR_DEMO: what a real call has reached, so the dashboard can follow it while she talks."""
+    call = s.get(Call, call_id)
+    if call is None:
+        raise HTTPException(404, "call not found")
+    member_in_scope(s, p, call.member_id)
+    st = call.state or {}
+    return {"call": call.id, "done": call.done, "status": call.provider_status, "step": st.get("state"), "say": st.get("say")}
 
 
 @app.post("/exotel/status")

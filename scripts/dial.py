@@ -1,9 +1,9 @@
 """Ring a real phone with a call flow, acting as a simulated member. The number must be in
 EXOTEL_ALLOWED_NUMBERS. The telephony server and tunnel must be running.
 
-  uv run python scripts/dial.py checkin SIM-SHG-01-M02 1 --to +919366407313
-  uv run python scripts/dial.py statement SIM-SHG-03-M02 1 --to +919366407313   # finds her statement
-  uv run python scripts/dial.py account SIM-SHG-03-M05 1 --to +919366407313     # confirm her leader's change
+  uv run python scripts/dial.py checkin SIM-SHG-01-M02 1 --to +91XXXXXXXXXX
+  uv run python scripts/dial.py statement SIM-SHG-03-M02 1 --to +91XXXXXXXXXX   # finds her statement
+  uv run python scripts/dial.py account SIM-SHG-03-M05 1 --to +91XXXXXXXXXX     # confirm her leader's change
 """
 
 import argparse
@@ -12,7 +12,7 @@ from datetime import date
 from sqlalchemy import select
 
 from paaludar.db import SessionLocal
-from paaludar.models import Payout, PayoutLine
+from paaludar.models import Assignment, AssignmentStatus, Payout, PayoutLine
 from paaludar.services import WorkflowError
 from paaludar.telephony import exotel, service
 
@@ -29,6 +29,10 @@ if __name__ == "__main__":
         if args.flow == "statement" and args.ref is None:
             args.ref = s.scalars(select(PayoutLine.id).join(Payout).where(
                 Payout.order_id == args.order, PayoutLine.member_id == args.member)).first()
+        if args.flow == "accept" and args.ref is None:  # her share, once her leader has approved the split
+            args.ref = s.scalars(select(Assignment.id).where(
+                Assignment.order_id == args.order, Assignment.member_id == args.member,
+                Assignment.status == AssignmentStatus.PROPOSED)).first()
         try:
             call = service.place_call(s, args.flow, args.member, args.order, args.day, args.ref, args.to)
         except (WorkflowError, exotel.TelephonyError) as e:

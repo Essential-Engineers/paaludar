@@ -173,7 +173,7 @@ READ_FED = roles(A, OB, V)
 
 POLICY: dict[str, Rule] = {
     # page, sign-in, health, phone company
-    "dashboard_page": PUBLIC, "healthz": PUBLIC, "login": PUBLIC, "exotel_status": PUBLIC, "exotel_stream": PUBLIC,
+    "dashboard_page": PUBLIC, "landing_page": PUBLIC, "healthz": PUBLIC, "login": PUBLIC, "exotel_status": PUBLIC, "exotel_stream": PUBLIC,
     "demo_users": Rule(public=True, demo=True), "demo_login": Rule(public=True, demo=True),
     "me": roles(A, OB, L, V, before_password_change=True), "logout": roles(A, OB, L, V, before_password_change=True),
     "change_password": roles(A, OB, L, V, before_password_change=True),
@@ -206,7 +206,7 @@ POLICY: dict[str, Rule] = {
     "set_pin": roles(OB, L), "set_payout_account": roles(OB, L),
     # demo only: the on-screen call player answers as the member; dial-out rings a test phone
     "start_call": roles(OB, L, demo=True), "call_input": roles(OB, L, demo=True),
-    "checkin_round": roles(OB, demo=True), "dial": roles(OB, demo=True),
+    "checkin_round": roles(OB, demo=True), "dial": roles(OB, L, demo=True), "call_progress": roles(OB, L, demo=True),
 }
 
 

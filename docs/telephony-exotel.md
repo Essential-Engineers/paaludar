@@ -36,11 +36,14 @@ admin API.
 
 ```
 uv run uvicorn paaludar.api.public:app --host 127.0.0.1 --port 8101
-ngrok http 127.0.0.1:8101
+cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8101   # prints https://<random>.trycloudflare.com
 uv run python scripts/demo_setup.py            # reseed; order 1 in production
 # or: --stage voting [--groups SIM-SHG-03 SIM-SHG-01]   for statement calls, PIN 1234
 uv run python scripts/dial.py checkin SIM-SHG-03-M02 1 --to +91XXXXXXXXXX
 ```
+
+A Cloudflare quick tunnel needs no account, but its address changes every time it starts: put the new
+host in `PUBLIC_BASE_URL` and in the flow's Voicebot URL each time.
 
 The language comes from the member: SIM-SHG-03 is Hindi, the other groups are Kannada. Run
 `scripts/warm_prompts.py hi kn` after changing prompt wording, so fixed sentences are cached.
