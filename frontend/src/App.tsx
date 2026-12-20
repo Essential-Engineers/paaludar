@@ -102,10 +102,8 @@ export function App() {
         {me && !me.user.must_change_password && (
           <>
             {error && <p className="err" role="alert">{error}</p>}
-            {orders && orders.length === 0 && (
-              <div className="empty"><h1>No orders yet</h1><p className="soft">New orders are added on the <a href="/dashboard">full dashboard</a> for now.</p></div>
-            )}
-            {orders && order && (
+            {orders && (!order || (isLeader && !group)) && <NoOrder role={me.user.role} />}
+            {orders && order && (!isLeader || group) && (
               <Picker me={me} orders={orders} orderId={order.id} setOrder={setOrderId}
                 groupId={group} setGroup={isLeader ? setGroupId : undefined} />
             )}
@@ -116,4 +114,15 @@ export function App() {
       </main>
     </>
   );
+}
+
+function NoOrder({ role }: { role: Me["user"]["role"] }) {
+  if (role === "leader") return (
+    <div className="empty"><h1>Your group is not on an order yet</h1>
+      <p className="soft">Add your group's members on the <a href="/dashboard">full dashboard</a>, so the next order can count them.</p></div>
+  );
+  if (role === "office_bearer") return (
+    <div className="empty"><h1>No orders yet</h1><p className="soft">New orders are added on the <a href="/dashboard">full dashboard</a> for now.</p></div>
+  );
+  return <div className="empty"><h1>No orders for you to see yet</h1></div>;
 }
