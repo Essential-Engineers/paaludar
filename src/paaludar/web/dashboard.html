@@ -8,21 +8,19 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Sans+Kannada:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-/* Paaludar, light only. Neutral greys and white surfaces; one accent, indigo, for the one thing to do;
-   UX4G's muted green, red and amber for done, wrong and late. Noto Sans for Latin, Kannada and Devanagari.
-   Corners 6 to 8px, 1px borders, no shadows except on things that float above the page. */
 :root {
-  --bg: #f4f5f7; --surface: #ffffff; --ink: #16181d; --soft: #5d636c; --faint: #848a93;
-  --line: #dde0e4; --line-strong: #8c929a; --tint: #f0f2f5; --field: #ffffff; --col: transparent;
-  --act: #233e8b; --act-hover: #1a3072; --on-act: #ffffff; --act-tint: #e9eef8; --act-ink: #233e8b;
-  --red: #8a1a16; --on-red: #ffffff; --red-tint: #fbeceb; --green: #0b5e35; --green-tint: #e6f2ea;
-  --amber: #a14a00; --amber-tint: #fdf1e4;
-  --peach: var(--amber-tint); --sky: var(--tint); --sun: var(--tint); --leaf: var(--green-tint);
-  --blue-tint: var(--act-tint); --mustard: var(--amber); --focus: #233e8b; --ring: rgb(35 62 139 / .22);
-  --shadow: 0 1px 2px rgb(22 24 29 / .06), 0 12px 32px rgb(22 24 29 / .14);
+  --serif: Georgia, "Times New Roman", serif;
+  --bg:#faf6ee; --surface:#fffaf2; --ink:#352719; --soft:#705f4c; --faint:#776653;
+  --line:#dbd0be; --line-strong:#af9a80; --tint:#f1e8da; --field:#fffdf8; --col:transparent;
+  --act:#a0371b; --act-hover:#772810; --on-act:#fffaf1; --act-tint:#f5e5d7; --act-ink:#922f14;
+  --red:#932220; --on-red:white; --red-tint:#f8e4dc; --green:#436046; --green-tint:#e8eddf;
+  --amber:#874c14; --amber-tint:#f6e8cc;
+  --peach:var(--amber-tint); --sky:var(--tint); --sun:var(--tint); --leaf:var(--green-tint);
+  --blue-tint:var(--act-tint); --mustard:var(--amber); --focus:var(--act); --ring:rgb(160 55 27 / .2);
+  --shadow:0 12px 36px rgb(53 39 25 / .14);
   --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5' fill='none' stroke='%2316181d' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='12' viewBox='0 0 14 12'%3E%3Cpath d='M1.5 6.5 5 10l7.5-8.5' fill='none' stroke='%23233e8b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --r-card: 8px; --r-small: 6px; --r-field: 6px;
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='12' viewBox='0 0 14 12'%3E%3Cpath d='M1.5 6.5 5 10l7.5-8.5' fill='none' stroke='%23a0371b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --r-card: 0; --r-small: 0; --r-field: 1px;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -76,34 +74,21 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 500; colo
 .dd-opt[aria-disabled="true"] { opacity: .45; cursor: default; }
 .dd-group { padding: .6rem .65rem .25rem; font-size: .8125rem; font-weight: 600; color: var(--soft); }
 
-/* demo controls: a tool for the demo, kept apart from the product */
-.demo { background: var(--tint); color: var(--soft); font-size: .8125rem; border-bottom: 1px solid var(--line); }
-.demo .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 1rem; padding-top: .35rem; padding-bottom: .35rem; }
-.demo b { color: var(--amber); background: var(--amber-tint); border: 1px solid #e9c9a6; font-weight: 600; font-size: .75rem;
-  padding: .05rem .45rem; border-radius: 4px; }
-.demo label { display: inline-flex; align-items: center; gap: .4rem; }
-.demo select, .demo .dd-btn, .demo input { font-size: .8125rem; border: 1px solid var(--line-strong); border-radius: var(--r-small);
-  background-color: var(--surface); color: var(--ink); padding-top: .15rem; padding-bottom: .15rem; min-height: 1.9rem; }
-.demo input { padding-left: .6rem; padding-right: .5rem; }
-.demo .why { margin-left: auto; color: var(--faint); }
 
 .top { background: var(--surface); border-bottom: 1px solid var(--line); }
 .top .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .6rem; min-height: 3.75rem; padding-top: .5rem; padding-bottom: .5rem; }
 .mark { font-weight: 700; font-size: 1.125rem; letter-spacing: -.005em; display: inline-flex; align-items: center; gap: .5rem;
   color: var(--ink); text-decoration: none; }
-.mark::before { content: ""; width: 1.5rem; height: 1.5rem; border-radius: 4px; flex: 0 0 auto;
-  background: var(--act) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24'%3E%3Cpath d='M4 13c3 0 4-6 8-6s5 6 8 6M4 18h16' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center; }
+.mark svg { width: 1.65rem; color: var(--act); }
 .top .wrap > .mark { margin-right: 1rem; }
 .top select, .top .dd-btn { min-width: 0; flex: 0 1 17rem; max-width: 100%; font-weight: 500; margin-right: auto; }
 .top .btn:not(.link) { border-color: transparent; background: none; padding: .45rem .55rem; color: var(--soft); }
 .top .btn:not(.link):hover { color: var(--ink); background: var(--tint); }
 .top #new { color: var(--act); font-weight: 600; }
-#who { border-left: 1px solid var(--line); margin-left: .25rem; padding-left: .85rem; text-align: left; }
-#who b { white-space: nowrap; max-width: 11rem; overflow: hidden; text-overflow: ellipsis; display: block; }
 #signout { font-size: .875rem; }
-@media (min-width: 821px) { .top .wrap { flex-wrap: nowrap; } .top .btn, #signout, #who, .top .mark { flex: none; } .top select, .top .dd-btn { flex: 1 1 17rem; max-width: 20rem; } }
+@media (min-width: 821px) { .top .wrap { flex-wrap: nowrap; } .top .btn, #signout, .top .mark { flex: none; } .top select, .top .dd-btn { flex: 1 1 17rem; max-width: 20rem; } }
 
-/* buttons: rectangles. Indigo for the one thing to do; dark for a firm yes; the rest outlined */
+/* buttons: rectangles. Clay for the one thing to do; dark for a firm yes; the rest outlined */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 2.5rem; padding: .45rem 1rem;
   border-radius: var(--r-small); border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font-weight: 500;
   cursor: pointer; text-decoration: none; line-height: 1.2; transition: background-color .1s, border-color .1s; }
@@ -142,7 +127,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 500; colo
 /* what happens now */
 .now { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 2rem; margin: .75rem 0 0; padding: 1.1rem 1.25rem;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }
-.now.mine { background: var(--act-tint); border-color: #c3cde6; }
+.now.mine { background: var(--act-tint); border-color: var(--line); }
 .now .say { flex: 1 1 28rem; }
 .now .who { display: inline-block; font-size: .8125rem; font-weight: 600; color: var(--soft); }
 .now .who.mine { color: var(--act-ink); }
@@ -279,7 +264,7 @@ div.door:hover { border-color: var(--line); }
 .flags { margin: 0 0 .5rem; padding-left: 1.1rem; }
 
 /* the side panel for one member or one group: a full-height sheet */
-.scrim { position: fixed; inset: 0; background: rgb(22 24 29 / .28); z-index: 20; }
+.scrim { position: fixed; inset: 0; background: rgb(53 39 25 / .28); z-index: 20; }
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(28rem, 100vw); background: var(--surface); z-index: 21;
   box-shadow: var(--shadow); overflow-y: auto; padding: 1.25rem 1.5rem 2rem; border-left: 1px solid var(--line); }
 .drawer:focus { outline: none; }
@@ -299,10 +284,10 @@ div.door:hover { border-color: var(--line); }
 .stack .btn.ink:hover { background: var(--act-hover); }
 .stack .btn.ink small { color: #fff; opacity: .85; }
 
-/* dialogs, the phone and the toast */
+/* dialogs and the toast */
 dialog { border: 1px solid var(--line); border-radius: var(--r-card); padding: 1.25rem 1.5rem 1.35rem; background: var(--surface); color: var(--ink);
   width: min(28rem, calc(100vw - 2rem)); box-shadow: var(--shadow); }
-dialog::backdrop { background: rgb(22 24 29 / .4); }
+dialog::backdrop { background: rgb(53 39 25 / .4); }
 dialog h3 { font-size: 1.25rem; font-weight: 600; }
 dialog form { display: flex; flex-direction: column; gap: .85rem; margin-top: .75rem; }
 .field { display: flex; flex-direction: column; gap: .3rem; font-size: .875rem; font-weight: 500; color: var(--ink); }
@@ -313,19 +298,6 @@ dialog form { display: flex; flex-direction: column; gap: .85rem; margin-top: .7
 dialog .row { display: flex; gap: .5rem; justify-content: flex-end; margin-top: .4rem; padding-top: .9rem; border-top: 1px solid var(--line); }
 dialog .row .btn[value="ok"] { background: var(--act); border-color: var(--act); color: var(--on-act); font-weight: 600; }
 dialog .row .btn[value="ok"]:hover { background: var(--act-hover); }
-dialog.phone { width: min(30rem, calc(100vw - 2rem)); }
-.said { display: flex; flex-direction: column; gap: .5rem; max-height: 20rem; overflow: auto; margin: .75rem 0; padding: .75rem; list-style: none;
-  background: var(--tint); border: 1px solid var(--line); border-radius: var(--r-small); }
-.said:empty { display: none; }
-.said li { padding: .55rem .8rem; border-radius: var(--r-small); background: var(--surface); border: 1px solid var(--line); max-width: 92%; line-height: 1.5; }
-.said li.her { align-self: flex-end; background: var(--act-tint); border-color: #c3cde6; color: var(--ink); }
-.keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
-.keys button { min-height: 2.75rem; font-size: 1.125rem; font-weight: 500; border: 1px solid var(--line-strong); background: var(--surface);
-  border-radius: var(--r-small); cursor: pointer; }
-.keys button:hover { background: var(--tint); }
-.typed { display: flex; gap: .4rem; margin-top: .6rem; }
-.typed input { flex: 1; min-width: 0; border: 1px solid var(--line-strong); border-radius: var(--r-small); padding: .45rem .75rem; background: var(--field); }
-.phone-head { display: flex; justify-content: space-between; align-items: end; gap: 1rem; }
 .toast { position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); max-width: calc(100vw - 2rem); z-index: 70;
   background: var(--ink); color: #fff; padding: .65rem 1rem; border-radius: var(--r-small); box-shadow: var(--shadow); font-weight: 500;
   font-size: .9375rem; }
@@ -387,7 +359,6 @@ img.sample { display: block; max-width: 100%; max-height: 14rem; border: 1px sol
 
 @media (max-width: 820px) {
   .wrap { padding: 0 1rem; }
-  .demo .why { margin-left: 0; flex-basis: 100%; }
   .top select, .top .dd-btn { flex: 1 1 100%; order: 3; }
   .now { padding: 1rem; }
   .panel { padding: 1rem; }
@@ -411,9 +382,6 @@ img.sample { display: block; max-width: 100%; max-height: 14rem; border: 1px sol
 }
 @media (max-width: 720px) {
   body { padding-bottom: 4.75rem; }
-  .demo .why { display: none; }
-  .demo label { white-space: nowrap; min-width: 0; max-width: 100%; }
-  .demo .dd-btn, .demo select { flex: 1 1 auto; min-width: 0; }
   #signout { order: 1; }
   .top .wrap::after { content: ""; flex-basis: 100%; height: 0; order: 2; }
   .top .btn:not(.link) { order: 3; flex: 1 1 0; }
@@ -446,9 +414,6 @@ img.sample { display: block; max-width: 100%; max-height: 14rem; border: 1px sol
 /* sign-in, accounts, roles */
 .signed { display: contents; }
 .signed[hidden], .grp[hidden] { display: none; }
-#who { display: inline-flex; flex-direction: column; line-height: 1.25; font-size: .8125rem; color: var(--soft); text-align: right;
-  padding-left: .5rem; }
-#who b { color: var(--ink); font-weight: 600; font-size: .875rem; }
 .signin { max-width: 26rem; margin: 3rem auto 4rem; padding: 1.75rem 1.75rem 1.5rem; background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--r-card); display: flex; flex-direction: column; gap: 1.25rem; }
 .signin h1 { font-size: 1.5rem; font-weight: 600; margin: 0 0 .3rem; line-height: 1.25; }
@@ -457,11 +422,6 @@ img.sample { display: block; max-width: 100%; max-height: 14rem; border: 1px sol
 .signin form { display: flex; flex-direction: column; gap: .9rem; }
 .signin .err { color: var(--red); min-height: 1.3em; font-size: .875rem; font-weight: 500; }
 .signin .btn.big { width: 100%; }
-#demo-accts { border-top: 1px solid var(--line); padding-top: 1.1rem; }
-.accts { display: grid; gap: 0; margin-top: .6rem; border: 1px solid var(--line); border-radius: var(--r-small); overflow: hidden; }
-.accts .btn { justify-content: space-between; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; text-align: left; font-weight: 500; }
-.accts .btn:last-child { border-bottom: 0; }
-.accts small { color: var(--soft); font-weight: 400; }
 .accounts { display: flex; flex-direction: column; margin-bottom: 1rem; max-height: 60vh; overflow: auto; border: 1px solid var(--line);
   border-radius: var(--r-small); }
 .acct { display: grid; grid-template-columns: 1fr auto; gap: .35rem .75rem; align-items: center; padding: .75rem .9rem;
@@ -489,11 +449,119 @@ body.signed-out .drawer, body.signed-out .scrim { display: none; }
 .ro-note { margin: 1.25rem 0 0; padding: .6rem 1rem; border-radius: var(--r-small); background: var(--tint); border: 1px solid var(--line);
   color: var(--soft); font-size: .875rem; }
 body.readonly .now .btn, body.readonly .tools .btn { display: none !important; }
-body:not(.demo-on) [data-act="play"] { display: none !important; }
 body.readonly main .btn.red, body.readonly .drawer .btn.red { display: none !important; }
 body.readonly .door.act { pointer-events: none; }
 body.readonly .door.act em, body.readonly .alert .btn { display: none; }
-@media (max-width: 720px) { #who { display: none; } }
+
+/* Terracotta workspace */
+body { font-family: -apple-system,BlinkMacSystemFont,Arial,"Noto Sans Kannada","Noto Sans Devanagari",sans-serif; overflow-wrap:anywhere }
+.wrap { max-width:75rem }
+.top { background:var(--bg) }
+.top .wrap { min-height:5rem; flex-wrap:wrap; gap:.45rem }
+.mark { font:1.85rem var(--serif); letter-spacing:-.045em }
+.top .btn { font-size:.91rem }
+.top #new, dialog button[value=ok] { background:var(--act); color:var(--on-act); border-color:var(--act); padding-inline:1rem }
+.top #new:hover, dialog button[value=ok]:hover { background:var(--act-hover) }
+.top .dd-btn { background:transparent; border-color:var(--line); min-width:9rem }
+.btn,.dd-btn { min-height:2.75rem }
+.btn.link { text-decoration:none }
+.hello,.head { padding:2.2rem 0 1.4rem; border-bottom:2px solid var(--ink); display:flow-root }
+.hello h1,.head h1,.signin h1 { font:clamp(2.35rem,4.5vw,3.5rem)/1.1 var(--serif); letter-spacing:-.04em; margin:.45rem 0 }
+.hello .kick,.kick,.now .who,.drawer h3,.door small {
+  color:var(--act); text-transform:uppercase; font:500 .76rem/1.5 ui-monospace,monospace; letter-spacing:.1em }
+.tote { float:right; width:8rem; color:var(--act); transform:rotate(7deg); margin:0 4% 0 1rem }
+.bhead h2,.drawer h2,dialog h3,.signin h2,.panel h2 { font:normal 1.9rem/1.15 var(--serif); letter-spacing:-.03em }
+.stats { margin:1.45rem 0; background:transparent; border:0; gap:1rem }
+.stat { display:flex; flex-direction:column-reverse; align-items:start; padding:0; border:none }
+.stat b { font:clamp(1.8rem,3vw,2.5rem)/1.22 var(--serif); letter-spacing:-.03em }
+.stat.t-sun b { color:var(--act) }
+.receipt-summary { color:var(--soft); font-size:.9rem; margin:-.4rem 0 1rem }
+summary { cursor:pointer }
+.now,.now.mine { background:var(--tint); border:none; padding:1.25rem 1.5rem }
+.now.mine { border-left:3px solid var(--act) }
+.now p { font-size:1rem }
+.doors,.tiles { gap:0; border-block:1px solid var(--line) }
+.door,.tile { flex-direction:row; align-items:center; justify-content:flex-start; min-height:0; padding:1.15rem; gap:1rem; border:none; background:none }
+.door .ic,.door.warm .ic,.tile .pic { background:none; width:auto; height:auto }
+.door .t { font-size:1rem }
+.door.act.passive,.door.act.passive:hover { color:var(--ink); background:none }
+.passive.act small,.passive.act em,.passive.act svg.pg { color:var(--soft) }
+.door:not(.act):hover,.tile:hover,.gc:hover,.mc:hover { background:var(--tint) }
+.ggrid,.mgrid { display:grid; grid-template-columns:1fr; gap:0; border-top:1px solid var(--ink) }
+.gc,.gc.mine,.mc { display:grid; grid-template-columns:1.45fr .85fr 1.7fr 1fr auto; align-items:center; gap:1rem; padding:1rem .5rem;
+  border:0; border-bottom:1px solid var(--line); background:transparent; box-shadow:none; min-width:0 }
+.gc:after { content:'→'; color:var(--act); font-size:1.2rem; grid-column:5; grid-row:1 }
+.gc .pic { display:none }
+.gc .mini,.gc .dots { grid-column:4; grid-row:1; margin:0; height:5px }
+.gc .mini + .dots { display:none }
+.gc .mini i,.fill { background:var(--act) }
+.chip,.yours,.you { border-radius:2px; font-size:.8rem }
+.mc { grid-template-columns:2.5rem 1fr 2fr auto }
+.mc .fig { grid-column:3; grid-row:1; padding:0; margin:0; border:none }
+.mc .chev { grid-column:4 }
+.av { background:var(--tint); color:var(--act); font:1.1rem var(--serif) }
+.drawer,dialog,.panel,.signin { background:var(--bg) }
+.drawer,dialog { border-top:4px solid var(--act) }
+.drawer .dh { padding-bottom:1rem; border-bottom:1px solid var(--line) }
+.signin { border:none; padding:2rem 0; border-top:4px double var(--act); margin-top:clamp(2rem,8vh,6rem) }
+.signin h2 { font-size:1.55rem }
+@media(max-width:1090px){
+ .top .wrap { padding-block:.8rem }
+ .top .dd-btn { max-width:100% }
+}
+@media(max-width:820px){
+ .hello { padding:1.5rem 0 1rem }
+ .tote { width:5rem }
+ .stats { grid-template-columns:1fr 1fr }
+ .gc,.gc.mine { grid-template-columns:1fr auto; gap:.45rem; padding:1rem 0 }
+ .gc .gline { grid-column:1/-1 }
+ .gc .mini,.gc .dots { grid-column:1/-1; grid-row:auto }
+ .gc:after { display:none }
+ .mc { grid-template-columns:2.5rem 1fr auto; gap:.5rem }
+ .mc .fig { grid-row:2; grid-column:1/-1 }
+ .mc .chev { grid-column:3 }
+ .door,.tile { padding:.9rem .45rem; gap:.5rem }
+ .doors .door.act { padding:1rem }
+ .door .ic { display:none }
+ .top .btn:not(.link) { padding:.4rem; font-size:.85rem; min-height:44px }
+ .top .wrap { gap:.25rem }
+ .now,.now.mine { padding:1rem }
+ .now>* { min-width:0; max-width:100% }
+ .drawer .facts { grid-template-columns:minmax(0,2fr) minmax(0,3fr) }
+}
+@media(max-width:480px) {
+ .tote { display:none }
+ .top .btn:not(.link) { flex-basis:40% }
+ .top .dd-btn { width:100% }
+ .tile { border-bottom:1px solid var(--line) }
+ .door { padding:.75rem }
+}
+.drawer .dh .btn { flex:none }
+.drawer .dh>div { min-width:0 }
+.drawer .stack .btn small { text-align:right }
+.draft .source { min-width:0 }
+.order-summary { background:var(--tint); padding:1.5rem; margin-top:1rem }
+.order-summary strong { display:block; font:2.3rem var(--serif); margin:.5rem 0 1rem }
+.order-summary p { padding-top:.7rem; border-top:1px solid var(--line); margin:.7rem 0 0; display:flex; justify-content:space-between; gap:1rem }
+#order-form .row-l button:first-child { background:var(--act); color:var(--on-act); border-color:var(--act) }
+@media(min-width:821px) {
+ .draft { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:5% }
+ .draft .source { grid-column:2; grid-row:1; position:sticky; top:1rem; align-self:start }
+ .draft form { grid-column:1; grid-row:1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem }
+ .draft .field:nth-child(3),.draft .field:nth-child(8),.draft .spec,.draft .row-l { grid-column:1/-1 }
+}
+@media(max-width:820px) {
+ .draft .order-summary { margin:0; padding:1rem }
+ .draft .order-summary strong { font-size:1.7rem }
+ .draft .field,.draft form,.draft,.draft .spec,.draft .spec-row>* { min-width:0 }
+}
+.context { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline;
+  gap:.25rem 1rem; margin-bottom:1.6rem; font-size:.9rem; color:var(--soft) }
+.context strong { color:var(--ink); font-weight:500 }
+.context time { white-space:nowrap }
+@media(max-width:600px) {
+  .context { flex-direction:column; margin-bottom:1.15rem; font-size:.85rem }
+}
 </style>
 </head>
 <body>
@@ -514,17 +582,9 @@ body.readonly .door.act em, body.readonly .alert .btn { display: none; }
   <symbol id="p-home" viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21L24 7l17 14v18.5a2.5 2.5 0 0 1-2.5 2.5h-29A2.5 2.5 0 0 1 7 39.5Z" fill="var(--tone)"/><path d="M19 42V30h10v12"/></g></symbol>
   <symbol id="p-clock" viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="17" fill="var(--tone)"/><path d="M24 14v10l7 5"/></g></symbol>
 </defs></svg>
-<div class="demo" id="demo-bar" role="region" aria-label="Demo controls" hidden>
-  <div class="wrap">
-    <b>Demo</b>
-    <label>Signed in as <select id="switch"></select></label>
-    <label>Day <input id="day" type="date"></label>
-    <span class="why">Simulated data. The call player answers as the member: never for real members.</span>
-  </div>
-</div>
 <header class="top">
   <div class="wrap">
-    <a class="mark" href="/">Paaludar</a>
+    <a class="mark" href="/"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4.5" aria-hidden="true"><path d="M4 30V13a10 10 0 1 1 10 10H1M12 31V13a2 2 0 1 1 2 2H0"/></svg>Paaludar</a>
     <span class="signed" id="signed" hidden>
       <label class="vh" for="order">Order</label><select id="order"></select>
       <span class="grp" id="grp-wrap" hidden><label class="vh" for="grp">Group</label><select id="grp"></select></span>
@@ -532,7 +592,6 @@ body.readonly .door.act em, body.readonly .alert .btn { display: none; }
       <button class="btn quiet" id="shgs" hidden>Groups</button>
       <button class="btn quiet" id="users" hidden>Accounts</button>
       <button class="btn quiet" id="ledger" hidden>Check the record</button>
-      <span class="who" id="who"></span>
       <button class="btn link" id="signout">Sign out</button>
     </span>
   </div>
@@ -579,8 +638,8 @@ async function act(fn, ok) {
   catch (e) { toast(e.message, true); }
 }
 
-// every use of the one dialog starts from its plain look; phone, wide and grid are added after
-function plainDlg() { $("#dlg").classList.remove("phone", "wide"); $("#dlg-form").classList.remove("grid"); $("#dlg-form").onkeydown = null; }
+// every use of the one dialog starts from its plain look; wide and grid are added after
+function plainDlg() { $("#dlg").classList.remove("wide"); $("#dlg-form").classList.remove("grid"); $("#dlg-form").onkeydown = null; }
 
 function ask({ title, sub = "", fields, submit, busy, done, onSubmit, wide = false, after }) {
   const d = $("#dlg");
@@ -609,106 +668,19 @@ function ask({ title, sub = "", fields, submit, busy, done, onSubmit, wide = fal
   f.querySelector("input, select, textarea")?.focus();
 }
 
-const day = () => $("#day").value;
+const day = () => todayIndia();
+function dashboardContext(date) {
+  const user = state.me.user;
+  const label = new Date(date + "T12:00:00").toLocaleDateString("en-IN",
+    { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  return `<div class="context"><span><span class="vh">Signed in as </span><strong>${esc(user.name)}</strong>
+    · ${esc(ROLE[user.role])}</span><time datetime="${date}">${label}</time></div>`;
+}
 const order = () => state.orders.find(o => String(o.id) === $("#order").value);
 const fmtDate = d => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 const rupees = paise => (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
-/* ---------- her phone, played on screen ---------- */
-const FLOW = { offer: "Extra work from the reserve", accept: "Her number for this order", checkin: "Tonight's count", statement: "Her statement and vote",
-  account: "Confirm her new account" };
-const RING = { offer: "Ring her phone", accept: "Ring her phone", checkin: "Ring her phone", statement: "Ring her phone", account: "Ring her phone" };
-const PLAY = { offer: "Play her offer", accept: "Play her call", checkin: "Play tonight's call", statement: "Play her vote call", account: "Play her account call" };
 const LANG = { kn: "Kannada", hi: "Hindi", en: "English" };
-
-function phone(m, call, orderId) { return state.me?.ring_real ? ringReal(m, call, orderId) : phoneScreen(m, call, orderId); }
-
-const CALL_STATUS = { dialled: "Ringing her phone", ringing: "Ringing her phone", "in-progress": "On the call",
-  completed: "Call ended", busy: "Her phone was busy", "no-answer": "She didn't pick up", failed: "The call didn't go through", canceled: "Call ended" };
-
-function ringReal(m, call, orderId) {
-  // PAALUDAR_DEMO with a test phone: ring it for real, and follow the call here while she talks.
-  const d = $("#dlg"), f = $("#dlg-form");
-  plainDlg(); d.classList.add("phone");
-  $("#dlg-title").textContent = `${m.name}: ${FLOW[call.flow]}`;
-  $("#dlg-sub").textContent = `A real call to her phone, in ${LANG[m.language]}. What Paaludar says to her appears here as the call goes on.`;
-  f.innerHTML = `<div class="phone-head"><b id="rr-state">Placing the call</b></div><ol class="said" id="ph-said"></ol>
-    <div class="row"><button class="btn quiet" type="button" id="rr-screen">Run it on screen instead</button>
-    <button class="btn" value="cancel" formnovalidate>Close</button></div>`;
-  f.onsubmit = () => {};
-  let timer = null, last = null, stopped = false;
-  const add = (x, her) => { $("#ph-said").insertAdjacentHTML("beforeend", `<li${her ? ` class="her"` : ""}>${esc(x)}</li>`); $("#ph-said").scrollTop = 1e6; };
-  const stop = () => { stopped = true; clearTimeout(timer); };
-  const follow = async id => {
-    if (stopped) return;
-    try {
-      const r = await api(`/calls/${id}/progress`);
-      if (r.say && r.say !== last && r.status !== "dialled") { last = r.say; add(r.say); }
-      const ended = r.done || ["completed", "busy", "no-answer", "failed", "canceled"].includes(r.status);
-      $("#rr-state").textContent = r.done ? "Done: saved from her answers" : CALL_STATUS[r.status] || "On the call";
-      if (ended) { stop(); $("#rr-screen").hidden = true; return; }
-    } catch (e) { /* keep following; a slow poll is not a failed call */ }
-    timer = setTimeout(() => follow(id), 1200);
-  };
-  $("#rr-screen").onclick = () => { stop(); d.onclose = null; d.close(); phoneScreen(m, call, orderId); };
-  d.onclose = () => { stop(); d.classList.remove("phone"); d.onclose = null; load(); };
-  d.showModal();
-  api("/calls/dial", { method: "POST", body: { flow: call.flow, member_id: m.id, order_id: orderId, ref_id: call.ref, day: day() } })
-    .then(r => { $("#rr-state").textContent = "Ringing her phone"; follow(r.call); })
-    .catch(e => { $("#rr-state").textContent = "The call couldn't be placed"; add(e.message, true); });
-}
-
-function phoneScreen(m, call, orderId) {
-  const d = $("#dlg"), own = m.language;
-  plainDlg(); d.classList.add("phone");
-  $("#dlg-title").textContent = `${m.name}: ${FLOW[call.flow]}`;
-  $("#dlg-sub").textContent = "What her phone says, played here through the same call. Press keys or type what she says.";
-  const f = $("#dlg-form");
-  let id = null, ended = false;
-  const render = said => {
-    f.innerHTML = `<div class="phone-head"><label class="field">Language<select id="ph-lang">
-        <option value="${own}">${LANG[own]} (hers)</option>${own !== "en" ? `<option value="en">English</option>` : ""}</select></label>
-        <span class="muted" id="ph-state">${ended ? "Call ended" : id ? "On the call" : ""}</span></div>
-      <ol class="said" id="ph-said">${said}</ol>
-      ${ended ? "" : `<div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, "*", 0, "#"].map(k => `<button type="button" data-k="${k}">${k}</button>`).join("")}</div>
-      <div class="typed"><input id="ph-type" placeholder="Digits or words she says" aria-label="What she says or presses">
-        <button class="btn quiet" type="button" id="ph-send">Send</button></div>`}
-      <div class="row"><button class="btn${ended ? "" : " quiet"}" value="cancel" formnovalidate>${ended ? "Close" : "Hang up"}</button></div>`;
-    $("#ph-said").scrollTop = 1e6;
-  };
-  const line = (t, her) => `<li${her ? ` class="her"` : ""}>${esc(t)}</li>`;
-  let said = "";
-  const turn = async (body, shown) => {
-    if (shown != null) said += line(shown, true);
-    try {
-      const r = id == null
-        ? await api("/calls", { method: "POST", body: { flow: call.flow, member_id: m.id, order_id: orderId, ref_id: call.ref,
-            day: day(), language: $("#ph-lang")?.value || own } })
-        : await api(`/calls/${id}/input`, { method: "POST", body });
-      id = r.call; said += line(r.say); ended = r.done;
-    } catch (e) { said += line(e.message, true); ended = true; }
-    const lang = $("#ph-lang")?.value;
-    render(said); if (lang && $("#ph-lang")) { $("#ph-lang").value = lang; $("#ph-lang").disabled = true; }
-    bind();
-  };
-  const bind = () => {
-    f.querySelectorAll("[data-k]").forEach(b => b.onclick = () => turn({ digits: b.dataset.k }, b.dataset.k));
-    const send = () => { const x = $("#ph-type").value.trim(); if (!x) return;
-      turn(/^[0-9*#]+$/.test(x) ? { digits: x } : { speech: x }, x); };
-    $("#ph-send")?.addEventListener("click", send);
-    $("#ph-type")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); send(); } });
-  };
-  render("");
-  f.querySelector("#ph-said").insertAdjacentHTML("beforeend", `<li class="her">Choose the language, then ring.</li>`);
-  f.querySelector(".keys").insertAdjacentHTML("beforebegin", `<div class="row-l"><button class="btn" type="button" id="ph-ring">Ring her phone (on screen)</button></div>`);
-  f.querySelector(".keys").hidden = f.querySelector(".typed").hidden = true;
-  $("#ph-ring").onclick = () => turn(null);
-  f.onsubmit = () => {};
-  d.onclose = () => { d.classList.remove("phone"); d.onclose = null; load(); };
-  d.showModal();
-  $("#ph-ring").focus();
-}
-
 
 /* ---------- shared pieces ---------- */
 const STEP = { cost: "Cost", split: "Split", members: "Members say yes", making: "Making", delivery: "Delivery",
@@ -734,8 +706,7 @@ const PIC = { cost: "p-calc", split: "p-people", members: "p-hand", making: "p-n
 const TINT = { cost: "sun", split: "sky", members: "peach", making: "sun", delivery: "sky", vote: "peach", paid: "leaf" };
 const JOB = { sample: ["p-camera", "sky"], receipt: ["p-truck", "sky"], closedel: ["p-check", "leaf"], pay: ["p-coin", "sun"],
   release: ["p-coin", "leaf"], retry: ["p-alert", "peach"], fund: ["p-alert", "peach"], advretry: ["p-alert", "peach"], allow: ["p-people", "peach"] };
-const greet = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
-const firstName = () => (state.me?.user.name || "").split(/[,(]/)[0].trim();
+const tote = `<svg class="tote" viewBox="0 0 150 140" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 43h114l-7 84H23zM50 52V29a23 23 0 0 1 46 0v23M56 52V29a17 17 0 0 1 34 0v23M17 50h112"/><path stroke-dasharray="3 3" stroke-width="1" d="M21 54h104l-6 69H27z"/><path d="M73 111V78m0 24q-24 0-24-20 24 0 24 20zm0-9q24 0 24-20-24 0-24 20zm0-10q-14-12 0-22 14 10 0 22z"/></svg>`;
 const bnav = items => `<nav class="bnav" style="--n:${items.length}" aria-label="Jump to">${items.map(([href, label, pic]) =>
   `<a href="${href}">${icon(pic)}${esc(label)}</a>`).join("")}</nav>`;
 const initials = name => name.split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
@@ -869,7 +840,7 @@ function memberFig(v, m) {
 
 function leader(v) {
   const g = v.group, o = v.order, ms = v.members, p = v.payout;
-  let h = `<div class="hello" id="top"><p class="kick">${greet()}, ${esc(firstName())}</p><h1>${esc(g.name)}</h1>
+  let h = `<div class="hello" id="top">${dashboardContext(v.day)}<p class="kick">${esc(o.product)} / Group leader</p><h1>${esc(g.name)}</h1>
     <p class="meta">${esc(g.village)}, led by ${esc(g.leader_name)}. ${esc(cap(o.product))} for ${esc(o.buyer)}${g.share ? `: your share is
     ${n(g.share)} pieces` : ""}, due ${fmtDate(o.due)}${o.days_left != null ? `, ${o.days_left} working days left` : ""}.</p></div>`;
   h += thread(v.steps, v.stage.step, v.stage.stage === "paid") + leaderNow(v);
@@ -926,8 +897,8 @@ function leader(v) {
   }
 
   const hint = ["vote", "paid"].includes(v.stage.step) ? "Open a member to see her statement, her vote and her payment."
-    : v.stage.step === "making" ? "Open a member to enter her count, record an absence or a handover, or play her call."
-    : "Open a member to see her number or play her call.";
+    : v.stage.step === "making" ? "Open a member to enter her count, record an absence or log a handover."
+    : "Open a member to review her assigned quantity.";
   const tints = ["peach", "sky", "sun", "leaf"];
   h += `<section class="block" id="members"><div class="bhead"><div><h2>Members</h2><p>${hint}</p></div></div><ul class="mgrid">${ms.map((m, i) => `<li>
       <button class="mc" data-act="member" data-id="${esc(m.id)}"><span class="av t-${tints[i % 4]}" aria-hidden="true">${esc(initials(m.name))}</span>
@@ -947,8 +918,7 @@ function memberPanel(v, m) {
   let h = `<h2 id="drawer-title">${esc(m.name)}${m.is_leader ? `<span class="you">You</span>` : ""}</h2>
     <p class="dsub">${esc(m.id)}, ${esc(LANG[m.language] || m.language)}${m.account.to ? `. Paid to ${esc(m.account.to)}` : ""}</p></div>
     <button class="btn" data-act="close">Close</button></div>`;
-  const calls = m.calls.map(c => `<button class="btn ink" data-act="play" data-id="${esc(m.id)}" data-flow="${c.flow}">${state.me?.ring_real ? RING[c.flow] : PLAY[c.flow]}<small>${esc(FLOW[c.flow])}</small></button>`);
-  const acts = [...calls];
+  const acts = [];
   const offer = m.calls.find(c => c.flow === "offer");
   if (offer) {
     h += `<h3>Reserve offer</h3><p>Can she make ${n(offer.pieces)} extra pieces? Her current commitment stays the same until she agrees.</p>`;
@@ -1011,7 +981,6 @@ Object.assign(ACT, {
       submit: "Record answer", done: "Answer recorded",
       onSubmit: x => api(`/transfers/${offer.ref}/respond`, { method: "POST", body: { accept: x.accept === "yes", day } }) });
   },
-  play: d => { const m = member(d.id); phone(m, m.calls.find(c => c.flow === d.flow), lv().order.id); },
   handover: d => {
     const v = lv(), open = v.members.filter(m => m.assignment?.accepted > 0 && !m.handed_in), m = d.id ? member(d.id) : null;
     if (!m && !open.length) return toast("Everyone has handed in.");
@@ -1138,9 +1107,14 @@ const alertRow = (x, first = false) => { const [pic, tint] = JOB[x.act] || ["p-d
 
 function fulfilmentCard(v) {
   const f = v.fulfilment, p = v.reserve_plan;
-  const counts = [["leaf", f.accepted, "accepted by buyer"], ["sky", f.outstanding, "still outstanding"],
+  const counts = !f.sent && v.order.status !== "partial" ? [
+    ["sky", v.order.quantity, "Ordered"], ["leaf", f.assigned, "Assigned"],
+    ["peach", v.groups.reduce((sum, g) => sum + g.made, 0), "Made"], ["sun", f.reserve, "In reserve"]
+  ] : [["leaf", f.accepted, "accepted by buyer"], ["sky", f.outstanding, "still outstanding"],
                   ["peach", f.rejected, "rejected by buyer"], ["sun", f.reserve, "held in reserve"]];
   let h = `<div class="stats">${counts.map(([c, b, s]) => `<div class="stat t-${c}"><b>${n(b)}</b><span>${s}</span></div>`).join("")}</div>`;
+  if (!f.sent && v.order.status !== "partial") h += `<details class="receipt-summary"><summary>Buyer receipts</summary>
+    ${n(f.accepted)} accepted · ${n(f.rejected)} rejected · ${n(f.outstanding)} outstanding</details>`;
   if (v.order.status === "partial") return h + nowCard("Partial delivery", true,
     `All groups have closed. Agree with the buyer how to handle the remaining <b>${n(f.outstanding)} pieces</b>. Group payouts can proceed for accepted work.`);
   if (!f.outstanding) return h + nowCard("Order fulfilled", false, "The buyer accepted the full quantity.");
@@ -1158,8 +1132,8 @@ function fulfilmentCard(v) {
 function federation(v) {
   const o = v.order, gs = v.groups;
   const paid = v.buyer.paid, pct = o.value ? Math.min(100, paid / o.value * 100) : 0;
-  let h = `<div class="hello" id="top"><p class="kick">${greet()}, ${esc(firstName())}</p><h1>${esc(cap(o.product))} for ${esc(o.buyer)}</h1>
-    <p class="meta">${n(o.quantity)} pieces at Rs ${esc(o.price_inr)}, due ${fmtDate(o.due)}${o.days_left != null ? `, ${o.days_left} working days left` : ""}${
+  let h = `<div class="hello" id="top">${dashboardContext(v.day)}${o.trade === 'tailoring' && /bag/i.test(o.product) ? tote : ''}<p class="kick">Orders / ${String(o.id).padStart(3, "0")}</p><h1>${esc(cap(o.product))}</h1>
+    <p class="meta">${esc(o.buyer)} · ${n(o.quantity)} pieces at ₹ ${esc(o.price_inr)}, due ${fmtDate(o.due)}${o.days_left != null ? `, ${o.days_left} working days left` : ""}${
     gs.length ? `, split across ${gs.length} groups` : ""}.${o.trade_label ? ` <span class="chip">${esc(o.trade_label)}</span>` : ""}</p></div>`;
   if (v.stage) h += thread(v.steps, v.stage.step) + fedBefore(v);
   else {
@@ -1170,7 +1144,7 @@ function federation(v) {
     h += `<div class="doors">${first
       ? `<button class="door act" data-act="${first.act}" ${first.data || ""}><span class="ic">${icon((JOB[first.act] || ["p-doc"])[0])}</span>
           <span class="t"><small>Next for you</small>${esc(first.what)}<em>${esc(first.label)}</em></span></button>`
-      : `<div class="door act"><span class="ic">${icon("p-check")}</span><span class="t"><small>Next for you</small>${o.status === "partial" ? "Review short delivery" : "Check group progress"}
+      : `<div class="door act passive"><span class="ic">${icon("p-check")}</span><span class="t"><small>Next for you</small>${o.status === "partial" ? "Review short delivery" : "Check group progress"}
           <em>Open a group for details.</em></span></div>`}
       <button class="door warm" data-act="pay"><span class="ic">${icon("p-coin")}</span><span class="t"><small>Buyer's money</small>Rs ${esc(v.buyer.paid_inr)}
         <em>paid of Rs ${rupees(o.value)}</em><span class="bar"><b style="width:${pct}%"></b></span></span></button>
@@ -1178,8 +1152,7 @@ function federation(v) {
         <em>${n(v.fulfilment.sent)} sent of ${n(o.quantity)} ordered</em></span></a></div>`;
     if (q.length > 1) h += `<section class="block" id="tasks"><div class="bhead"><div><h2>Also waiting on you</h2>
       <p>Each job, with the button that does it.</p></div></div><div class="alerts">${q.slice(1).map(x => alertRow(x)).join("")}</div></section>`;
-    h += `<section class="block" id="groups"><div class="bhead"><div><h2>Groups</h2><p>Each group moves through the seven steps on its own.
-      Open one to see everything about it.</p></div></div><div class="ggrid">${gs.map(g => gcard(v, g)).join("")}</div></section>`;
+    h += `<section class="block" id="groups"><div class="bhead"><div><h2>Group progress</h2></div></div><div class="ggrid">${gs.map(g => gcard(v, g)).join("")}</div></section>`;
   }
   const calls = v.calls_tonight, callsTotal = Object.values(calls).reduce((a, b) => a + b, 0);
   const tile = (act, pic, tint, title, sub) => `<button class="tile" data-act="${act}"><span class="pic t-${tint}">${icon(pic)}</span>
@@ -1458,6 +1431,21 @@ function draft(fed, res, src) {
     </form></div></section>`;
   $("#main").innerHTML = html;
   $("#back").onclick = () => load();
+  const summary = document.createElement("aside");
+  summary.className = "order-summary";
+  summary.setAttribute("aria-live", "polite");
+  $(".draft .source").append(summary);
+  function previewCost() {
+    const quantity = $("#f-quantity"), price = $("#f-price_per_piece");
+    const count = quantity.validity.valid ? quantity.valueAsNumber : 0;
+    const value = count && price.validity.valid ? "₹" + rupees(count * paise(price.value)) : "—";
+    const reserve = Math.floor(count / 10);
+    summary.innerHTML = `<span class="kick">Order value</span><strong>${value}</strong>
+      <p>Initial allocation <b>${count ? n(count - reserve) : "—"}</b></p>
+      <p>Reserve · 10% <b>${count ? n(reserve) : "—"}</b></p>`;
+  }
+  $("#order-form").addEventListener("input", previewCost);
+  previewCost();
   const rows = $("#spec-rows");
   $("#add-spec").onclick = () => { rows.insertAdjacentHTML("beforeend", specRow()); rows.lastElementChild.querySelector("input").focus(); };
   rows.onclick = e => { if (e.target.matches("[data-drop]")) e.target.closest(".spec-row").remove(); };
@@ -1491,7 +1479,7 @@ async function load() {
   if (!o) {
     const ob = state.me?.user.role === "office_bearer";
     const lead = state.me?.user.role === "leader" && state.me.groups.length;
-    $("#main").innerHTML = `<div class="empty"><p>${ob ? "No orders yet." : "No orders for you to see yet."}</p>
+    $("#main").innerHTML = `<div class="empty">${dashboardContext(day())}<p>${ob ? "No orders yet." : "No orders for you to see yet."}</p>
       ${ob ? `<button class="btn red" id="first">New order</button>` : ""}
       ${lead ? `<p class="soft">Add your group's members now, so the next order can count them.</p>
         <button class="btn red" id="first-m">Your group's members</button>` : ""}</div>`;
@@ -1511,7 +1499,7 @@ async function load() {
   drawPanel();
   const u = new URL(location); u.searchParams.set("order", o.id); u.searchParams.delete("as");
   if (role === "federation") u.searchParams.delete("group"); else u.searchParams.set("group", role);
-  if (state.me?.demo) u.searchParams.set("day", day()); else u.searchParams.delete("day");
+  u.searchParams.delete("day");
   history.replaceState(null, "", u);
 }
 
@@ -1534,8 +1522,8 @@ const todayIndia = () => new Date(Date.now() + 330 * 60000).toISOString().slice(
 const ROLE = { admin: "Platform admin", office_bearer: "Office bearer", leader: "Group leader", viewer: "Viewer, read only" };
 
 function signedOut() {
-  closePanel(); document.body.classList.add("signed-out");
-  $("#signed").hidden = true; $("#demo-bar").hidden = true;
+  closePanel(); document.body.classList.remove("readonly"); document.body.classList.add("signed-out");
+  $("#signed").hidden = true;
 }
 
 function signedIn(me) {
@@ -1545,14 +1533,14 @@ function signedIn(me) {
 
 async function signIn(msg = "") {
   signedOut();
-  $("#main").innerHTML = `<section class="signin" aria-labelledby="si-title"><div><h1 id="si-title">Sign in</h1>
-    <p class="soft">For federation office bearers, group leaders and viewers. Members take part through calls on their own phone.</p></div>
+  $("#main").innerHTML = `<section class="signin" aria-labelledby="si-title"><div><p class="kick">Federation dashboard</p><h1 id="si-title">Sign in</h1>
+    <p class="soft">Office bearers, leaders and viewers sign in here. Members participate by phone.</p></div>
     <form id="si" novalidate>
       <label class="field">Phone number<input name="phone" type="tel" inputmode="tel" autocomplete="username" placeholder="98450 12345" required></label>
       <label class="field">Password<input name="password" type="password" autocomplete="current-password" required></label>
       <p class="err" id="si-err" role="alert">${esc(msg)}</p>
       <button class="btn red big">Sign in</button>
-    </form><div id="demo-accts"></div></section>`;
+    </form></section>`;
   $("#si").onsubmit = async e => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target)), b = e.submitter;
@@ -1563,15 +1551,6 @@ async function signIn(msg = "") {
     finally { b.disabled = false; }
   };
   $("#si [name=phone]").focus();
-  const demo = await fetch("/auth/demo-users").then(r => r.ok ? r.json() : null).catch(() => null);
-  if (!demo?.length || !$("#demo-accts")) return;
-  $("#demo-accts").innerHTML = `<h2>Demo accounts</h2><p class="soft">Simulated data. One click signs in.</p>
-    <div class="accts">${demo.map(u => `<button class="btn quiet" type="button" data-u="${u.id}">
-      <span>${esc(u.name)}</span><small>${esc(ROLE[u.role])}</small></button>`).join("")}</div>`;
-  $("#demo-accts").querySelectorAll("[data-u]").forEach(b => b.onclick = async () => {
-    try { signedIn(await api("/auth/demo-login", { method: "POST", body: { user_id: +b.dataset.u } })); }
-    catch (err) { $("#si-err").textContent = err.message; }
-  });
 }
 
 function changePassword() {
@@ -1604,34 +1583,23 @@ async function signOut() {
   signIn();
 }
 
-function fillSwitch() {
-  fetch("/auth/demo-users").then(r => r.ok ? r.json() : []).then(users => {
-    $("#switch").innerHTML = users.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join("");
-    $("#switch").value = String(state.me.user.id);
-  });
-}
-
 async function start() {
   const me = state.me, role = me.user.role;
   if (me.user.must_change_password) return changePassword();
   document.body.classList.remove("signed-out");
-  document.body.classList.toggle("demo-on", !!me.demo);
   document.body.classList.toggle("readonly", role === "viewer" || role === "admin");
-  $("#demo-bar").hidden = !me.demo; $("#signed").hidden = false;
-  $("#who").innerHTML = `<b>${esc(me.user.name)}</b><span>${esc(ROLE[role])}</span>`;
+  $("#signed").hidden = false;
   $("#new").hidden = role !== "office_bearer";
   $("#users").hidden = !["admin", "office_bearer"].includes(role);
   $("#ledger").hidden = role === "leader";
   $("#shgs").hidden = false; $("#shgs").textContent = role === "leader" ? "My group" : "Groups";
   const q = new URL(location).searchParams;
-  $("#day").value = (me.demo && q.get("day")) || todayIndia();
   $("#main").innerHTML = `<p class="empty">Loading</p>`;
   [state.orders, state.groups, state.feds, state.trades] = await Promise.all([api("/orders"), api("/groups"), api("/federations"),
     api("/trades").catch(() => [])]);  // an older server has no trades: the rest of the page still works
   fillOrders();
   if (state.orders.some(o => String(o.id) === q.get("order"))) $("#order").value = q.get("order");
   fillRoles();
-  if (me.demo) fillSwitch();
   load();
 }
 
@@ -1821,7 +1789,6 @@ function addGroup() {
         village: x.village.trim(), checks_per_day: x.checks ? +x.checks : null, bank_account: x.gbank.trim() || null,
         ifsc: x.gifsc.trim() || null, leader: memberBody(x, fd), leader_password: x.password } });
       state.groups = await api("/groups");
-      if (state.me.demo) fillSwitch();  // her new account, for the demo switcher
     } });
 }
 
@@ -1832,13 +1799,7 @@ $("#shgs").onclick = () => { closePanel(); state.me.user.role === "leader" && st
   ? members(state.me.groups[0].id) : shgs(); };
 $("#signout").onclick = signOut;
 $("#order").onchange = () => { fillRoles(); load(); };
-$("#grp").onchange = load; $("#day").onchange = load;
-$("#switch").onchange = async () => {
-  try {
-    const me = await api("/auth/demo-login", { method: "POST", body: { user_id: +$("#switch").value } });
-    history.replaceState(null, "", location.pathname); signedIn(me);
-  } catch (e) { toast(e.message, true); }
-};
+$("#grp").onchange = load;
 api("/auth/me").then(signedIn, () => signIn());
 </script>
 <script>
