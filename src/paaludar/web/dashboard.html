@@ -11,7 +11,7 @@
 :root {
   --serif: Georgia, "Times New Roman", serif;
   --bg:#faf6ee; --surface:#fffaf2; --ink:#352719; --soft:#705f4c; --faint:#776653;
-  --line:#dbd0be; --line-strong:#af9a80; --tint:#f1e8da; --field:#fffdf8; --col:transparent;
+  --line:#dbd0be; --line-strong:#998060; --tint:#f1e8da; --field:#fffdf8; --col:transparent;
   --act:#a0371b; --act-hover:#772810; --on-act:#fffaf1; --act-tint:#f5e5d7; --act-ink:#922f14;
   --red:#932220; --on-red:white; --red-tint:#f8e4dc; --green:#436046; --green-tint:#e8eddf;
   --amber:#874c14; --amber-tint:#f6e8cc;
@@ -866,7 +866,6 @@ const STEP = { cost: "Cost", split: "Split", members: "Members say yes", making:
 const n = x => Number(x || 0).toLocaleString("en-IN");
 const toPaise = x => Math.round(parseFloat(String(x).replace(/,/g, "")) * 100);
 const RS = `inputmode="decimal" required pattern="[0-9,]+(\\.[0-9]{1,2})?"`;
-const wait = ms => new Promise(r => setTimeout(r, ms));
 
 function thread(steps, current, finished = false) {
   const at = steps.indexOf(current);
