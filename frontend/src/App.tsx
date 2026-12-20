@@ -1,30 +1,44 @@
-import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, onSignedOut, setCsrf } from "./api";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { api, ApiError, onSignedOut, post, setCsrf } from "./api";
+import { AppContext, type AppCtx, type Page } from "./appContext";
 import { EXTRAS_EVENT, readExtras, type Extras } from "./extras";
-import { todayIndia } from "./format";
-import { FederationHome, LeaderHome, Picker } from "./Home";
+import { FederationHome } from "./federation";
+import { ROLE, todayIndia } from "./format";
+import { Picker } from "./layout";
+import { LeaderHome } from "./leader";
+import { NewOrder } from "./neworder";
+import { AccountsPage, ChangePassword, GroupsPage, RecordCheck } from "./people";
 import { SignIn } from "./SignIn";
-import type { FederationView, LeaderView, Me, OrderSummary } from "./types";
+import type { Federation, FederationView, GroupRow, LeaderView, Me, OrderSummary, Trade } from "./types";
+import { UiProvider, useUi } from "./ui";
 
 type View = { kind: "federation"; v: FederationView } | { kind: "leader"; v: LeaderView };
+type NavItem = [string, () => void, boolean];
 
-const ROLE: Record<Me["user"]["role"], string> = {
-  admin: "Platform admin", office_bearer: "Office bearer", leader: "Group leader", viewer: "Viewer, read only",
-};
+interface Lists { orders: OrderSummary[]; groups: GroupRow[]; feds: Federation[]; trades: Trade[] }
+
+async function fetchLists(): Promise<Lists> {
+  const [orders, groups, feds, trades] = await Promise.all([
+    api<OrderSummary[]>("/orders"), api<GroupRow[]>("/groups"), api<Federation[]>("/federations"), api<Trade[]>("/trades").catch(() => []),
+  ]);
+  return { orders, groups, feds, trades };
+}
 
 const param = (k: string) => new URL(location.href).searchParams.get(k);
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined); // undefined while checking the session
   const [extras, setExtras] = useState<Extras>(readExtras);
-  const [day, setDay] = useState(todayIndia);
-  const [orders, setOrders] = useState<OrderSummary[] | null>(null);
-  const [orderId, setOrderId] = useState<number | null>(() => Number(param("order")) || null);
-  const [groupId, setGroupId] = useState<string | null>(param("group"));
-  const [view, setView] = useState<View | null>(null);
-  const [error, setError] = useState("");
+  const [day, setDay] = useState(() => param("day") || todayIndia());
+  const [version, setVersion] = useState(0);
+  const reload = useCallback(() => setVersion((x) => x + 1), []);
 
-  const signedIn = useCallback((m: Me) => { setCsrf(m.csrf); setMe(m); setView(null); setOrders(null); }, []);
+  const signedIn = useCallback((m: Me) => { setCsrf(m.csrf); setMe(m); }, []);
+  const signOut = useCallback(async () => {
+    await post("/auth/logout").catch(() => undefined);
+    setCsrf(""); setMe(null);
+    history.replaceState(null, "", location.pathname);
+  }, []);
 
   useEffect(() => {
     api<Me>("/auth/me").then(signedIn, () => setMe(null));
@@ -34,25 +48,55 @@ export function App() {
     return () => { off(); window.removeEventListener(EXTRAS_EVENT, on); };
   }, [signedIn]);
 
-  // The orders this person may see; keep the one in the address if it is among them.
-  useEffect(() => {
-    if (!me) return;
-    let live = true;
-    api<OrderSummary[]>("/orders").then((xs) => {
-      if (!live) return;
-      setOrders(xs);
-      setOrderId((id) => (xs.some((o) => o.id === id) ? id : xs[0]?.id ?? null));
-    }, (e: Error) => live && setError(e.message));
-    return () => { live = false; };
-  }, [me]);
+  const Bar = extras.Bar;
+  return (
+    <UiProvider reload={reload}>
+      {Bar && <Bar me={me ?? null} day={day} setDay={setDay} signedIn={signedIn} />}
+      {me === undefined && <><Top /><main className="page"><p className="empty soft">Loading</p></main></>}
+      {me === null && <><Top /><main className="page" id="main"><SignIn signedIn={signedIn} Extra={extras.SignInExtra} /></main></>}
+      {me?.user.must_change_password && <><Top /><main className="page" id="main"><ChangePassword me={me} signedIn={signedIn} signOut={signOut} /></main></>}
+      {me && !me.user.must_change_password && <SignedIn key={me.user.id} me={me} day={day} version={version} extras={extras} signOut={signOut} />}
+    </UiProvider>
+  );
+}
 
-  const isLeader = me?.user.role === "leader";
-  const order = orders?.find((o) => o.id === orderId);
-  const myGroups = me?.groups.filter((g) => order?.groups.includes(g.id)) ?? [];
+function Top({ children }: { children?: ReactNode }) {
+  return (
+    <header className="top">
+      <div className="top-in"><a className="brand" href="/">Paaludar</a>{children}</div>
+    </header>
+  );
+}
+
+function SignedIn({ me, day, version, extras, signOut }: { me: Me; day: string; version: number; extras: Extras; signOut: () => void }) {
+  const ui = useUi();
+  const role = me.user.role, isLeader = role === "leader";
+  const [page, setPage] = useState<Page>("home");
+  const [lists, setLists] = useState<Lists | null>(null);
+  const [orderId, setOrderId] = useState<number | null>(() => Number(param("order")) || null);
+  const [groupId, setGroupId] = useState<string | null>(param("group"));
+  const [view, setView] = useState<View | null>(null);
+  const [error, setError] = useState("");
+
+  const apply = useCallback((l: Lists) => {
+    setLists(l);
+    setOrderId((id) => (l.orders.some((o) => o.id === id) ? id : l.orders[0]?.id ?? null));
+  }, []);
+  const load = useCallback(() => fetchLists().then(apply), [apply]);
+
+  // A split adds groups to an order, so the lists are fetched again whenever the view is.
+  useEffect(() => {
+    let live = true;
+    fetchLists().then((l) => live && apply(l), (e: Error) => live && setError(e.message));
+    return () => { live = false; };
+  }, [version, apply]);
+
+  const order = lists?.orders.find((o) => o.id === orderId);
+  const myGroups = me.groups.filter((g) => order?.groups.includes(g.id));
   const group = isLeader ? (myGroups.find((g) => g.id === groupId) ?? myGroups[0])?.id : undefined;
 
   useEffect(() => {
-    if (!me || !order || (isLeader && !group)) return;
+    if (!order || (isLeader && !group)) return;
     let live = true;
     const q = new URLSearchParams({ order_id: String(order.id), day });
     const path = isLeader ? `/dashboard/leader?${q}&group_id=${encodeURIComponent(group!)}` : `/dashboard/federation?${q}`;
@@ -63,66 +107,64 @@ export function App() {
     const u = new URL(location.href);
     u.searchParams.set("order", String(order.id));
     if (group) u.searchParams.set("group", group); else u.searchParams.delete("group");
+    if (extras.Bar && day !== todayIndia()) u.searchParams.set("day", day); else u.searchParams.delete("day");
     history.replaceState(null, "", u);
     return () => { live = false; };
-  }, [me, order, group, isLeader, day]);
+  }, [order, group, isLeader, day, version, extras.Bar]);
 
-  const signOut = async () => {
-    await api("/auth/logout", { method: "POST" }).catch(() => undefined);
-    setCsrf(""); setMe(null); setView(null); setOrders(null);
-  };
+  const ctx = useMemo<AppCtx | null>(() => lists && {
+    me, readOnly: role === "viewer" || role === "admin", ...lists, day, extras,
+    go: setPage, refresh: load, showOrder: (id: number) => setOrderId(id),
+  }, [lists, me, role, day, extras, load]);
 
-  const Bar = extras.Bar;
+  const nav: NavItem[] = [
+    ["Today", () => setPage("home"), page === "home"],
+    ...(role === "office_bearer" ? [["New order", () => setPage("new-order"), page === "new-order"] as NavItem] : []),
+    [isLeader ? "My group" : "Groups", () => setPage("groups"), page === "groups"],
+    ...(role === "admin" || role === "office_bearer" ? [["Accounts", () => setPage("accounts"), page === "accounts"] as NavItem] : []),
+    ...(!isLeader ? [["Check the record", () => ui.sheet("Check the record", "Every entry in Paaludar's record, checked again now.", <RecordCheck />), false] as NavItem] : []),
+  ];
+  const shown = view && view.v.order.id === order?.id ? view : null;
+
   return (
     <>
-      {Bar && <Bar me={me ?? null} day={day} setDay={setDay} signedIn={signedIn} />}
-      <header className="top">
-        <div className="top-in">
-          <span className="brand">Paaludar</span>
-          {me && (
-            <nav aria-label="Main">
-              <a href="/app/" aria-current="page">Today</a>
-              <a href={orderId ? `/dashboard?order=${orderId}` : "/dashboard"}>Full dashboard</a>
-            </nav>
-          )}
-          {me && (
-            <span className="who">
-              <span title={ROLE[me.user.role]}>{me.user.name}</span>
-              <button className="btn quiet" onClick={signOut}>Sign out</button>
-            </span>
-          )}
-        </div>
-      </header>
+      <Top>
+        <nav aria-label="Main">
+          {nav.map(([label, fn, here]) => <button key={label} className="nav" aria-current={here ? "page" : undefined} onClick={fn}>{label}</button>)}
+        </nav>
+        <span className="who"><span title={ROLE[role]}>{me.user.name}</span><button className="btn quiet" onClick={signOut}>Sign out</button></span>
+      </Top>
       <main className="page" id="main">
-        {me === undefined && <p className="empty soft">Loading</p>}
-        {me === null && <SignIn signedIn={signedIn} />}
-        {me?.user.must_change_password && (
-          <div className="empty"><h1>Choose a new password</h1><p>Set it on the <a href="/dashboard">full dashboard</a>, then come back here.</p></div>
-        )}
-        {me && !me.user.must_change_password && (
-          <>
-            {error && <p className="err" role="alert">{error}</p>}
-            {orders && (!order || (isLeader && !group)) && <NoOrder role={me.user.role} />}
-            {orders && order && (!isLeader || group) && (
-              <Picker me={me} orders={orders} orderId={order.id} setOrder={setOrderId}
-                groupId={group} setGroup={isLeader ? setGroupId : undefined} />
-            )}
-            {view?.kind === "federation" && <FederationHome v={view.v} readOnly={me.user.role === "viewer" || me.user.role === "admin"} />}
-            {view?.kind === "leader" && <LeaderHome v={view.v} me={me} />}
-          </>
+        {error && <p className="err" role="alert">{error}</p>}
+        {!ctx ? <p className="empty soft">Loading</p> : (
+          <AppContext.Provider value={ctx}>
+            {page === "new-order" && <NewOrder />}
+            {page === "groups" && <GroupsPage />}
+            {page === "accounts" && <AccountsPage />}
+            {page === "home" && <>
+              {(!order || (isLeader && !group)) && <NoOrder role={role} go={setPage} />}
+              {order && (!isLeader || group) && <>
+                <Picker orderId={order.id} groupId={group} setGroup={isLeader ? setGroupId : undefined} />
+                {shown?.kind === "federation" && <FederationHome v={shown.v} />}
+                {shown?.kind === "leader" && <LeaderHome v={shown.v} />}
+                {!shown && <p className="empty soft">Loading</p>}
+              </>}
+            </>}
+          </AppContext.Provider>
         )}
       </main>
     </>
   );
 }
 
-function NoOrder({ role }: { role: Me["user"]["role"] }) {
+function NoOrder({ role, go }: { role: Me["user"]["role"]; go: (p: Page) => void }) {
   if (role === "leader") return (
     <div className="empty"><h1>Your group is not on an order yet</h1>
-      <p className="soft">Add your group's members on the <a href="/dashboard">full dashboard</a>, so the next order can count them.</p></div>
+      <p className="soft">Add your group's members now, so the next order can count them.</p>
+      <div><button className="btn ink" onClick={() => go("groups")}>Your group's members</button></div></div>
   );
   if (role === "office_bearer") return (
-    <div className="empty"><h1>No orders yet</h1><p className="soft">New orders are added on the <a href="/dashboard">full dashboard</a> for now.</p></div>
+    <div className="empty"><h1>No orders yet</h1><div><button className="btn ink" onClick={() => go("new-order")}>New order</button></div></div>
   );
   return <div className="empty"><h1>No orders for you to see yet</h1></div>;
 }

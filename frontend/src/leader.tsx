@@ -1,0 +1,338 @@
+// The leader's home: what is happening now, news about her members, her group's advance, photos
+// to check, the pay vote, and each member, with a side panel per member.
+
+import { useState, type ReactNode } from "react";
+import { post, send } from "./api";
+import { useApp } from "./appContext";
+import { capital, LANG, n, names, plural, rs, shortDate } from "./format";
+import { DayHead } from "./layout";
+import { leaderNow, type LeaderAct } from "./tasks";
+import type { LeaderMember, LeaderView, Notice, Statement } from "./types";
+import { Chip, Drawer, Facts, Field, useUi } from "./ui";
+
+const need = (eligible: number) => Math.floor(eligible / 2) + 1;
+
+function useActions(v: LeaderView) {
+  const ui = useUi();
+  const base = `/orders/${v.order.id}/groups/${v.group.id}`;
+  const open = v.members.filter((m) => (m.assignment?.accepted ?? 0) > 0 && !m.handed_in);
+  return {
+    share: () => ui.act(() => post(`${base}/split`, { today: v.day }), "Numbers suggested; members hear them on their calls"),
+    adjust: () => {
+      const proposed = v.members.filter((m) => m.assignment?.status === "proposed");
+      const total = proposed.reduce((a, m) => a + m.assignment!.proposed, 0);
+      ui.ask({
+        title: "Change numbers", wide: true,
+        sub: `Move pieces between members who haven't answered yet. The total stays ${n(total)}, so the group still covers its share. Each member hears her new number on her call.`,
+        fields: <AdjustFields members={proposed} total={total} />,
+        submit: "Save numbers",
+        onSubmit: (x) => {
+          const numbers = Object.fromEntries(proposed.map((m) => [m.id, +x[`m:${m.id}`]]));
+          const sum = Object.values(numbers).reduce((a, b) => a + b, 0);
+          if (sum !== total) throw new Error(`The numbers add up to ${n(sum)}; they must add up to ${n(total)}.`);
+          return post(`${base}/split/adjust`, { numbers });
+        },
+      });
+    },
+    prepare: () => ui.ask({
+      title: "Prepare the payout",
+      sub: "The share kept in the group fund, after material and other costs. The group decides it; 10% is usual.",
+      fields: <Field label="Group fund (%)"><input name="fund" type="number" min={0} max={50} step={1} required defaultValue={10} /></Field>,
+      submit: "Prepare payout", done: "Shares worked out",
+      onSubmit: (x) => post(`${base}/payout`, { fund_bp: Math.round(+x.fund * 100) }),
+    }),
+    startvote: () => ui.act(() => post(`${base}/payout/vote`), "Vote started; members hear their statements on their calls"),
+    seen: () => ui.act(() => post(`${base}/alerts/seen`, { day: v.day, keys: v.not_told.map((x) => x.key) }), "Marked as read"),
+    advance: (yes: boolean) => ui.act(() => post(`${base}/advance/answer`, { accept: yes }), yes ? "Accepted the advance" : "Declined the advance"),
+    handover: (m?: LeaderMember) => {
+      if (!m && !open.length) return ui.toast("Everyone has handed in.");
+      ui.ask({
+        title: m ? `${m.name} hands in her pieces` : "Record a handover",
+        sub: "Count what she brings and check each piece against the sample. You can count again until the delivery is closed.",
+        fields: <>
+          {!m && <Field label="Member"><select name="member">{open.map((x) => <option key={x.id} value={x.id}>{x.name}, agreed {n(x.assignment!.accepted)}, reported {n(x.made)}</option>)}</select></Field>}
+          <Field label="Pieces handed in"><input name="handed_in" type="number" min={0} required defaultValue={m ? m.made : undefined} /></Field>
+          <Field label="Passed your check"><input name="passed" type="number" min={0} required defaultValue={m ? m.made : undefined} /></Field>
+        </>,
+        submit: "Record handover", done: "Handover recorded",
+        onSubmit: (x) => post(`/orders/${v.order.id}/handovers`, { member_id: m ? m.id : x.member, handed_in: +x.handed_in, passed: +x.passed }),
+      });
+    },
+    count: (m: LeaderMember) => ui.ask({
+      title: `${m.name}'s count`,
+      sub: `Pieces she finished on ${shortDate(v.day)}. This replaces any count for that day; the old one stays in the record.`,
+      fields: <Field label="Pieces"><input name="made" type="number" min={0} max={999} required defaultValue={m.made_today ?? undefined} /></Field>,
+      submit: "Save count",
+      onSubmit: (x) => post(`/orders/${v.order.id}/checkins`, { member_id: m.id, day: v.day, made: +x.made, channel: "leader" }),
+    }),
+    away: (m: LeaderMember) => ui.ask({
+      title: `${m.name} is away`, sub: "An absence she reported does not count against her record.",
+      fields: <>
+        <Field label="From"><input name="start" type="date" required defaultValue={v.day} /></Field>
+        <Field label="Days"><input name="days" type="number" min={1} max={30} required defaultValue={1} /></Field>
+        <Field label="Reason"><select name="reason"><option>illness</option><option>farm work</option><option>family event</option><option>other</option></select></Field>
+      </>,
+      submit: "Record absence",
+      onSubmit: (x) => post(`/orders/${v.order.id}/absences`, { member_id: m.id, start: x.start, days: +x.days, reason: x.reason }),
+    }),
+    photo: (m: LeaderMember) => ui.ask({
+      title: `Photo of ${m.name}'s piece`,
+      sub: "One finished piece, laid flat, in daylight. The piece only: no faces or hands. Comparing it with the sample can take half a minute.",
+      fields: <Field label="Photo"><input name="photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required /></Field>,
+      submit: "Send photo", busy: "Comparing with the sample", done: "Photo added to Photos to check",
+      onSubmit: (_x, fd) => { const f = new FormData(); f.append("member_id", m.id); f.append("photo", fd.get("photo")!); return send(`/orders/${v.order.id}/photos`, f); },
+    }),
+    offer: (m: LeaderMember) => {
+      const offer = m.calls.find((c) => c.flow === "offer")!;
+      ui.ask({
+        title: `Record ${m.name}'s answer`,
+        sub: `Ask her before you record an answer. She can keep her current number of ${n(m.assignment?.accepted)} pieces.`,
+        fields: <Field label="Her answer"><select name="accept" required defaultValue=""><option value="" disabled>Choose her answer</option>
+          <option value="yes">Yes, add {n(offer.pieces)} pieces</option><option value="no">No, keep my current number</option></select></Field>,
+        submit: "Record answer", done: "Answer recorded",
+        onSubmit: (x) => post(`/transfers/${offer.ref}/respond`, { accept: x.accept === "yes", day: v.day }),
+      });
+    },
+    pass: (id: number) => ui.act(() => post(`/quality/${id}/decide`, { decision: "pass" }), "Passed"),
+    rework: (id: number, name: string) => ui.ask({
+      title: `Send ${name}'s piece back`, sub: "Say what she needs to fix. Your note is kept in the record.",
+      fields: <Field label="What to fix"><textarea name="note" rows={3} required /></Field>,
+      submit: "Send back for rework", done: "Sent back for rework",
+      onSubmit: (x) => post(`/quality/${id}/decide`, { decision: "rework", note: x.note }),
+    }),
+    resolve: (st: Statement, name: string) => ui.ask({
+      title: `Settle ${name}'s dispute`, sub: "Only after you have talked it through with her. The numbers stay as they are; your note is kept in the record.",
+      fields: <Field label="What you agreed"><textarea name="note" rows={3} required /></Field>,
+      submit: "Save settlement",
+      onSubmit: (x) => post(`/payout-lines/${st.line}/resolve`, { note: x.note }),
+    }),
+  };
+}
+
+type Actions = ReturnType<typeof useActions>;
+
+function AdjustFields({ members, total }: { members: LeaderMember[]; total: number }) {
+  const [vals, setVals] = useState<Record<string, number>>(() => Object.fromEntries(members.map((m) => [m.id, m.assignment!.proposed])));
+  const sum = Object.values(vals).reduce((a, b) => a + (b || 0), 0);
+  const over = members.filter((m) => vals[m.id] > m.assignment!.capacity).length;
+  return (
+    <div className="full">
+      <div className="table-wrap">
+        <table className="table">
+          <thead><tr><th>Member</th><th className="r">Suggested</th><th className="r">Can make</th><th className="r">New number</th></tr></thead>
+          <tbody>{members.map((m) => (
+            <tr key={m.id}><td>{m.name}</td><td className="r">{n(m.assignment!.proposed)}</td><td className="r">{n(m.assignment!.capacity)}</td>
+              <td className="r"><input className="num-in" name={`m:${m.id}`} type="number" min={0} required aria-label={`New number for ${m.name}`}
+                value={vals[m.id]} onChange={(e) => setVals({ ...vals, [m.id]: +e.target.value })} /></td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className={sum === total ? "" : "bad"} aria-live="polite">
+        {sum === total ? `Adds up to ${n(total)}.` : `Adds up to ${n(sum)}; it must be ${n(total)} (${sum > total ? "take away" : "add"} ${n(Math.abs(sum - total))}).`}
+        {sum === total && over > 0 && <span className="bad"> {plural(over, "member")} above what she can make by her measured rate.</span>}
+      </p>
+    </div>
+  );
+}
+
+function memberLine(v: LeaderView, m: LeaderMember): string {
+  const a = m.assignment, st = v.payout?.statements.find((x) => x.member === m.id);
+  if (st) {
+    const vote = st.vote === "approve" ? "approved" : st.vote === "dispute" ? "disputed" : st.heard ? "heard it, not voted" : "not heard yet";
+    const pay = st.payment ? (st.payment.status === "processed" ? ", paid" : st.payment.status === "failed" ? ", payment failed" : `, ${st.payment.status}`) : "";
+    return `${rs(st.share_inr)}, ${vote}${pay}.`;
+  }
+  if (m.handed_in) return `Handed in ${n(m.handed_in.handed_in)}, ${n(m.handed_in.passed)} passed.`;
+  if (!a) return v.stage.stage === "share" ? "No number yet." : "Not in this order.";
+  if (a.status === "proposed") return `Asked for ${n(a.proposed)}, waiting for her yes.`;
+  if (a.status === "declined") return "Declined.";
+  if (v.order.started_on && v.stage.step !== "members") {
+    const bits = [`Made ${n(m.made)} of ${n(a.accepted)}`];
+    if (m.short > 0) bits.push(`${n(m.short)} behind`);
+    if (m.made_today != null) bits.push(`${n(m.made_today)} today`);
+    return bits.join(", ") + ".";
+  }
+  return `Agreed to ${n(a.accepted)}.`;
+}
+
+function memberFlags(m: LeaderMember) {
+  const out: { text: string; bad?: boolean }[] = [];
+  const offer = m.calls.find((c) => c.flow === "offer");
+  if (offer) out.push({ text: `Offered ${n(offer.pieces)} extra` });
+  if (m.away) out.push({ text: "Away" });
+  if (m.unreached) out.push({ text: "Not reached", bad: true });
+  if (m.pin_locked) out.push({ text: "PIN locked", bad: true });
+  if (m.account.shared_with.length && !m.account.shared_allowed) out.push({ text: "Shared account", bad: true });
+  if (m.account.proposed) out.push({ text: "New account to confirm" });
+  return out;
+}
+
+const noticeLine = (x: Notice) => x.kind === "away" ? `${x.name} will be away ${x.days === 1 ? "for a day" : `for ${x.days} days`} from ${shortDate(x.start!)} (${x.reason}).`
+  : x.kind === "behind" ? `${x.name} is ${n(x.short)} pieces behind at her pace.`
+  : x.kind === "caught_up" ? `${x.name} has caught up.` : `${x.name} was not reached on ${shortDate(x.day!)}: enter her count for her.`;
+
+export function LeaderHome({ v }: { v: LeaderView }) {
+  const app = useApp(), a = useActions(v), now = leaderNow(v), p = v.payout, g = v.group, o = v.order;
+  const [open, setOpen] = useState<string | null>(null);
+  const member = v.members.find((m) => m.id === open);
+  const mine = p?.statements.find((x) => x.member === app.me.user.member_id);
+  const agreed = v.members.filter((m) => (m.assignment?.accepted ?? 0) > 0);
+  const committed = agreed.reduce((x, m) => x + (m.assignment!.accepted ?? 0), 0), made = agreed.reduce((x, m) => x + m.made, 0);
+  const adv = v.advance.advance;
+  const run = (act: LeaderAct) => ({ share: a.share, adjust: a.adjust, handover: () => a.handover(), prepare: a.prepare, startvote: a.startvote })[act]();
+  const left = o.days_left != null ? `, ${plural(o.days_left, "working day")} left` : "";
+
+  return (
+    <div className="home">
+      <div className="home-main">
+        <DayHead day={v.day} line={`${g.name}, ${g.village}. ${capital(o.product)} for ${o.buyer}${g.share ? `: your share is ${plural(g.share, "piece")}` : ""}, due ${shortDate(o.due)}${left}.`} />
+
+        <section className={`now ${now.yours ? "yours" : "theirs"}`} aria-labelledby="now-h">
+          <p className="kick">{now.yours ? "Your turn" : "For now"}</p>
+          <h2 id="now-h">{now.title}</h2>
+          {p && v.stage.stage === "voting" && <p className="now-num">{p.vote.approvals} of {p.vote.eligible} approved, {need(p.vote.eligible)} needed</p>}
+          {now.why && <p className="why">{now.why}</p>}
+          {(now.act || now.second) && (
+            <div className="btns">
+              {now.act && <button className="btn" onClick={() => run(now.act!)}>{now.label}</button>}
+              {now.second && <button className={`btn${now.yours ? " ghost" : ""}`} onClick={() => run(now.second!.act)}>{now.second.label}</button>}
+            </div>
+          )}
+        </section>
+
+        {v.not_told.length > 0 && (
+          <section className="jobs" aria-labelledby="news-h">
+            <h2 id="news-h" className="section-h">News about your members</h2>
+            <p className="soft">The morning call reads these to you. Mark them read and the call won't repeat them. It never says why someone is away.</p>
+            {v.not_told.map((x) => <div className="job" key={x.key}><span className="what"><b>{noticeLine(x)}</b></span></div>)}
+            <div><button className="btn small" onClick={a.seen}>Mark as read</button></div>
+          </section>
+        )}
+
+        {adv && (
+          <section aria-labelledby="adv-h" className="plan">
+            <h2 id="adv-h" className="section-h">Advance for material</h2>
+            <p>The federation lends {rs(adv.amount_inr)} for material now. It is repaid from the material cost taken out of the buyer's payment, so no member's share changes. Material for pieces never handed in stays owed by the group.</p>
+            <p><b>{adv.status === "offered" ? "Waiting for your answer." : adv.status === "declined" ? "You declined it." : adv.paid === "processed" ? `Paid to the group's account ${adv.to}.`
+              : adv.paid === "failed" ? `Not paid: ${adv.reason}. The federation can try again.` : "Being paid."}</b>
+              {adv.repaid_inr != null && ` ${rs(adv.repaid_inr)} repaid from material; ${rs(adv.outstanding_inr)} outstanding.`}</p>
+            {adv.status === "offered" && <div className="btns"><button className="btn ink" onClick={() => a.advance(true)}>Accept advance</button><button className="btn" onClick={() => a.advance(false)}>Decline</button></div>}
+          </section>
+        )}
+
+        {v.photos.length > 0 && (
+          <section aria-labelledby="ph-h">
+            <h2 id="ph-h" className="section-h">Photos to check</h2>
+            <p className="soft" style={{ margin: "4px 0 12px" }}>Each piece beside the buyer's sample, with what the computer noticed. It can miss things and never decides: look at both, then pass it or send it back.</p>
+            <div className="checks">{v.photos.map((q) => (
+              <article className="check" key={q.id}>
+                <h3>{q.name || q.member}</h3>
+                <div className="pair">
+                  <figure><img src={`/orders/${o.id}/sample/photo`} alt="The buyer's sample" loading="lazy" /><figcaption>Sample</figcaption></figure>
+                  <figure><img src={`/quality/${q.id}/photo`} alt={`${q.name || q.member}'s piece`} loading="lazy" /><figcaption>Her piece</figcaption></figure>
+                </div>
+                {q.flags.length > 0 && <ul className="plain-list">{q.flags.map((f, i) => <li key={i}>{f.area && f.area !== "all" ? <b>{capital(f.area)}: </b> : null}{f.detail}</li>)}</ul>}
+                <div className="btns"><button className="btn ink" onClick={() => a.pass(q.id)}>Pass</button><button className="btn" onClick={() => a.rework(q.id, q.name || q.member)}>Send back for rework</button></div>
+              </article>
+            ))}</div>
+          </section>
+        )}
+
+        {p && (
+          <section aria-labelledby="pay-h">
+            <h2 id="pay-h" className="section-h">The group's pay</h2>
+            <p style={{ marginTop: 6 }}>{rs(p.inr.received)} for accepted pieces, less material {rs(p.inr.material)} and other costs {rs(p.inr.overhead)}: {rs(p.inr.group_fund)} to the group fund and {rs(p.inr.labour_pool)} shared by members.</p>
+            {p.deductions.length > 0 && <p className="bad">The buyer held back {p.deductions.map((x) => `${rs(x.amount_inr)} (${x.reason})`).join(" and ")}, so these numbers are lower and the vote started again.</p>}
+            {p.status !== "draft" && (
+              <div className="vote">
+                <div className="meter" role="img" aria-label={`${p.vote.approvals} of ${p.vote.eligible} approved, ${need(p.vote.eligible)} needed`}>
+                  <i style={{ width: `${p.vote.eligible ? (p.vote.approvals / p.vote.eligible) * 100 : 0}%` }} />
+                  <b style={{ left: `${p.vote.eligible ? (need(p.vote.eligible) / p.vote.eligible) * 100 : 0}%` }} />
+                </div>
+                <span><b>{p.vote.approvals} of {p.vote.eligible}</b> approved, {need(p.vote.eligible)} needed{p.status === "approved" || p.status === "paid" ? ". Approved." : ""}</span>
+              </div>
+            )}
+          </section>
+        )}
+
+        <section aria-labelledby="mem-h">
+          <h2 id="mem-h" className="section-h">Members</h2>
+          <p className="soft" style={{ margin: "4px 0 10px" }}>{["vote", "paid"].includes(v.stage.step) ? "Open a member to see her statement, her vote and her payment."
+            : v.stage.step === "making" ? "Open a member to enter her count, record an absence or log a handover." : "Open a member to see her number."}</p>
+          <ul className="members">{v.members.map((m) => (
+            <li key={m.id}>
+              <button onClick={() => setOpen(m.id)} aria-haspopup="dialog">
+                <span className="who-line"><b>{m.name}</b>{m.is_leader && <Chip>You</Chip>}
+                  <span className="soft"> {LANG[m.language] || m.language}{m.calls.some((c) => c.flow !== "checkin") ? ", a call is waiting" : ""}</span></span>
+                <span className="soft">{memberLine(v, m)}</span>
+                {memberFlags(m).length > 0 && <span className="chips">{memberFlags(m).map((f) => <Chip key={f.text} tone={f.bad ? "bad" : undefined}>{f.text}</Chip>)}</span>}
+              </button>
+            </li>
+          ))}</ul>
+        </section>
+      </div>
+
+      <aside className="home-side" aria-labelledby="group-h">
+        <h2 id="group-h" className="section-h">Your group's order</h2>
+        <p className="big"><b>{n(v.delivery?.accepted ?? made)}</b><span className="soft">{v.delivery ? `of ${n(v.delivery.sent)} accepted by the buyer` : `made of ${n(committed || g.share)} ${committed ? "agreed" : "in your share"}`}</span></p>
+        <ul className="facts">
+          {g.share > 0 && <li><span>Your group's share</span><span>{n(g.share)}</span></li>}
+          {v.members.some((m) => m.assignment) && <li><span>Members who said yes</span><span>{agreed.length} of {v.members.length}</span></li>}
+          {p && <li><span>Shared by members</span><span>{rs(p.inr.labour_pool)}</span></li>}
+          {p && <li><span>To the group fund</span><span>{rs(p.inr.group_fund)}</span></li>}
+          {mine && <li><span>Your own pay, for {n(mine.paid_pieces)} pieces</span><span>{rs(mine.share_inr)}</span></li>}
+          <li><span>Due date</span><span>{shortDate(o.due)}</span></li>
+        </ul>
+      </aside>
+
+      {member && <MemberDrawer v={v} m={member} a={a} close={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+const CALL: Record<string, string> = { placing: "Calling", placed: "Calling now", answered: "Answered", missed: "Missed", skipped: "Not needed" };
+
+function MemberDrawer({ v, m, a, close }: { v: LeaderView; m: LeaderMember; a: Actions; close: () => void }) {
+  const app = useApp(), ui = useUi();
+  const as = m.assignment, o = v.order, p = v.payout, st = p?.statements.find((x) => x.member === m.id);
+  const canWork = (as?.accepted ?? 0) > 0 && !m.handed_in && o.status === "in_production";
+  const offer = m.calls.find((c) => c.flow === "offer");
+  const CallButtons = app.extras.CallButtons;
+  const c = m.call_tonight;
+  const tonight = m.unreached ? <span className="bad">Not reached after every try</span>
+    : !c ? "None" : c.status === "pending" ? (c.attempt > 1 ? `Trying again (try ${c.attempt})` : "At 7 pm") : (CALL[c.status] ?? c.status) + (c.note && c.status === "skipped" ? `: ${c.note}` : "");
+  const notes: ReactNode[] = [];
+  if (m.pin_locked) notes.push(<><span className="bad">Her PIN is locked</span> after wrong tries; reset it with her.</>);
+  if (m.account.shared_with.length) notes.push(<>Same account as {names(m.account.shared_with)}{m.account.shared_allowed ? ", cleared by the federation." : <>. <span className="bad">Payment is held until the federation checks it.</span></>}</>);
+  if (m.account.proposed) notes.push(<>A new account ({m.account.proposed}) waits for her to confirm on a call.</>);
+  if (m.account.proposed_shared_with?.length) notes.push(<span className="bad">The proposed account is {names(m.account.proposed_shared_with)}'s.</span>);
+
+  return (
+    <Drawer title={<>{m.name}{m.is_leader && <> <Chip>You</Chip></>}</>} sub={`${LANG[m.language] || m.language} calls${m.account.to ? `. Paid to ${m.account.to}` : ""}`} onClose={close}>
+      <div className="stack">
+        {CallButtons && <CallButtons member={m} orderId={o.id} day={v.day} ringReal={!!app.me.ring_real} reload={ui.reload} />}
+        {offer && app.me.user.role === "leader" && <button className="btn" onClick={() => a.offer(m)}>Record her answer to the extra work, in person</button>}
+        {canWork && <>
+          <button className="btn" onClick={() => a.handover(m)}>Record her handover</button>
+          <button className="btn" onClick={() => a.count(m)}>Enter her count for {shortDate(v.day)}</button>
+          <button className="btn" onClick={() => a.away(m)}>Record an absence</button>
+          {o.has_sample && <button className="btn" onClick={() => a.photo(m)}>Add a photo of her piece</button>}
+        </>}
+        {st?.vote === "dispute" && p?.status === "voting" && <button className="btn ink" onClick={() => a.resolve(st, m.name)}>Settle her dispute</button>}
+      </div>
+      {offer && <><h3>Extra work offered</h3><p>Can she make {n(offer.pieces)} extra pieces? Her current number stays the same until she agrees.</p></>}
+      {as && <><h3>Her number</h3><Facts rows={[["Asked", n(as.proposed)], ["Agreed", as.accepted != null ? n(as.accepted) : "Not yet"], ["Can make, by her measured rate", n(as.capacity)]]} /></>}
+      {(as?.accepted ?? 0) > 0 && o.started_on && <><h3>Progress</h3><Facts rows={[
+        ["Made", `${n(m.made)} of ${n(as!.accepted)}`], ["Should be at by now", m.expected != null ? n(m.expected) : null],
+        ["Behind", m.short > 0 ? <span className="bad">{n(m.short)} pieces at her pace</span> : null],
+        [shortDate(v.day), m.made_today != null ? n(m.made_today) : null],
+        ["Away", m.away ? `${m.away.reason}, ${plural(m.away.days, "day")} from ${shortDate(m.away.start)}` : null],
+        ["Tonight's call", canWork ? tonight : null],
+        ["Handed in", m.handed_in ? `${n(m.handed_in.handed_in)}, ${n(m.handed_in.passed)} passed` : null]]} /></>}
+      {st && <><h3>Her pay</h3><Facts rows={[["Made", n(st.made)], ["Paid for", n(st.paid_pieces)], ["Share", rs(st.share_inr)],
+        ["Vote", st.vote === "approve" ? <Chip tone="good">Approved</Chip> : st.vote === "dispute" ? <Chip tone="bad">Disputed</Chip> : st.heard ? "Heard it, not voted" : "Not heard yet"],
+        ["Payment", st.payment ? <>{st.payment.status === "processed" ? "Paid" : st.payment.status === "failed" ? <span className="bad">Failed</span> : st.payment.status} to {st.payment.to}{st.payment.reason ? `: ${st.payment.reason}` : ""}</> : null]]} /></>}
+      {notes.length > 0 && <><h3>Account</h3>{notes.map((x, i) => <p key={i}>{x}</p>)}</>}
+    </Drawer>
+  );
+}

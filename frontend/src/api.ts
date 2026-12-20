@@ -16,13 +16,7 @@ const listeners = new Set<() => void>();
 /** Called when the server says the session has ended (401), so the app can show sign-in. */
 export const onSignedOut = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 
-export async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
-  const r = await fetch(path, {
-    method: opts.method ?? "GET",
-    headers: { "Content-Type": "application/json", ...(csrf ? { "X-CSRF-Token": csrf } : {}) },
-    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-    credentials: "same-origin",
-  });
+async function reply<T>(r: Response, path: string): Promise<T> {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     if (r.status === 401 && path !== "/auth/me" && path !== "/auth/login") listeners.forEach((fn) => fn());
@@ -32,3 +26,21 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
   }
   return data as T;
 }
+
+export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+  const r = await fetch(path, {
+    method: opts.method ?? "GET",
+    headers: { "Content-Type": "application/json", ...(csrf ? { "X-CSRF-Token": csrf } : {}) },
+    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    credentials: "same-origin",
+  });
+  return reply<T>(r, path);
+}
+
+/** A form with files: the browser sets the content type. */
+export async function send<T = unknown>(path: string, fd: FormData): Promise<T> {
+  const r = await fetch(path, { method: "POST", body: fd, headers: csrf ? { "X-CSRF-Token": csrf } : {}, credentials: "same-origin" });
+  return reply<T>(r, path);
+}
+
+export const post = <T = unknown>(path: string, body: unknown = {}) => api<T>(path, { method: "POST", body });

@@ -5,16 +5,21 @@ export const inr = (paise: number) =>
   "₹" + (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 });
 
 /** A rupee string the server already formatted ("68,351.40"). */
-export const rs = (s: string | undefined) => "₹" + (s ?? "0");
+export const rs = (s: string | null | undefined) => "₹" + (s ?? "0");
 
-const at = (iso: string) => new Date(iso + "T12:00:00");
+/** "1,34,112.50" typed by a person, to paise. */
+export const toPaise = (x: FormDataEntryValue | string | null | undefined) =>
+  Math.round(parseFloat(String(x ?? "0").replace(/,/g, "") || "0") * 100);
+
+/** Paise to the plain number a rupee field shows ("400" or "18.5"). */
+export const rupeeValue = (paise: number) => String(paise / 100);
+
+const at = (iso: string) => new Date(iso.slice(0, 10) + "T12:00:00");
 
 /** "Sunday, 20 December" */
 export function dayTitle(iso: string) {
   const d = at(iso);
-  const weekday = d.toLocaleDateString("en-IN", { weekday: "long" });
-  const date = d.toLocaleDateString("en-IN", { day: "numeric", month: "long" });
-  return `${weekday}, ${date}`;
+  return `${d.toLocaleDateString("en-IN", { weekday: "long" })}, ${d.toLocaleDateString("en-IN", { day: "numeric", month: "long" })}`;
 }
 
 /** "10 January" */
@@ -23,7 +28,7 @@ export const shortDate = (iso: string) => at(iso).toLocaleDateString("en-IN", { 
 /** Today's date in India, as the server counts days. */
 export const todayIndia = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
-export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+export const capital = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 /** "Savitha, Rekha and Asha" */
 export function names(xs: string[]) {
@@ -32,3 +37,12 @@ export function names(xs: string[]) {
 }
 
 export const plural = (count: number, one: string, many = one + "s") => `${n(count)} ${count === 1 ? one : many}`;
+
+export const LANG: Record<string, string> = { kn: "Kannada", hi: "Hindi", en: "English" };
+
+export const ROLE: Record<string, string> = {
+  admin: "Platform admin", office_bearer: "Office bearer", leader: "Group leader", viewer: "Viewer, read only",
+};
+
+/** Money typed in a rupee field: digits, commas, up to two decimals. */
+export const RUPEES = { inputMode: "decimal" as const, required: true, pattern: "[0-9,]+(\\.[0-9]{1,2})?" };
