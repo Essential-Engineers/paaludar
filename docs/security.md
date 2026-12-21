@@ -42,6 +42,9 @@
   (account switcher, one-click sign-in, call player) in a separate built file (`assets/demo-*.js`): the
   server adds it to the page and serves it only in demo mode, and `frontend/scripts/check-dist.mjs` fails
   the build if any other file mentions it. Without it the page carries no demo controls or code.
+- "What happened today" (`timeline.py`) returns only sentences written from a fixed list of event kinds,
+  never a payload, so account numbers, UPI ids, payment references and absence reasons stay on the
+  server. The whole-order feed is for federation roles; a leader's feed needs her own group's id.
 
 **Members' money**
 - A member's PIN is entered on the keypad only: no audio goes to the speech service and the digits are

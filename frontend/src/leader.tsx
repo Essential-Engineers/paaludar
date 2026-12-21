@@ -5,9 +5,9 @@ import { useState, type ReactNode } from "react";
 import { post, send } from "./api";
 import { useApp } from "./appContext";
 import { capital, LANG, n, names, plural, rs, shortDate } from "./format";
-import { DayHead } from "./layout";
+import { DayHead, Today } from "./layout";
 import { leaderNow, type LeaderAct } from "./tasks";
-import type { LeaderMember, LeaderView, Notice, Statement } from "./types";
+import type { LeaderMember, LeaderView, Notice, Statement, TodayItem } from "./types";
 import { Chip, Drawer, Facts, Field, useUi } from "./ui";
 
 const need = (eligible: number) => Math.floor(eligible / 2) + 1;
@@ -171,7 +171,7 @@ const noticeLine = (x: Notice) => x.kind === "away" ? `${x.name} will be away ${
   : x.kind === "behind" ? `${x.name} is ${n(x.short)} pieces behind at her pace.`
   : x.kind === "caught_up" ? `${x.name} has caught up.` : `${x.name} was not reached on ${shortDate(x.day!)}: enter her count for her.`;
 
-export function LeaderHome({ v }: { v: LeaderView }) {
+export function LeaderHome({ v, today }: { v: LeaderView; today: TodayItem[] | null }) {
   const app = useApp(), a = useActions(v), now = leaderNow(v), p = v.payout, g = v.group, o = v.order;
   const [open, setOpen] = useState<string | null>(null);
   const member = v.members.find((m) => m.id === open);
@@ -254,6 +254,8 @@ export function LeaderHome({ v }: { v: LeaderView }) {
             )}
           </section>
         )}
+
+        <Today items={today} day={v.day} />
 
         <section aria-labelledby="mem-h">
           <h2 id="mem-h" className="section-h">Members</h2>

@@ -5,9 +5,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, post, send } from "./api";
 import { useApp } from "./appContext";
 import { capital, inr, n, names, plural, RUPEES, rs, rupeeValue, shortDate, toPaise } from "./format";
-import { DayHead } from "./layout";
+import { DayHead, Today } from "./layout";
 import { federationJobs, groupLine, sharedSets, type Job } from "./tasks";
-import type { FedGroup, FederationView, Quote, SharedAccount } from "./types";
+import type { FedGroup, FederationView, Quote, SharedAccount, TodayItem } from "./types";
 import { Chip, Drawer, Facts, Field, useUi } from "./ui";
 
 function dueLine(o: FederationView["order"]) {
@@ -153,7 +153,7 @@ function runJob(a: Actions, j: Job) {
   }
 }
 
-export function FederationHome({ v }: { v: FederationView }) {
+export function FederationHome({ v, today }: { v: FederationView; today: TodayItem[] | null }) {
   const app = useApp(), a = useActions(v), o = v.order, f = v.fulfilment, ro = app.readOnly;
   const [open, setOpen] = useState<string | null>(null);
   const jobs = ro || v.stage ? [] : federationJobs(v);
@@ -199,6 +199,8 @@ export function FederationHome({ v }: { v: FederationView }) {
             ))}
           </section>
         )}
+
+        <Today items={today} day={v.day} />
 
         {!v.stage && f.outstanding > 0 && o.status !== "partial" && (
           <section aria-labelledby="plan-h" className="plan">

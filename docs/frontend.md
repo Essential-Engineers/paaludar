@@ -43,4 +43,5 @@ small fake build (`tests/test_app_page.py`), so they do not need Node.
 - `tasks.ts`: what is waiting on whom, as sentences, from the view payloads.
 - `demo/main.tsx`: the demo bar, one-click accounts and the call player.
 
-Not built yet: "What happened today" needs an endpoint for the order's event log first.
+"What happened today" on both homes reads `/dashboard/federation/today` (the whole order) or
+`/dashboard/leader/today` (one group). `src/paaludar/timeline.py` writes each line from the event log.

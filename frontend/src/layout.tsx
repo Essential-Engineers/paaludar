@@ -1,5 +1,6 @@
 import { useApp } from "./appContext";
-import { capital, dayTitle } from "./format";
+import { capital, dayTitle, shortDate, todayIndia } from "./format";
+import type { TodayItem } from "./types";
 
 export function DayHead({ day, line }: { day: string; line: string }) {
   return (
@@ -32,5 +33,21 @@ export function Picker({ orderId, groupId, setGroup }: { orderId: number; groupI
         </label>
       )}
     </div>
+  );
+}
+
+/** What happened on the order that day, oldest first, from the event log. */
+export function Today({ items, day }: { items: TodayItem[] | null; day: string }) {
+  if (items === null) return null; // not loaded, or it failed: the rest of the page still works
+  const title = day === todayIndia() ? "What happened today" : `What happened on ${shortDate(day)}`;
+  return (
+    <section aria-labelledby="today-h">
+      <h2 id="today-h" className="section-h" style={{ marginBottom: 8 }}>{title}</h2>
+      {items.length === 0 ? <p className="soft">Nothing recorded yet.</p> : (
+        <ol className="today">
+          {items.map((x, i) => <li key={i}><time>{x.at}</time><span>{x.text}</span></li>)}
+        </ol>
+      )}
+    </section>
   );
 }

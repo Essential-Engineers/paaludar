@@ -40,6 +40,7 @@ from .. import (
     quality,
     scheduler,
     services,
+    timeline,
     trades,
 )
 from ..core.money import format_inr
@@ -238,6 +239,18 @@ def alerts_seen(order_id: int, group_id: str, body: Seen, s: DB):
 @app.get("/dashboard/federation")
 def federation_view(order_id: int, day: date, s: DB):
     return dashboard.federation_view(s, _order(s, order_id), day)
+
+
+@app.get("/dashboard/federation/today")
+def federation_today(order_id: int, day: date, s: DB):
+    """What happened on the order that day, for the federation: every group."""
+    return timeline.today(s, _order(s, order_id), day)
+
+
+@app.get("/dashboard/leader/today")
+def leader_today(order_id: int, group_id: str, day: date, s: DB):
+    """What happened that day for one group. group_id is required, so the guard checks it is hers."""
+    return timeline.today(s, _order(s, order_id), day, group_id)
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)

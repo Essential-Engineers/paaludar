@@ -239,3 +239,10 @@ export interface Account {
   locked: boolean;
   must_change_password: boolean;
 }
+
+/** One line of "What happened today": India time, the group it is about (none for the whole order), a sentence. */
+export interface TodayItem {
+  at: string;
+  group: string | null;
+  text: string;
+}

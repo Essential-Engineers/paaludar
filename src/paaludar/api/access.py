@@ -181,7 +181,7 @@ POLICY: dict[str, Rule] = {
     "set_active": roles(A, OB),
     # reading
     "list_orders": ANYONE, "get_order": READ_FED, "groups": ANYONE, "federations": ANYONE,
-    "leader_view": ANYONE, "federation_view": READ_FED, "order_progress": READ_FED, "delivery_report": ANYONE,
+    "leader_view": ANYONE, "federation_view": READ_FED, "leader_today": ANYONE, "federation_today": READ_FED, "order_progress": READ_FED, "delivery_report": ANYONE,
     "payout_report": ANYONE, "sample_photo": ANYONE, "check_photo": ANYONE, "verify": READ_FED,
     "call_schedule": READ_FED, "list_trades": ANYONE, "guess_trade": ANYONE,
     "group_members": ANYONE,

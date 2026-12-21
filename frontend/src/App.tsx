@@ -9,7 +9,7 @@ import { LeaderHome } from "./leader";
 import { NewOrder } from "./neworder";
 import { AccountsPage, ChangePassword, GroupsPage, RecordCheck } from "./people";
 import { SignIn } from "./SignIn";
-import type { Federation, FederationView, GroupRow, LeaderView, Me, OrderSummary, Trade } from "./types";
+import type { Federation, FederationView, GroupRow, LeaderView, Me, OrderSummary, TodayItem, Trade } from "./types";
 import { UiProvider, useUi } from "./ui";
 
 type View = { kind: "federation"; v: FederationView } | { kind: "leader"; v: LeaderView };
@@ -76,6 +76,7 @@ function SignedIn({ me, day, version, extras, signOut }: { me: Me; day: string; 
   const [orderId, setOrderId] = useState<number | null>(() => Number(param("order")) || null);
   const [groupId, setGroupId] = useState<string | null>(param("group"));
   const [view, setView] = useState<View | null>(null);
+  const [today, setToday] = useState<TodayItem[] | null>(null);
   const [error, setError] = useState("");
 
   const apply = useCallback((l: Lists) => {
@@ -104,6 +105,8 @@ function SignedIn({ me, day, version, extras, signOut }: { me: Me; day: string; 
       (v) => { if (live) { setError(""); setView(isLeader ? { kind: "leader", v: v as LeaderView } : { kind: "federation", v: v as FederationView }); } },
       (e: ApiError) => live && setError(e.message),
     );
+    const feed = isLeader ? `/dashboard/leader/today?${q}&group_id=${encodeURIComponent(group!)}` : `/dashboard/federation/today?${q}`;
+    api<TodayItem[]>(feed).then((t) => live && setToday(t), () => live && setToday(null));
     const u = new URL(location.href);
     u.searchParams.set("order", String(order.id));
     if (group) u.searchParams.set("group", group); else u.searchParams.delete("group");
@@ -145,8 +148,8 @@ function SignedIn({ me, day, version, extras, signOut }: { me: Me; day: string; 
               {(!order || (isLeader && !group)) && <NoOrder role={role} go={setPage} />}
               {order && (!isLeader || group) && <>
                 <Picker orderId={order.id} groupId={group} setGroup={isLeader ? setGroupId : undefined} />
-                {shown?.kind === "federation" && <FederationHome v={shown.v} />}
-                {shown?.kind === "leader" && <LeaderHome v={shown.v} />}
+                {shown?.kind === "federation" && <FederationHome v={shown.v} today={today} />}
+                {shown?.kind === "leader" && <LeaderHome v={shown.v} today={today} />}
                 {!shown && <p className="empty soft">Loading</p>}
               </>}
             </>}
