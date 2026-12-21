@@ -1,6 +1,6 @@
 import json
 import mimetypes
-import re
+import os
 import shutil
 import uuid
 from datetime import UTC, date, datetime
@@ -263,9 +263,20 @@ def landing_page():
 # Served through these routes rather than a static mount, so each sits under the guard's POLICY.
 # Never on api/public.py. The JSON views at /dashboard/federation and /dashboard/leader are separate routes.
 APP_DIR = Path(__file__).parent.parent / "web" / "app"
-APP_ASSET = re.compile(r"[A-Za-z0-9_-]+\.(?:js|css|svg|png|woff2)")
+ASSET_TYPES = {".js", ".css", ".svg", ".png", ".woff2"}
 NOT_BUILT = ("<!doctype html><meta charset=utf-8><title>Paaludar</title><p>This dashboard has not been built. "
              "Run <code>npm run build</code> in <code>frontend/</code>.</p>")
+
+
+def _built_assets() -> dict[str, Path]:
+    """The files Vite wrote to assets/, by name: regular files only (no links, no dotfiles), of the
+    types the page loads. A request is answered only from this listing, so the path served always
+    comes from the build directory, never from the request."""
+    folder = APP_DIR / "assets"
+    if not folder.is_dir():
+        return {}
+    return {f.name: Path(f.path) for f in os.scandir(folder)
+            if f.is_file(follow_symlinks=False) and not f.name.startswith(".") and Path(f.name).suffix in ASSET_TYPES}
 
 
 def _demo_script() -> str | None:
@@ -299,10 +310,10 @@ def dashboard_page():
 def dashboard_asset(name: str):
     """A built file. Names carry a content hash, so they can be cached for good. The demo file
     does not exist outside demo mode."""
-    path = APP_DIR / "assets" / name
-    if not APP_ASSET.fullmatch(name) or (name.startswith("demo-") and not settings.paaludar_demo) or not path.is_file():
+    path = _built_assets().get(name)
+    if path is None or (path.name.startswith("demo-") and not settings.paaludar_demo):
         raise HTTPException(404, "not found")
-    return FileResponse(path, media_type=mimetypes.guess_type(name)[0],
+    return FileResponse(path, media_type=mimetypes.guess_type(path.name)[0],
                         headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 

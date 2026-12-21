@@ -63,3 +63,34 @@ def test_an_unbuilt_dashboard_says_so(tmp_path, monkeypatch, real_auth):
     monkeypatch.setattr(main, "APP_DIR", tmp_path / "missing")
     r = TestClient(main.app).get("/dashboard/")
     assert r.status_code == 503 and "npm run build" in r.text
+
+
+def test_only_files_the_build_wrote_are_served(built, tmp_path):
+    """The path served comes from a listing of assets/, never from the request: links, dotfiles and
+    other file types in the folder are not served, and neither is anything outside it."""
+    outside = tmp_path.parent / "secret.js"
+    outside.write_text("secret")
+    (tmp_path / "assets" / "link-000.js").symlink_to(outside)
+    (tmp_path / "assets" / ".hidden.js").write_text("hidden")
+    (tmp_path / "assets" / "notes.txt").write_text("notes")
+    (tmp_path / "assets" / "sub.js").mkdir()
+    for name in ("link-000.js", ".hidden.js", "notes.txt", "sub.js", "..%2F..%2Fsecret.js", "%2E%2E%2Findex.html"):
+        r = built.get(f"/dashboard/assets/{name}")
+        assert r.status_code == 404 and "secret" not in r.text, name
+    assert built.get("/dashboard/assets/main-abc123.js").status_code == 200
+
+
+def test_a_long_or_odd_name_is_refused_quickly(built):
+    """No pattern runs over the requested name, so a long one costs a dictionary lookup."""
+    import time
+
+    start = time.monotonic()
+    for name in ("a" * 50_000 + ".js", "-" * 50_000 + "!", "main-abc123.js%00", "MAIN-ABC123.JS"):
+        assert built.get(f"/dashboard/assets/{name}").status_code == 404
+    assert time.monotonic() - start < 5
+
+
+def test_no_built_assets_folder(tmp_path, monkeypatch, real_auth):
+    (tmp_path / "index.html").write_text(INDEX)
+    monkeypatch.setattr(main, "APP_DIR", tmp_path)
+    assert TestClient(main.app).get("/dashboard/assets/main-abc123.js").status_code == 404
