@@ -7,6 +7,7 @@ publishes the image and, once enabled, deploys it. `.github/workflows/codeql.yml
 |---|---|---|
 | Lint, lockfile, migrations | `uv lock --check`, ruff (bug rules only: syntax, undefined names, unused imports), one Alembic head | `uv.lock` is stale, ruff finds a bug, two branches added migrations |
 | Page scripts | Pulls the inline scripts out of `src/paaludar/web/*.html`; `node --check` and eslint `no-undef` (`tools/web-lint`) | A page script has a syntax error or calls something that no longer exists |
+| Dashboard (Playwright) | Runs Chromium against the built dashboard, FastAPI and a disposable PostgreSQL 17 container | A browser workflow fails |
 | Tests | The full pytest suite on Postgres 17, including the migration test | Any test fails |
 | Migrations up, down and up again | Every migration applied to an empty database, undone to empty, applied again; `alembic check` | A migration cannot be undone, or the models and migrations differ |
 | Secrets and dependency audit | gitleaks over the whole history; pip-audit on the locked, hashed runtime dependencies | A key is committed, or a dependency has a known vulnerability |
@@ -19,6 +20,7 @@ Run the same checks locally before pushing:
 ```
 uv lock --check && uv run --frozen ruff check . && uv run --frozen pytest -q
 (cd tools/web-lint && npm ci && npm run check)
+(cd frontend && npm ci && npm run check && npx playwright install --only-shell chromium && npm run test:e2e)
 docker build -t paaludar:local .
 ```
 

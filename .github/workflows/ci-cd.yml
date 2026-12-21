@@ -2,6 +2,7 @@
 #
 #   lint       ─┐
 #   web        ─┤
+#   e2e        ─┤
 #   test       ─┼─> image (build + smoke test) ─> publish (GHCR, main and tags) ─> deploy (production, when enabled)
 #   migrations ─┤
 #   audit      ─┘
@@ -84,6 +85,28 @@ jobs:
           npm ci --no-audit --no-fund
           npm run check
 
+  e2e:
+    name: Dashboard (Playwright)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "${{ env.UV_VERSION }}", enable-cache: true }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: uv sync --frozen
+      - name: Run browser tests with PostgreSQL 17
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps --only-shell chromium
+          npm run test:e2e
+
   test:
     name: Tests (Postgres 17)
     runs-on: ubuntu-24.04
@@ -160,7 +183,7 @@ jobs:
 
   image:
     name: Build and smoke-test the image
-    needs: [lint, web, test, migrations, audit]
+    needs: [lint, web, e2e, test, migrations, audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
