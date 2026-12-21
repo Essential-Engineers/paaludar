@@ -17,3 +17,5 @@ frontend/node_modules/
 src/paaludar/web/app/
 .claude/
 docker-compose.yml
+frontend/test-results/
+frontend/playwright-report/

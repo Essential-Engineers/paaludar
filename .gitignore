@@ -18,3 +18,5 @@ tools/web-lint/out/
 # the Daybook dashboard: built by frontend/ (npm run build)
 frontend/node_modules/
 src/paaludar/web/app/
+frontend/test-results/
+frontend/playwright-report/

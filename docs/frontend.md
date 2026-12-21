@@ -17,6 +17,25 @@ npm run dev        # Vite dev server; proxies the API to a demo server on 127.0.
 The build output is not committed. The Docker image builds it in its own stage. Python tests use a
 small fake build (`tests/test_app_page.py`), so they do not need Node.
 
+## Browser tests
+
+With Docker running and Node 22 and uv available, run these commands from `frontend/`.
+
+```sh
+npm ci
+npx playwright install --only-shell chromium
+npm run test:e2e
+```
+
+On a fresh Linux machine, add `--with-deps` to the install command. Each run builds the dashboard,
+starts a fresh PostgreSQL 17 container and seeds it with simulated members and one active order.
+Playwright starts FastAPI on `127.0.0.1:18766` with demo mode off. The server script overrides
+`DATABASE_URL` before seeding and removes the container on exit. No provider keys are needed.
+
+To run just the buyer workflow, use `npm run test:e2e -- --grep "buyer access"`.
+Failed tests keep a trace under `frontend/test-results/`. Open it with
+`npx playwright show-trace <path-to-trace.zip>`.
+
 ## Rules
 
 - **Daybook style.** White ground, ink `#17171c`, one rani pink `#c2185b` for what is waiting on you,
