@@ -70,9 +70,16 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: tools/web-lint/package-lock.json
-      - name: Syntax and undefined names in the dashboard and landing scripts
+          cache-dependency-path: |
+            tools/web-lint/package-lock.json
+            frontend/package-lock.json
+      - name: Syntax and undefined names in the landing and buyer page scripts
         working-directory: tools/web-lint
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+      - name: "Dashboard (frontend/): lint, type-check, build, no demo code outside its file, size budget"
+        working-directory: frontend
         run: |
           npm ci --no-audit --no-fund
           npm run check
@@ -203,14 +210,18 @@ jobs:
           expect() { got=$(curl -s -o /dev/null -w '%{http_code}' "${@:2}"); echo "$got ${*:2}"; [ "$got" = "$1" ]; }
           expect 200 http://127.0.0.1:8000/healthz
           expect 200 http://127.0.0.1:8000/
-          expect 200 http://127.0.0.1:8000/dashboard
+          expect 308 http://127.0.0.1:8000/dashboard
+          expect 200 http://127.0.0.1:8000/dashboard/
+          main_js=$(curl -s http://127.0.0.1:8000/dashboard/ | grep -o '/dashboard/assets/main-[A-Za-z0-9_-]*\.js' | head -1)
+          [ -n "$main_js" ] || { echo "::error::/dashboard/ does not load the built frontend"; exit 1; }
+          expect 200 "http://127.0.0.1:8000$main_js"
           expect 404 http://127.0.0.1:8000/docs        # API_DOCS=0 in the image
           expect 401 http://127.0.0.1:8000/auth/me     # signed out
           expect 404 http://127.0.0.1:8000/auth/demo-users   # PAALUDAR_DEMO=0 in the image
-          if curl -s http://127.0.0.1:8000/dashboard | grep -qi demo; then
+          if curl -s http://127.0.0.1:8000/dashboard/ | grep -qi demo || curl -s "http://127.0.0.1:8000$main_js" | grep -qi demo; then
             echo "::error::the production dashboard still carries demo material"; exit 1
           fi
-          expect 404 http://127.0.0.1:8001/dashboard   # the public app serves only the Exotel endpoints
+          expect 404 http://127.0.0.1:8001/dashboard/   # the public app serves only the Exotel endpoints
           expect 200 -X POST http://127.0.0.1:8001/exotel/status
           docker run --rm --network host -e DATABASE_URL="$SMOKE_DB" paaludar:smoke python scripts/scheduler.py status
           [ "$(docker exec app id -u)" != 0 ] || { echo "::error::the image runs as root"; exit 1; }

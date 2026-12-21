@@ -90,9 +90,9 @@ def test_views_show_progress_but_never_full_accounts(c):
 
 
 def test_the_page_is_never_on_the_public_app(c):
-    assert c.get("/dashboard").status_code == 200 and "<html" in c.get("/dashboard").text
+    assert c.get("/dashboard/").status_code in (200, 503)  # 503 until frontend/ is built
     pub = TestClient(public.app)
-    for path in ("/dashboard", "/federations", f"/orders/{c.oid}/sample/photo", "/quality/1/photo"):
+    for path in ("/dashboard", "/dashboard/", "/dashboard/assets/main.js", "/federations", f"/orders/{c.oid}/sample/photo", "/quality/1/photo"):
         assert pub.get(path).status_code == 404
 
 

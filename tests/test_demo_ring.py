@@ -78,23 +78,6 @@ def test_the_dashboard_follows_a_call(demo):
     assert signin(LEAD3).get(f"/calls/{call}/progress").status_code == 403  # not her member
 
 
-def test_the_page_carries_demo_controls_only_in_demo_mode(monkeypatch):
-    """With PAALUDAR_DEMO off the served dashboard has no demo markup, styles or script at all."""
-    from fastapi.testclient import TestClient
-
-    c = TestClient(main.app)
-    monkeypatch.setattr(settings, "paaludar_demo", True)
-    on = c.get("/dashboard").text
-    for piece in ('id="demo-bar"', "/auth/demo-users", "/calls/dial", "Play her call", "Ring her phone"):
-        assert piece in on
-    monkeypatch.setattr(settings, "paaludar_demo", False)
-    off = c.get("/dashboard").text
-    assert "demo" not in off.lower()
-    for piece in ("/calls/dial", "/calls/${id}/input", "Play her call", "Ring her phone"):
-        assert piece not in off
-    assert "<main" in off and "EXTRAS" in off  # the product page itself is intact
-
-
 def test_demo_routes_do_not_exist_outside_demo_mode(real_auth, monkeypatch):
     seed()
     monkeypatch.setattr(settings, "paaludar_demo", False)

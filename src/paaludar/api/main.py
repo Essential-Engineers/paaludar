@@ -1,4 +1,6 @@
-import re
+import json
+import mimetypes
+import os
 import shutil
 import uuid
 from datetime import UTC, date, datetime
@@ -16,7 +18,7 @@ from fastapi import (
     WebSocket,
 )
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -38,6 +40,7 @@ from .. import (
     quality,
     scheduler,
     services,
+    timeline,
     trades,
 )
 from ..core.money import format_inr
@@ -238,22 +241,80 @@ def federation_view(order_id: int, day: date, s: DB):
     return dashboard.federation_view(s, _order(s, order_id), day)
 
 
+@app.get("/dashboard/federation/today")
+def federation_today(order_id: int, day: date, s: DB):
+    """What happened on the order that day, for the federation: every group."""
+    return timeline.today(s, _order(s, order_id), day)
+
+
+@app.get("/dashboard/leader/today")
+def leader_today(order_id: int, group_id: str, day: date, s: DB):
+    """What happened that day for one group. group_id is required, so the guard checks it is hers."""
+    return timeline.today(s, _order(s, order_id), day, group_id)
+
+
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def landing_page():
     """What Paaludar is, for anyone who opens the address; the dashboard is one click on."""
     return (Path(__file__).parent.parent / "web" / "landing.html").read_text()
 
 
-# Demo-only markup, styles and script sit between these markers in dashboard.html.
-DEMO_BLOCK = re.compile(r"(?:<!-- demo -->|/\* demo \*/).*?(?:<!-- /demo -->|/\* /demo \*/)\n?", re.S)
+# ---- the dashboard (frontend/, built by Vite into web/app) ----
+# Served through these routes rather than a static mount, so each sits under the guard's POLICY.
+# Never on api/public.py. The JSON views at /dashboard/federation and /dashboard/leader are separate routes.
+APP_DIR = Path(__file__).parent.parent / "web" / "app"
+ASSET_TYPES = {".js", ".css", ".svg", ".png", ".woff2"}
+NOT_BUILT = ("<!doctype html><meta charset=utf-8><title>Paaludar</title><p>This dashboard has not been built. "
+             "Run <code>npm run build</code> in <code>frontend/</code>.</p>")
 
 
-@app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
+def _built_assets() -> dict[str, Path]:
+    """The files Vite wrote to assets/, by name: regular files only (no links, no dotfiles), of the
+    types the page loads. A request is answered only from this listing, so the path served always
+    comes from the build directory, never from the request."""
+    folder = APP_DIR / "assets"
+    if not folder.is_dir():
+        return {}
+    return {f.name: Path(f.path) for f in os.scandir(folder)
+            if f.is_file(follow_symlinks=False) and not f.name.startswith(".") and Path(f.name).suffix in ASSET_TYPES}
+
+
+def _demo_script() -> str | None:
+    """The demo extras' built file, from Vite's manifest."""
+    manifest = APP_DIR / ".vite" / "manifest.json"
+    if not manifest.is_file():
+        return None
+    return json.loads(manifest.read_text()).get("src/demo/main.tsx", {}).get("file")
+
+
+@app.get("/dashboard", include_in_schema=False)
+def dashboard_redirect():
+    return RedirectResponse("/dashboard/", status_code=308)
+
+
+@app.get("/dashboard/", response_class=HTMLResponse, include_in_schema=False)
 def dashboard_page():
-    """The leader and federation screens. Served by this (localhost) app only, never by api/public.py.
-    Without PAALUDAR_DEMO the demo blocks are cut out, so the page carries no demo controls at all."""
-    html = (Path(__file__).parent.parent / "web" / "dashboard.html").read_text()
-    return html if settings.paaludar_demo else DEMO_BLOCK.sub("", html)
+    """The leader and federation screens. With PAALUDAR_DEMO the demo file's script is added; without
+    it the page and every file it loads carry no demo code (frontend/scripts/check-dist.mjs checks the build)."""
+    index = APP_DIR / "index.html"
+    if not index.is_file():
+        return HTMLResponse(NOT_BUILT, status_code=503)
+    html = index.read_text()
+    if settings.paaludar_demo and (demo := _demo_script()):
+        html = html.replace('<script type="module"', f'<script type="module" crossorigin src="/dashboard/{demo}"></script>\n'
+                            '  <script type="module"', 1)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/dashboard/assets/{name}", include_in_schema=False)
+def dashboard_asset(name: str):
+    """A built file. Names carry a content hash, so they can be cached for good. The demo file
+    does not exist outside demo mode."""
+    path = _built_assets().get(name)
+    if path is None or (path.name.startswith("demo-") and not settings.paaludar_demo):
+        raise HTTPException(404, "not found")
+    return FileResponse(path, media_type=mimetypes.guess_type(path.name)[0],
+                        headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @app.get("/groups")

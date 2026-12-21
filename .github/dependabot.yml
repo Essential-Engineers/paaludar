@@ -17,3 +17,8 @@ updates:
   - package-ecosystem: npm
     directory: /tools/web-lint
     schedule: { interval: monthly }
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly, day: monday }
+    groups:
+      frontend: { patterns: ["*"] }

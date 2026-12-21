@@ -1,0 +1,465 @@
+// The office bearer's order home: planning (cost, split, approve), then the day's jobs, each
+// group's state, the order's tools, and a side panel per group.
+
+import { useEffect, useState, type ReactNode } from "react";
+import { api, post, send } from "./api";
+import { useApp } from "./appContext";
+import { capital, inr, n, names, plural, RUPEES, rs, rupeeValue, shortDate, toPaise } from "./format";
+import { DayHead, Today } from "./layout";
+import { federationJobs, groupLine, sharedSets, type Job } from "./tasks";
+import type { FedGroup, FederationView, Quote, SharedAccount, TodayItem } from "./types";
+import { Chip, Drawer, Facts, Field, useUi } from "./ui";
+
+function dueLine(o: FederationView["order"]) {
+  const left = o.days_left;
+  const when = left == null ? `due ${shortDate(o.due)}` : left > 1 ? `${left} working days left` : left === 1 ? "one working day left" : "no working days left";
+  return `${capital(o.product)} for ${o.buyer}: ${plural(o.quantity, "piece")} at ${rs(o.price_inr)}, ${when}.`;
+}
+
+/** Every change the office bearer can make on this screen. */
+function useActions(v: FederationView) {
+  const ui = useUi(), o = v.order;
+  const base = `/orders/${o.id}`;
+  return {
+    receipt: (g: FedGroup) => ui.ask({
+      title: `Buyer's receipt for ${g.name}`,
+      sub: `The group handed in ${n(g.passed)} pieces that passed its own check. Members are paid for the pieces the buyer accepts.`,
+      fields: <>
+        <Field label="Day received"><input name="day" type="date" required defaultValue={v.day} /></Field>
+        <Field label="Pieces sent"><input name="sent" type="number" min={0} required defaultValue={g.passed} /></Field>
+        <Field label="Accepted by the buyer"><input name="accepted" type="number" min={0} required defaultValue={Math.min(g.passed, g.share)} /></Field>
+        <Field label="Buyer's reference (optional)"><input name="ref" /></Field>
+      </>,
+      submit: "Record receipt", done: `Recorded ${g.name}'s receipt`,
+      onSubmit: (x) => post(`${base}/groups/${g.id}/receipt`, { day: x.day, sent: +x.sent, accepted: +x.accepted, buyer_ref: x.ref || null }),
+    }),
+    closedel: (g: FedGroup) => {
+      const last = v.groups.every((x) => x.id === g.id || x.delivery?.closed);
+      const left = v.fulfilment.outstanding;
+      ui.ask({
+        title: `Close ${g.name}'s delivery`,
+        sub: `${last && left ? `The buyer still needs ${n(left)} pieces. Closing this last group marks the order as partly delivered. ` : ""}Closing locks the group's numbers and updates members' rates. The leader can then prepare the payout.`,
+        submit: "Close delivery", done: "Closed",
+        onSubmit: () => post(`${base}/groups/${g.id}/close`),
+      });
+    },
+    release: (g: FedGroup) => ui.act(() => post(`${base}/groups/${g.id}/payout/release`), `Released ${g.name}'s pay`),
+    retry: (line: number, name: string) => ui.act(() => post(`/payout-lines/${line}/retry`), `Tried ${name} again`),
+    fund: (g: FedGroup) => ui.act(() => post(`${base}/groups/${g.id}/payout/retry-fund`), "Tried the group fund again"),
+    advretry: (g: FedGroup) => ui.act(() => post(`${base}/groups/${g.id}/advance/retry`), "Tried the advance again"),
+    advance: (g: FedGroup) => ui.ask({
+      title: `Advance for ${g.name}`,
+      sub: `Money for material now, paid to the group's account once its leader says yes. It is repaid from the material cost in the buyer's payment, so members' shares don't change. At most ${rs(g.advance.cap_inr)}.`,
+      fields: <Field label="Amount (₹)"><input name="amount" {...RUPEES} defaultValue={g.advance.cap_inr} /></Field>,
+      submit: "Offer advance", done: "Offered; waiting for the leader",
+      onSubmit: (x) => post(`${base}/groups/${g.id}/advance`, { amount: toPaise(x.amount) }),
+    }),
+    deduct: (g: FedGroup) => ui.ask({
+      title: `The buyer paid less for ${g.name}`,
+      sub: "What the buyer held back for this group's pieces. Its payout is worked out again and its members vote on the new numbers; votes on the old ones are dropped.",
+      fields: <>
+        <Field label="Amount held back (₹)"><input name="amount" {...RUPEES} /></Field>
+        <Field label="Why"><textarea name="reason" rows={2} required placeholder="Late delivery penalty, per the buyer's note" /></Field>
+      </>,
+      submit: "Record deduction", done: "Recorded; the group votes again",
+      onSubmit: (x) => post(`${base}/groups/${g.id}/buyer-deduction`, { amount: toPaise(x.amount), reason: x.reason }),
+    }),
+    allow: (a: SharedAccount) => ui.ask({
+      title: `Clear ${a.name}'s account`,
+      sub: `It is also ${names(a.shared_with)}'s account, so payments to it are held. Clear it only after checking, for example that it is one household's account. It needs clearing again if anyone else is added or it changes.`,
+      fields: <Field label="What you checked"><textarea name="note" rows={3} required /></Field>,
+      submit: "Clear account", done: "Cleared; payments to it can go ahead",
+      onSubmit: (x) => post(`/members/${encodeURIComponent(a.member)}/shared-account/allow`, { note: x.note }),
+    }),
+    pay: () => ui.ask({
+      title: "Buyer's payments",
+      sub: v.buyer.payments.length
+        ? `Recorded: ${v.buyer.payments.map((x) => `${rs(x.amount_inr)} (${x.ref}, ${shortDate(x.day)})`).join("; ")}.`
+        : "Nothing recorded yet. No pay is released before the buyer pays.",
+      fields: <>
+        <Field label="Amount (₹)"><input name="amount" {...RUPEES} /></Field>
+        <Field label="Bank reference"><input name="ref" required placeholder="UTR number" /></Field>
+      </>,
+      submit: "Record payment",
+      onSubmit: (x) => post(`${base}/buyer-payments`, { amount: toPaise(x.amount), ref: x.ref, day: v.day }),
+    }),
+    sample: () => ui.ask({
+      title: "Buyer's sample",
+      sub: "The sample the buyer approved. Leaders check members' pieces against it.",
+      fields: <>
+        {o.has_sample && <img className="sample" src={`${base}/sample/photo?t=${Date.now()}`} alt="The sample the buyer approved" />}
+        <Field label={o.has_sample ? "Replace with" : "Photo of the sample"}><input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required /></Field>
+      </>,
+      submit: o.has_sample ? "Replace sample" : "Upload sample", done: "Sample saved",
+      onSubmit: (_x, fd) => { const f = new FormData(); f.append("photo", fd.get("photo")!); return send(`${base}/sample`, f); },
+    }),
+    offers: () => {
+      const { day, revision, offers } = v.reserve_plan;
+      const total = offers.reduce((a, x) => a + x.reserve_pieces, 0);
+      ui.ask({
+        title: `Offer ${plural(total, "piece")} from the reserve`,
+        sub: "Only members who agree get extra work. Pieces they decline stay in the reserve.",
+        fields: <ul className="plain-list">{v.groups.map((g) => {
+          const mine = offers.filter((x) => x.group === g.id);
+          if (!mine.length) return null;
+          return <li key={g.id}><b>{g.name}</b>: {n(mine.reduce((a, x) => a + x.reserve_pieces, 0))} for delivery.
+            <span className="soft"> Members are asked to make {n(mine.reduce((a, x) => a + x.pieces, 0))}, with extras for expected rejects.</span></li>;
+        })}</ul>,
+        submit: "Approve offers", done: "Offers ready for members to answer",
+        onSubmit: () => post(`${base}/reserve/release`, { day, revision, offers }),
+      });
+    },
+    withdraw: () => ui.ask({
+      title: "Withdraw unanswered offers?",
+      sub: `This frees ${n(v.reserve_plan.pending)} pieces for new offers. Work already accepted stays with the members who agreed to it.`,
+      submit: "Withdraw offers", done: "Unanswered offers withdrawn",
+      onSubmit: () => post(`${base}/reserve/withdraw`, v.reserve_plan.pending_ids),
+    }),
+    recost: () => ui.ask({
+      title: "Cost again", sub: "With a different wage or margin.",
+      fields: <>
+        <Field label="A day's wage (₹)"><input name="wage" {...RUPEES} defaultValue={v.quote ? rupeeValue(v.quote.daily_wage) : "400"} /></Field>
+        <Field label="Margin (%)"><input name="margin" type="number" min={0} max={100} required defaultValue={10} /></Field>
+      </>,
+      submit: "Work out the cost", done: "Costed",
+      onSubmit: (x) => post(`${base}/quote`, { daily_wage: toPaise(x.wage), margin_bp: Math.round(+x.margin * 100) }),
+    }),
+    split: () => ui.act(() => post(`${base}/split`, { today: v.day }), "Split proposed"),
+    approve: () => ui.act(() => post(`${base}/split/approve`), "Split approved; leaders now split their shares"),
+    update: () => ui.sheet("Update for the buyer",
+      "A short progress message from the numbers so far. Nothing is sent: read it, edit it, then send it from your phone or email.",
+      <BuyerUpdate orderId={o.id} day={v.day} />),
+    track: () => ui.sheet("Buyer's tracking link",
+      "A private, read-only page for the buyer: progress, their receipts and payments, and how many women made the order. It never shows names, groups, members' pay or your costs.",
+      <TrackingLinks orderId={o.id} />),
+    calls: () => ui.sheet(`Calls on ${shortDate(v.day)}`, "Members' evening calls for this order. Leaders' morning calls are not counted here.", <Calls v={v} />),
+  };
+}
+
+type Actions = ReturnType<typeof useActions>;
+
+function runJob(a: Actions, j: Job) {
+  switch (j.act) {
+    case "receipt": return a.receipt(j.group!);
+    case "closedel": return a.closedel(j.group!);
+    case "pay": return a.pay();
+    case "release": return a.release(j.group!);
+    case "retry": return a.retry(j.line!, j.name!);
+    case "fund": return a.fund(j.group!);
+    case "advretry": return a.advretry(j.group!);
+    case "allow": return a.allow(j.account!);
+    case "offers": return a.offers();
+    case "sample": return a.sample();
+  }
+}
+
+export function FederationHome({ v, today }: { v: FederationView; today: TodayItem[] | null }) {
+  const app = useApp(), a = useActions(v), o = v.order, f = v.fulfilment, ro = app.readOnly;
+  const [open, setOpen] = useState<string | null>(null);
+  const jobs = ro || v.stage ? [] : federationJobs(v);
+  const [first, ...rest] = jobs;
+  const owed = Math.max(f.accepted * o.price - v.buyer.paid, 0);
+  const accepted = o.quantity ? Math.min(100, (f.accepted / o.quantity) * 100) : 0;
+  const group = v.groups.find((g) => g.id === open);
+  const calls = Object.values(v.calls_tonight).reduce((x, y) => x + y, 0);
+  const ob = app.me.user.role === "office_bearer";
+
+  return (
+    <div className="home">
+      <div className="home-main">
+        <DayHead day={v.day} line={dueLine(o)} />
+
+        {v.stage && <Planning v={v} a={a} ro={ro} />}
+
+        {!v.stage && (first ? (
+          <section className="now yours" aria-labelledby="now-h">
+            <p className="kick">Waiting on you</p>
+            <h2 id="now-h">{first.what}</h2>
+            {first.why && <p className="why">{first.why}</p>}
+            <div className="btns"><button className="btn" onClick={() => runJob(a, first)}>{first.label}</button></div>
+          </section>
+        ) : (
+          <section className="now theirs" aria-labelledby="now-h">
+            <p className="kick">{ro ? "Read only" : "Nothing is waiting on you"}</p>
+            <h2 id="now-h">{o.status === "partial" ? `The groups are done, ${plural(f.outstanding, "piece")} short.`
+              : !f.outstanding ? "The buyer has accepted the whole order." : "The groups are at work."}</h2>
+            <p className="why">{ro ? "You can see everything here; the federation's office bearers make the changes."
+              : o.status === "partial" ? "Agree with the buyer how to handle the rest. Group payouts go ahead for accepted work." : "Open a group for its details."}</p>
+          </section>
+        ))}
+
+        {rest.length > 0 && (
+          <section className="jobs" aria-labelledby="also-h">
+            <h2 id="also-h" className="section-h">Also for you</h2>
+            {rest.map((j, i) => (
+              <div className="job" key={i}>
+                <span className="what"><b>{j.what}</b>{j.why && <span>{j.why}</span>}</span>
+                <button className="btn small" onClick={() => runJob(a, j)}>{j.label}</button>
+              </div>
+            ))}
+          </section>
+        )}
+
+        <Today items={today} day={v.day} />
+
+        {!v.stage && f.outstanding > 0 && o.status !== "partial" && (
+          <section aria-labelledby="plan-h" className="plan">
+            <h2 id="plan-h" className="section-h">Delivery plan</h2>
+            <p>{n(f.assigned)} pieces are with groups, waiting for a receipt. {f.uncovered ? `${n(f.uncovered)} still need a group.` : "Every piece has a group."}
+              {v.reserve_plan.pending ? ` Members are considering offers for ${n(v.reserve_plan.pending)} reserve pieces.` : ""}
+              {!v.reserve_plan.offers.length && !v.reserve_plan.pending && f.reserve ? " Offers need members ahead of schedule, with time left to make and check the pieces." : ""}</p>
+            {ob && v.reserve_plan.pending > 0 && <div className="btns"><button className="btn small" onClick={a.withdraw}>Withdraw unanswered offers</button></div>}
+          </section>
+        )}
+
+        {!v.stage && v.groups.length > 0 && (
+          <section aria-labelledby="groups-h">
+            <h2 id="groups-h" className="section-h" style={{ marginBottom: 12 }}>Where each group stands</h2>
+            <ol className="story">
+              {v.groups.map((g) => (
+                <li key={g.id}>
+                  <span className="rail" aria-hidden="true"><span className={`dot${g.stage.who === "federation" ? " open" : ""}`} /><span className="line" /></span>
+                  <button className="story-btn" onClick={() => setOpen(g.id)} aria-haspopup="dialog">
+                    <b>{g.name}, {g.village}.</b> {groupLine(g)}
+                    {g.stage.who === "federation" && <span className="yours-tag">Your turn</span>}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+
+        <section aria-labelledby="tools-h">
+          <h2 id="tools-h" className="section-h" style={{ marginBottom: 8 }}>Order tools</h2>
+          <ul className="tools">
+            <li><button onClick={a.pay} disabled={ro}><b>Buyer's payments</b><span>{plural(v.buyer.payments.length, "payment")} recorded, {rs(v.buyer.paid_inr)}</span></button></li>
+            <li><button onClick={a.sample} disabled={ro}><b>Buyer's sample</b><span>{o.has_sample ? "Uploaded" : "Not uploaded yet"}</span></button></li>
+            {ob && <li><button onClick={a.track}><b>Buyer's tracking link</b><span>A private page for the buyer</span></button></li>}
+            {o.started_on && !ro && <li><button onClick={a.update}><b>Update for the buyer</b><span>Draft a progress message</span></button></li>}
+            {o.started_on && <li><button onClick={a.calls}><b>Calls on {shortDate(v.day)}</b><span>{calls} scheduled{v.unreached.length ? `, ${v.unreached.length} not reached` : ""}</span></button></li>}
+          </ul>
+        </section>
+      </div>
+
+      <aside className="home-side" aria-labelledby="order-h">
+        <h2 id="order-h" className="section-h">The order so far</h2>
+        <p className="big"><b>{n(f.accepted)}</b><span className="soft">of {plural(o.quantity, "piece")} accepted by the buyer</span></p>
+        <div className="meter" role="img" aria-label={`${Math.round(accepted)} percent accepted`}><i style={{ width: `${accepted}%` }} /></div>
+        <ul className="facts">
+          {f.sent > 0 && <li><span>Sent to the buyer</span><span>{n(f.sent)}</span></li>}
+          {f.rejected > 0 && <li><span>Rejected by the buyer</span><span>{n(f.rejected)}</span></li>}
+          {f.assigned > 0 && <li><span>With groups, being made</span><span>{n(f.assigned)}</span></li>}
+          {f.uncovered > 0 && !v.stage && <li><span>Without a group yet</span><span>{n(f.uncovered)}</span></li>}
+          {o.reserve > 0 && <li><span>Held in reserve</span><span>{n(f.reserve)}</span></li>}
+          <li><span>Buyer has paid</span><span>{inr(v.buyer.paid)}</span></li>
+          {owed > 0 && <li><span>Due for accepted pieces</span><span>{inr(owed)}</span></li>}
+          <li><span>Order value</span><span>{inr(o.value)}</span></li>
+          <li><span>Due date</span><span>{shortDate(o.due)}</span></li>
+          {o.trade_label && <li><span>Made by members in</span><span>{o.trade_label}</span></li>}
+        </ul>
+      </aside>
+
+      {group && <GroupDrawer g={group} a={a} ro={ro} close={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+function QuoteList({ q }: { q: Quote }) {
+  const loss = q.cost_per_piece - q.buyer_price_per_piece;
+  return (
+    <ul className="facts on-pink">
+      <li><span>The buyer pays a piece</span><span>{inr(q.buyer_price_per_piece)}</span></li>
+      <li><span>Cost a piece: material {inr(q.material_per_piece)}, labour {inr(q.labour_per_piece)}, other {inr(q.overhead_per_piece)}</span><span>{inr(q.cost_per_piece)}</span></li>
+      <li><span>Cost plus margin</span><span>{inr(q.floor_price_per_piece)}</span></li>
+      <li><span>{q.below_cost ? "Loss on every piece: renegotiate before splitting" : q.below_floor ? `Short of the margin a piece, ${inr(q.gap_total)} on the order` : "The price covers cost and margin"}</span>
+        <span>{q.below_cost ? inr(loss) : q.below_floor ? inr(q.gap_per_piece) : "Covered"}</span></li>
+    </ul>
+  );
+}
+
+function Planning({ v, a, ro }: { v: FederationView; a: Actions; ro: boolean }) {
+  const ui = useUi(), s = v.stage!.stage, o = v.order;
+  if (s === "cost") return (
+    <section className={`now ${ro ? "theirs" : "yours"}`} aria-labelledby="now-h">
+      <p className="kick">{ro ? "Being planned" : "Waiting on you"}</p>
+      <h2 id="now-h">Work out what a piece costs the groups</h2>
+      <p className="why">Before taking the order: material, a fair day's wage spread over what members really make in a day, and the order's other costs.</p>
+      {!ro && (
+        <form className="inline-form" onSubmit={(e) => {
+          e.preventDefault();
+          const x = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+          ui.act(() => post(`/orders/${o.id}/quote`, { daily_wage: toPaise(x.wage), margin_bp: Math.round(+x.margin * 100) }), "Costed");
+        }}>
+          <Field label="A day's wage (₹)"><input name="wage" {...RUPEES} defaultValue="400" /></Field>
+          <Field label="Margin (%)"><input name="margin" type="number" min={0} max={100} required defaultValue={10} /></Field>
+          <button className="btn">Work out the cost</button>
+        </form>
+      )}
+    </section>
+  );
+  if (s === "split") return (
+    <section className={`now ${ro ? "theirs" : "yours"}`} aria-labelledby="now-h">
+      <p className="kick">{ro ? "Being planned" : "Waiting on you"}</p>
+      <h2 id="now-h">Split the order across the groups</h2>
+      <p className="why">Costed at a day's wage of {inr(v.quote?.daily_wage ?? 0)}. If the price covers the cost, split the order by what each group can make.</p>
+      {v.quote && <QuoteList q={v.quote} />}
+      {!ro && <div className="btns"><button className="btn" onClick={a.split}>Split across groups</button><button className="btn ghost" onClick={a.recost}>Cost again</button></div>}
+    </section>
+  );
+  return (
+    <>
+      <section className={`now ${ro ? "theirs" : "yours"}`} aria-labelledby="now-h">
+        <p className="kick">{ro ? "Being planned" : "Waiting on you"}</p>
+        <h2 id="now-h">Check the split, then approve it</h2>
+        <p className="why">Paaludar split the order by what each group can make in {v.split?.days} working days, keeping a reserve for groups that fall behind. Each leader then splits her group's share.</p>
+        {!ro && <div className="btns"><button className="btn" onClick={a.approve}>Approve split</button><button className="btn ghost" onClick={a.split}>Split again</button></div>}
+      </section>
+      <section aria-labelledby="split-h">
+        <h2 id="split-h" className="section-h">Proposed split</h2>
+        <p className="soft" style={{ margin: "4px 0 12px" }}>What each group can make by the due date, from its members' measured rates. New groups get a smaller, safer share.</p>
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Group</th><th className="r">Can make</th><th className="r">Share</th></tr></thead>
+            <tbody>{v.groups.map((g) => (
+              <tr key={g.id}><td><b>{g.name}</b><br /><span className="soft">{g.village}</span></td><td className="r">{n(g.capacity)}</td><td className="r"><b>{n(g.share)}</b></td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+        {v.split && <p style={{ marginTop: 12 }}>Kept back in reserve: {n(v.split.reserve)} pieces.{v.split.unplaced > 0 && <span className="bad"> {n(v.split.unplaced)} pieces could not be placed: the groups can't make the whole order in time.</span>}</p>}
+        {v.split?.notes.map((x) => <p key={x} className="soft">{x}</p>)}
+        {!!v.split?.left_out.length && o.trade_label && <p className="soft">Only groups with active members in {o.trade_label.toLowerCase()} are in the split.</p>}
+      </section>
+    </>
+  );
+}
+
+function GroupDrawer({ g, a, ro, close }: { g: FedGroup; a: Actions; ro: boolean; close: () => void }) {
+  const p = g.payout, adv = g.advance.advance, d = g.delivery, short = p?.short_inr && p.short_inr !== "0";
+  const acts: [string, () => void, boolean?][] = [];
+  if (!ro) {
+    if (g.stage.stage === "receipt") acts.push(["Record the buyer's receipt", () => a.receipt(g), true]);
+    if (g.stage.stage === "close") acts.push(["Close the delivery", () => a.closedel(g), true]);
+    if (g.stage.stage === "release" && !short) acts.push(["Release the pay", () => a.release(g), true]);
+    if (g.stage.stage === "release" && short) acts.push(["Record the buyer's payment", a.pay, true]);
+    for (const f of p?.failed ?? []) acts.push([`Try paying ${f.name || f.member} again`, () => a.retry(f.line, f.name || f.member)]);
+    if (p?.fund_payment?.status === "failed") acts.push(["Try the group fund again", () => a.fund(g)]);
+    if (g.advance.can_offer) acts.push([`Offer an advance for material, up to ${rs(g.advance.cap_inr)}`, () => a.advance(g)]);
+    if (adv?.paid === "failed") acts.push(["Try the advance again", () => a.advretry(g)]);
+    if (d && !(p && (p.paid_members || p.failed.length || p.status === "paid"))) acts.push(["Record a buyer deduction", () => a.deduct(g)]);
+    for (const x of sharedSets(g).filter((x) => !x.shared_allowed)) acts.push([`Check the account ${names([x.name, ...x.shared_with])} share`, () => a.allow(x)]);
+  }
+  const sets = sharedSets(g);
+  return (
+    <Drawer title={g.name} sub={`${g.village}. Share ${plural(g.share, "piece")}.`} onClose={close}>
+      <p className={g.stage.who === "federation" ? "bad" : "soft"}>{groupLine(g)}</p>
+      {acts.length > 0 && (
+        <div className="stack">{acts.map(([label, fn, main]) => <button key={label} className={`btn${main ? " ink" : ""}`} onClick={fn}>{label}</button>)}</div>
+      )}
+      {g.committed > 0 && <><h3>Making</h3><Facts rows={[
+        ["Made", `${n(g.made)} of ${n(g.committed)}`], ["Should be at by now", n(g.expected)],
+        ["Behind", g.short ? <span className="bad">{n(g.short)} at today's pace</span> : null],
+        ["Behind on her own number", g.behind.length ? names(g.behind) : null],
+        ["Handed in", g.handed_in ? `${n(g.handed_in)}, ${n(g.passed)} passed` : null]]} /></>}
+      {d && <><h3>Delivery</h3><Facts rows={[["Sent", n(d.sent)], ["Accepted", n(d.accepted)], ["Closed", d.closed ? "Yes" : "Not yet"],
+        ["Held back by the buyer", g.deducted_inr !== "0" ? rs(g.deducted_inr) : null]]} /></>}
+      {p && <><h3>Pay</h3><Facts rows={[
+        ["Now", ({ draft: "Shares ready", voting: "Members voting", approved: "Approved", paid: "Paid" } as Record<string, string>)[p.status] ?? p.status],
+        ["For accepted pieces", rs(p.received_inr)], ["To the group fund", rs(p.group_fund_inr)], ["Shared by members", rs(p.labour_pool_inr)],
+        ["Vote", `${p.vote.approvals} of ${p.vote.eligible} approved`], ["Paid", p.paid_members ? `${p.paid_members} of ${p.members} members` : null],
+        ["Buyer's money", short && p.status !== "paid" ? <span className="bad">{rs(p.short_inr)} short for this group</span> : null],
+        ...p.failed.map((f) => [f.name || f.member, <span className="bad">{f.reason}</span>] as [string, ReactNode]),
+        ["Group fund payment", p.fund_payment?.status === "failed" ? <span className="bad">{p.fund_payment.reason}</span> : null]]} /></>}
+      {adv && <><h3>Advance</h3><p>{rs(adv.amount_inr)}: {adv.status === "offered" ? "waiting for the leader" : adv.status === "declined" ? "declined"
+        : adv.paid === "processed" ? `paid to ${adv.to}` : adv.paid === "failed" ? `not paid, ${adv.reason}` : "being paid"}
+        {adv.repaid_inr != null ? `; ${rs(adv.repaid_inr)} repaid from material, ${rs(adv.outstanding_inr)} outstanding` : ""}.</p></>}
+      {sets.length > 0 && <><h3>Shared accounts</h3>{sets.map((x) => (
+        <p key={x.member}>One account for {names([x.name, ...x.shared_with])}{x.shared_allowed ? ", cleared." : <>. <Chip tone="bad">Payments held</Chip></>}</p>
+      ))}</>}
+    </Drawer>
+  );
+}
+
+function BuyerUpdate({ orderId, day }: { orderId: number; day: string }) {
+  const ui = useUi();
+  const [lang, setLang] = useState("en");
+  const [busy, setBusy] = useState(false);
+  const [out, setOut] = useState<{ message: string; notes: string[] } | null>(null);
+  const write = async () => {
+    setBusy(true);
+    try { setOut(await post(`/orders/${orderId}/buyer-update`, { day, language: lang })); }
+    catch (e) { ui.toast((e as Error).message, true); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="dlg-form">
+      <Field label="Language"><select value={lang} onChange={(e) => setLang(e.target.value)}><option value="en">English</option><option value="hi">Hindi</option></select></Field>
+      <div><button className="btn ink" type="button" onClick={write} disabled={busy}>{busy ? "Writing" : "Write update"}</button></div>
+      {out && <>
+        <Field label="Message"><textarea id="up-text" rows={7} defaultValue={out.message} /></Field>
+        {out.notes.map((x) => <p key={x} className="soft">{x}</p>)}
+        <div><button className="btn" type="button" onClick={() => navigator.clipboard.writeText((document.getElementById("up-text") as HTMLTextAreaElement).value)
+          .then(() => ui.toast("Copied"), () => ui.toast("Couldn't copy: select the text and copy it", true))}>Copy message</button></div>
+      </>}
+    </div>
+  );
+}
+
+interface LinkRow { id: number; created_at: string; expires_at: string; last_seen_at: string | null; revoked_at: string | null; active: boolean }
+
+function TrackingLinks({ orderId }: { orderId: number }) {
+  const ui = useUi();
+  const [rows, setRows] = useState<LinkRow[] | null>(null);
+  const [made, setMade] = useState<{ url: string; expires: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [version, setVersion] = useState(0);
+  const list = () => setVersion((x) => x + 1);
+  useEffect(() => {
+    let live = true;
+    api<LinkRow[]>(`/orders/${orderId}/buyer-links`).then((r) => live && setRows(r), (e: Error) => live && ui.toast(e.message, true));
+    return () => { live = false; };
+  }, [orderId, version, ui]);
+  const create = async () => {
+    setBusy(true);
+    try {
+      const r = await post<{ path: string; expires_at: string }>(`/orders/${orderId}/buyer-links`);
+      setMade({ url: location.origin + r.path, expires: r.expires_at });
+      list();
+    } catch (e) { ui.toast((e as Error).message, true); }
+    finally { setBusy(false); }
+  };
+  const off = (id: number) => post(`/orders/${orderId}/buyer-links/${id}/revoke`).then(() => { ui.toast("Link switched off"); list(); }, (e: Error) => ui.toast(e.message, true));
+  return (
+    <div className="dlg-form">
+      {made && <>
+        <Field label="Send this link to the buyer. It is shown only now, so copy it before you close this."><input id="bl-url" readOnly value={made.url} /></Field>
+        <div><button className="btn" type="button" onClick={() => navigator.clipboard.writeText(made.url).then(() => ui.toast("Copied"),
+          () => { (document.getElementById("bl-url") as HTMLInputElement).select(); ui.toast("Select the link and copy it", true); })}>Copy link</button></div>
+        <p className="soft">It works until {shortDate(made.expires)}. Anyone with the link sees this order's page, so send it only to the buyer.</p>
+      </>}
+      <div><button className="btn ink" type="button" onClick={create} disabled={busy}>Create a link</button></div>
+      <h3>Links for this order</h3>
+      {rows === null ? <p className="soft">Loading</p> : rows.length === 0 ? <p className="soft">No links yet.</p> : (
+        <ul className="rows">{rows.map((x) => (
+          <li key={x.id}>
+            <span><b>{x.active ? "Active" : x.revoked_at ? "Switched off" : "Expired"}</b>. Created {shortDate(x.created_at)}{x.active ? `, works until ${shortDate(x.expires_at)}` : ""}.
+              {" "}{x.last_seen_at ? `The buyer last opened it on ${shortDate(x.last_seen_at)}.` : "Not opened yet."}</span>
+            {x.active && <button className="btn small" type="button" onClick={() => off(x.id)}>Switch off</button>}
+          </li>
+        ))}</ul>
+      )}
+    </div>
+  );
+}
+
+const CALL_LABEL: Record<string, string> = { pending: "waiting", placed: "in progress", answered: "answered", missed: "missed", skipped: "not needed", placing: "being placed" };
+
+function Calls({ v }: { v: FederationView }) {
+  const c = Object.entries(v.calls_tonight);
+  return (
+    <div className="dlg-form">
+      {c.length ? <ul className="plain-list">{c.map(([k, x]) => <li key={k}>{x} {CALL_LABEL[k] || k}</li>)}</ul> : <p className="soft">No calls scheduled.</p>}
+      {v.unreached.length > 0 && <p className="bad">Not reached: {names(v.unreached.map((u) => u.member))}. Their leaders can enter the counts.</p>}
+      {v.leaders_unreached.length > 0 && <p className="bad">Leaders not reached with the morning news: {names(v.leaders_unreached.map((u) => u.member))}. It is on their screens.</p>}
+    </div>
+  );
+}

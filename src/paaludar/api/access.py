@@ -173,7 +173,7 @@ READ_FED = roles(A, OB, V)
 
 POLICY: dict[str, Rule] = {
     # page, sign-in, health, phone company
-    "dashboard_page": PUBLIC, "landing_page": PUBLIC, "healthz": PUBLIC, "login": PUBLIC, "exotel_status": PUBLIC, "exotel_stream": PUBLIC,
+    "dashboard_redirect": PUBLIC, "dashboard_page": PUBLIC, "dashboard_asset": PUBLIC, "landing_page": PUBLIC, "healthz": PUBLIC, "login": PUBLIC, "exotel_status": PUBLIC, "exotel_stream": PUBLIC,
     "demo_users": Rule(public=True, demo=True), "demo_login": Rule(public=True, demo=True),
     "me": roles(A, OB, L, V, before_password_change=True), "logout": roles(A, OB, L, V, before_password_change=True),
     "change_password": roles(A, OB, L, V, before_password_change=True),
@@ -181,7 +181,7 @@ POLICY: dict[str, Rule] = {
     "set_active": roles(A, OB),
     # reading
     "list_orders": ANYONE, "get_order": READ_FED, "groups": ANYONE, "federations": ANYONE,
-    "leader_view": ANYONE, "federation_view": READ_FED, "order_progress": READ_FED, "delivery_report": ANYONE,
+    "leader_view": ANYONE, "federation_view": READ_FED, "leader_today": ANYONE, "federation_today": READ_FED, "order_progress": READ_FED, "delivery_report": ANYONE,
     "payout_report": ANYONE, "sample_photo": ANYONE, "check_photo": ANYONE, "verify": READ_FED,
     "call_schedule": READ_FED, "list_trades": ANYONE, "guess_trade": ANYONE,
     "group_members": ANYONE,

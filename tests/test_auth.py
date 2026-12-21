@@ -64,7 +64,7 @@ def test_every_route_has_an_access_rule():
 
 def test_nothing_without_signing_in_but_the_page_and_health(oid):
     c = TestClient(app)
-    assert c.get("/dashboard").status_code == 200
+    assert c.get("/dashboard/").status_code in (200, 503)  # served without sign-in, whether built or not
     assert c.get("/healthz").status_code == 200
     for path in ("/orders", f"/orders/{oid}", "/groups", "/auth/me", "/ledger/verify"):
         assert c.get(path).status_code == 401, path
