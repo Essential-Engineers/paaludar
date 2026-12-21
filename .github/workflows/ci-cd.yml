@@ -104,7 +104,7 @@ jobs:
         working-directory: frontend
         run: |
           npm ci --no-audit --no-fund
-          npx playwright install --with-deps --only-shell chromium
+          npx playwright install --only-shell chromium
           npm run test:e2e
 
   test:
