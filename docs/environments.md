@@ -54,10 +54,9 @@ make the GHCR package public, or `docker login ghcr.io` with a read-only token.
 ```
 deploy/environment.sh demo release ghcr.io/essential-engineers/paaludar@sha256:<digest>
 deploy/environment.sh staging release ghcr.io/essential-engineers/paaludar@sha256:<digest>
-docker exec paaludar-staging-app-1 python scripts/create_admin.py --one-time "<name>" <phone>
 ```
 
-The last line prints a password that works once: sign in on staging and change it straight away.
+Then create the first admin on staging, as below.
 
 **4. DNS.** In GoDaddy add two A records, `demo` and `staging`, to the server's address. Change nothing else.
 
@@ -102,6 +101,30 @@ systemctl daemon-reload && systemctl enable --now paaludar-demo-reset.timer
 ```
 
 By hand: `deploy/environment.sh demo reset`. It signs everyone out and undoes their work, so never during a pitch.
+
+## The first admin
+
+Azure Run Command keeps its scripts and their output, so a password must never be in either. Type it on your
+own machine and send the server only its hash. The same steps work for production, with its own app container.
+
+1. On your own machine, in the repository, make a password of 16 or more characters in your password manager
+   and run the line below. It asks for the password without showing it, and prints a hash.
+
+   ```
+   uv run python scripts/hash_password.py
+   ```
+
+2. On the server, in single quotes (the hash contains `$`):
+
+   ```
+   printf '%s' '<hash>' | docker exec -i paaludar-staging-app-1 python scripts/create_admin.py --password-hash-stdin "<name>" <phone>
+   ```
+
+3. Sign in and change the password at once, as the app asks. The hash in the log is then of no use.
+
+With a real terminal on the server, `docker exec -it <container> python scripts/create_admin.py "<name>" <phone>`
+asks for the password there instead. Neither script takes a password as an argument or prints one, and both
+refuse to read one where it would show.
 
 ## When a release goes wrong
 

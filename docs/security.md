@@ -26,6 +26,8 @@
 
 **Sign-in and sessions** (`api/auth.py`, `core/password.py`)
 - Phone and password; passwords hashed with PBKDF2 at 310,000 iterations.
+- The first admin is made by a script that never prints a password or takes one as an argument; without a
+  terminal it accepts only a hash made elsewhere, and that password must be changed at the first sign-in.
 - 5 wrong passwords lock the account for 15 minutes. A password set by someone else must be changed at
   the next sign-in.
 - Session cookie is HttpOnly, SameSite=Strict, and Secure in production. Every change needs the

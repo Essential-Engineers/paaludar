@@ -47,7 +47,8 @@ API_DOCS=0           # hides /docs and /openapi.json
 EXOTEL_STREAM_TOKEN= # set, so only Exotel can open the call stream
 ```
 
-Then create the first admin with `scripts/create_admin.py` (`--one-time` where there is no terminal); the admin creates office bearer and leader
+Then create the first admin with `scripts/create_admin.py` (on a server without a terminal, send it a
+hash instead of a password: [environments.md](environments.md#the-first-admin)); the admin creates office bearer and leader
 accounts from the Accounts screen.
 
 ## Releasing a change
