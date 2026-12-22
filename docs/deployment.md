@@ -15,7 +15,8 @@ buyer update drafts), and a payout provider (RazorpayX or Cashfree; simulated to
 
 ## Today
 
-Everything runs on one laptop: Postgres in docker compose (`127.0.0.1:5442`), the apps with uvicorn,
+Production runs at paaludar.online on one VM; demo and staging are set up as in
+[environments.md](environments.md). Development runs on one laptop: Postgres in docker compose (`127.0.0.1:5442`), the apps with uvicorn,
 the public app behind a tunnel for Exotel. CI builds and tests every change and publishes a container
 image ([ci-cd.md](ci-cd.md)); there are no backups and no monitoring yet.
 
@@ -39,13 +40,14 @@ Expected cost at pilot scale: about USD 25 to 35 a month for hosting (see the bu
 ### Production settings
 
 ```
+PAALUDAR_ENV=production  # the image's default; the app refuses to start if the next three are wrong
 PAALUDAR_DEMO=0      # no demo strip, no one-click sign-in, no on-screen call player
 COOKIE_SECURE=1      # session cookie only over HTTPS
 API_DOCS=0           # hides /docs and /openapi.json
 EXOTEL_STREAM_TOKEN= # set, so only Exotel can open the call stream
 ```
 
-Then create the first admin with `scripts/create_admin.py`; the admin creates office bearer and leader
+Then create the first admin with `scripts/create_admin.py` (`--one-time` where there is no terminal); the admin creates office bearer and leader
 accounts from the Accounts screen.
 
 ## Releasing a change

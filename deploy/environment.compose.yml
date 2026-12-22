@@ -1,0 +1,63 @@
+# Demo and staging: one Compose project each (paaludar-demo, paaludar-staging), started only through
+# environment.sh. Each has its own Postgres, networks and volumes, and shares nothing with production.
+# No scheduler and no Exotel app run here.
+services:
+  db:
+    image: postgres:17-alpine
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=40"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      APP_DB: ${APP_DB:?}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./environment-db.sh:/docker-entrypoint-initdb.d/10-app.sh:ro
+    networks: [data]
+    healthcheck:
+      # over TCP: the server that runs the first-start scripts listens on its socket only
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d $$APP_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 192m
+    restart: unless-stopped
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  app:
+    image: ${PAALUDAR_IMAGE:?}
+    pull_policy: never   # environment.sh has already pulled it
+    # Listed one by one, so nothing else in the settings file (or a provider key) reaches the app.
+    environment:
+      PAALUDAR_ENV: ${PAALUDAR_ENV:?}
+      PAALUDAR_DEMO: ${PAALUDAR_DEMO:?}
+      COOKIE_SECURE: "1"
+      API_DOCS: "0"
+      DATABASE_URL: postgresql+psycopg://${APP_DB:?}:${APP_DB_PASSWORD:?}@db:5432/${APP_DB:?}
+      UPLOAD_DIR: /app/data/${PAALUDAR_ENV:?}/uploads
+      TTS_CACHE_DIR: /app/data/${PAALUDAR_ENV:?}/tts_cache
+      CALL_AUDIO_DIR: /app/data/${PAALUDAR_ENV:?}/calls
+    depends_on:
+      db: { condition: service_healthy }
+    volumes:
+      - files:/app/data
+    networks: [data, web]
+    ports: ["127.0.0.1:${APP_PORT:?}:8000"]
+    mem_limit: 448m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  data:
+    internal: true
+  web:
+    # No address translation: the proxy on this host reaches the app, the app can't reach the internet.
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+
+volumes:
+  db:
+  files:

@@ -1,7 +1,8 @@
 # CI/CD
 
-`.github/workflows/ci-cd.yml` runs on every push and pull request. On `main` and on `v*` tags it also
-publishes the image and, once enabled, deploys it. `.github/workflows/codeql.yml` adds code scanning.
+`.github/workflows/ci-cd.yml` runs on every pull request and on pushes to `main` and `staging`, which also
+publish the image; `main` and `v*` tags deploy it once that is enabled. Demo and staging are released by
+hand for now ([environments.md](environments.md)). `.github/workflows/codeql.yml` adds code scanning.
 
 | Job | What it checks | Fails when |
 |---|---|---|

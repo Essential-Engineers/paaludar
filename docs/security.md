@@ -48,6 +48,13 @@
   never a payload, so account numbers, UPI ids, payment references and absence reasons stay on the
   server. The whole-order feed is for federation roles; a leader's feed needs her own group's id.
 
+**Environments** (`db.py`, `reset_guard.py`, [environments.md](environments.md))
+- A deployed app does not start with the wrong switches; demo does not start with any provider key set.
+- `seed()` drops every table, so it runs only against a database on a developer's own machine or the demo,
+  where the environment, database, role and upload folder must all be the demo's.
+- Demo and staging have their own Postgres, networks, volumes and passwords, no route to the internet, and
+  a password at the proxy on every path.
+
 **Members' money**
 - A member's PIN is entered on the keypad only: no audio goes to the speech service and the digits are
   never logged. 3 tries per call, locked after 5 in a row until her leader resets it.
