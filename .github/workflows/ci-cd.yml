@@ -1,9 +1,9 @@
-# CI on every push and pull request; on main and on v* tags, also publish the image and deploy it.
+# CI on every pull request and on pushes to main and staging, which also publish the image; main and v* tags deploy.
 #
 #   lint       ─┐
 #   web        ─┤
 #   e2e        ─┤
-#   test       ─┼─> image (build + smoke test) ─> publish (GHCR, main and tags) ─> deploy (production, when enabled)
+#   test       ─┼─> image (build + smoke test) ─> publish (GHCR; main, staging, tags) ─> deploy (production, when enabled)
 #   migrations ─┤
 #   audit      ─┘
 #
@@ -13,7 +13,7 @@ name: CI/CD
 
 on:
   push:
-    branches: [main]
+    branches: [main, staging]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -243,6 +243,12 @@ jobs:
           expect 404 http://127.0.0.1:8000/auth/demo-users   # PAALUDAR_DEMO=0 in the image
           if curl -s http://127.0.0.1:8000/dashboard/ | grep -qi demo || curl -s "http://127.0.0.1:8000$main_js" | grep -qi demo; then
             echo "::error::the production dashboard still carries demo material"; exit 1
+          fi
+          demo_js=$(docker exec app find /app/.venv -path '*/web/app/assets/demo-*.js' -printf '%f')
+          [ -n "$demo_js" ] || { echo "::error::the image has no demo file to check"; exit 1; }
+          expect 404 "http://127.0.0.1:8000/dashboard/assets/$demo_js"
+          if docker exec app python scripts/demo_setup.py > reset.log 2>&1 || ! grep -q "PAALUDAR_ENV=production: this data is never reset" reset.log; then
+            cat reset.log; echo "::error::a production container did not refuse to reset its data"; exit 1
           fi
           expect 404 http://127.0.0.1:8001/dashboard/   # the public app serves only the Exotel endpoints
           expect 200 -X POST http://127.0.0.1:8001/exotel/status
