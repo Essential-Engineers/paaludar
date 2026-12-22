@@ -65,7 +65,7 @@ def read_voice(s: DB, p: Me, federation_id: Annotated[str, Form()], language: An
     data = audio.file.read(MAX_AUDIO + 1)
     if len(data) > MAX_AUDIO:
         raise HTTPException(413, "voice note is too large; keep it under 30 seconds")
-    _guard(s, intake.can_read, federation_id)
+    _guard(s, intake.can_read, federation_id, "voice")
     try:
         transcript = speech.hear(data, language, filename=f"voice{suffix}")
     except speech.SpeechError as e:
@@ -82,7 +82,7 @@ def read_photo(s: DB, p: Me, federation_id: Annotated[str, Form()], photo: Uploa
     suffix = Path(photo.filename or "").suffix.lower()
     if suffix not in PHOTO:
         raise HTTPException(415, "photo must be jpg, png or webp")
-    _guard(s, intake.can_read, federation_id, True)
+    _guard(s, intake.can_read, federation_id, "photo")
     folder = Path(settings.upload_dir) / "intake"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{uuid.uuid4().hex}{suffix}"

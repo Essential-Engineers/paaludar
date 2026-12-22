@@ -1,12 +1,22 @@
 from collections.abc import Iterator
+from typing import Literal
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 
+# Settings that let the app reach a paid or real service.
+REAL_WORLD = ("sarvam_api_key", "exotel_api_key", "exotel_api_token", "exotel_allowed_numbers", "demo_ring_to",
+              "public_base_url", "lyzr_api_key")
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # Where this runs. The image sets "production", so only an explicit setting makes it anything else.
+    # It decides which settings are allowed (below) and whether the data may be reset (reset_guard.py).
+    paaludar_env: Literal["development", "production", "demo", "staging"] = "development"
     database_url: str = "postgresql+psycopg://paaludar:paaludar@127.0.0.1:5442/paaludar"
     upload_dir: str = "data/uploads"
     sarvam_api_key: str = ""
@@ -39,6 +49,24 @@ class Settings(BaseSettings):
     cookie_secure: bool = False  # True behind https in production; plain http in dev and tests
     session_hours: int = 12
     api_docs: bool = True  # /docs and /openapi.json; turn off in production
+
+    @model_validator(mode="after")
+    def _fits_the_environment(self):
+        """A deployed app with the wrong switches does not start."""
+        if self.paaludar_env == "development":
+            return self
+        wrong = []
+        if self.paaludar_demo != (self.paaludar_env == "demo"):
+            wrong.append("PAALUDAR_DEMO must be 1 on demo and 0 everywhere else")
+        if not self.cookie_secure:
+            wrong.append("COOKIE_SECURE must be 1")
+        if self.api_docs:
+            wrong.append("API_DOCS must be 0")
+        if self.paaludar_env == "demo":  # nothing on demo may call, message or bill anyone
+            wrong += [f"{name.upper()} must be empty on demo" for name in REAL_WORLD if getattr(self, name)]
+        if wrong:
+            raise ValueError(f"PAALUDAR_ENV={self.paaludar_env}: " + "; ".join(wrong))
+        return self
 
 
 settings = Settings()

@@ -25,6 +25,7 @@ export interface Extras {
   Bar?: ComponentType<BarProps>;
   SignInExtra?: ComponentType<{ signedIn: (me: Me) => void }>;
   CallButtons?: ComponentType<CallButtonsProps>;
+  sampleOrder?: (day: string) => string; // a purchase order to try, offered beside the paste box
 }
 
 declare global {

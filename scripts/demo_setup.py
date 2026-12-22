@@ -5,6 +5,10 @@ every member's share accepted. Prints the order id for calls and the simulator.
   uv run python scripts/demo_setup.py --stage voting   # also: Hindi group delivered, payout vote open
   uv run python scripts/demo_setup.py --stage voting --groups SIM-SHG-03 SIM-SHG-01   # and a Kannada one
   uv run python scripts/demo_setup.py --stage deciding   # voting, and one approval short of a majority
+  uv run python scripts/demo_setup.py --stage showcase   # deciding, and the other groups' first counts are in
+
+It wipes the database, so it refuses to run anywhere but a developer's machine or the demo
+(src/paaludar/reset_guard.py). The demo runs it with --stage showcase every night (deploy/environment.sh).
 
 With --stage deciding, simulated members (not M02) have heard their statements and approved, one
 short of a majority, so M02's yes on a live statement call approves the payout. Then the federation
@@ -18,7 +22,7 @@ statement calls work: scripts/dial.py statement SIM-SHG-03-M02 <order> --to <pho
 """
 
 import argparse
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -31,6 +35,7 @@ from paaludar.core.payout import Vote
 from paaludar.db import SessionLocal
 from paaludar.models import Payout
 from paaludar.core.money import rupees
+from paaludar.core.schedule import IST
 from paaludar.seed import seed
 
 GROUPS = ("SIM-SHG-01", "SIM-SHG-02", "SIM-SHG-03", "SIM-SHG-04")  # SHG-03 speaks Hindi, the rest Kannada
@@ -70,6 +75,15 @@ def almost_approved(oid: int, g: str) -> None:
     print(f"  {r.approvals} of {r.eligible} approved (simulated); {g}-M02's yes decides it")
 
 
+def first_counts(c: TestClient, oid: int, day: date, but: tuple[str, ...]) -> None:
+    """A first evening's counts from the groups still making, so every home page has today's news."""
+    for a in c.get(f"/orders/{oid}").json()["assignments"]:
+        g, _, m = a["member"].rpartition("-M")
+        if g not in but and a["accepted"] and 2 <= int(m) <= 7:
+            made = min(a["accepted"], 10 + int(m))
+            c.post(f"/orders/{oid}/checkins", json={"member_id": a["member"], "day": day.isoformat(), "made": made})
+
+
 def build(stage: str = "production", groups=("SIM-SHG-03",), today: date | None = None) -> int:
     """Reseed and walk the order to `stage`; returns the order id. Runs the API in-process as a
     trusted principal (each request names its actor) and restores the real guard afterwards."""
@@ -78,7 +92,7 @@ def build(stage: str = "production", groups=("SIM-SHG-03",), today: date | None 
     app.dependency_overrides[guard] = trusted_guard  # in this process only: the script names each actor
     try:
         c = TestClient(app)
-        day = today or date.today()
+        day = today or datetime.now(IST).date()
         oid = c.post("/orders", json={
             "federation_id": "SIM-CLF-01", "buyer": "Simulated Corporate Buyer", "product": "cloth bag",
             "quantity": 10_000, "price_per_piece": rupees(48), "material_per_piece": rupees(18),
@@ -92,11 +106,13 @@ def build(stage: str = "production", groups=("SIM-SHG-03",), today: date | None 
         for a in c.get(f"/orders/{oid}").json()["assignments"]:
             c.post(f"/assignments/{a['id']}/respond", json={"accept": a["proposed"]})
         print(f"order {oid} in production; members accepted their shares")
-        if stage in ("voting", "deciding"):
+        if stage in ("voting", "deciding", "showcase"):
             for g in groups:
                 to_voting(c, oid, g)
-                if stage == "deciding":
+                if stage != "voting":
                     almost_approved(oid, g)
+        if stage == "showcase":
+            first_counts(c, oid, day, tuple(groups))
     finally:
         if before is None:
             app.dependency_overrides.pop(guard, None)
@@ -107,7 +123,7 @@ def build(stage: str = "production", groups=("SIM-SHG-03",), today: date | None 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stage", choices=["production", "voting", "deciding"], default="production")
+    ap.add_argument("--stage", choices=["production", "voting", "deciding", "showcase"], default="production")
     ap.add_argument("--groups", nargs="+", choices=GROUPS, default=["SIM-SHG-03"], help="groups taken to voting")
     args = ap.parse_args()
     build(args.stage, args.groups)

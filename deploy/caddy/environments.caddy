@@ -1,0 +1,31 @@
+# Demo and staging hosts. Add to the server's Caddyfile with:  import /etc/caddy/environments.caddy
+# Both sit behind a password (Caddy's basic_auth) on every path: pages, assets, API and tracking links.
+# Each names file holds lines of "<user> <bcrypt hash>" from `caddy hash-password`; it is never committed.
+(paaludar_gated) {
+	basic_auth {
+		import /etc/caddy/{args[0]}.names
+	}
+	header {
+		X-Robots-Tag "noindex, nofollow"
+		Strict-Transport-Security "max-age=86400"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+	}
+	request_body {
+		max_size 12MB
+	}
+	# no phone provider is connected here
+	@phone path /exotel/*
+	respond @phone 404
+	reverse_proxy 127.0.0.1:{args[1]} {
+		header_up -Authorization
+	}
+}
+
+demo.paaludar.online {
+	import paaludar_gated demo 8100
+}
+
+staging.paaludar.online {
+	import paaludar_gated staging 8200
+}

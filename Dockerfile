@@ -28,7 +28,7 @@ COPY migrations ./migrations
 COPY scripts ./scripts
 RUN mkdir -p /app/data && chown paaludar:paaludar /app/data
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 \
-    PAALUDAR_DEMO=0 COOKIE_SECURE=1 API_DOCS=0
+    PAALUDAR_ENV=production PAALUDAR_DEMO=0 COOKIE_SECURE=1 API_DOCS=0 TZ=Asia/Kolkata
 USER paaludar
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

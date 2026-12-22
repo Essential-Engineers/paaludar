@@ -15,7 +15,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from . import lyzr, trades
+from . import demo_reader, lyzr, trades
 from .core import guard
 from .core.money import rupees
 from .db import settings
@@ -206,12 +206,16 @@ def _check(name: str, raw: dict, source: str, today: date) -> dict:
     return out
 
 
-def can_read(s: Session, federation_id: str, photo: bool = False) -> Federation:
+def can_read(s: Session, federation_id: str, kind: str = "text") -> Federation:
     """Checked before anything is sent out (a voice note costs a transcription)."""
     fed = s.get(Federation, federation_id)
     if fed is None:
         raise WorkflowError("unknown federation")
-    if not settings.lyzr_intake_agent_id or (photo and not settings.lyzr_reader_agent_id):
+    if settings.paaludar_env == "demo":
+        if kind != "text":
+            raise lyzr.LyzrError("the demo reads pasted text only")
+        return fed
+    if not settings.lyzr_intake_agent_id or (kind == "photo" and not settings.lyzr_reader_agent_id):
         raise lyzr.LyzrError("a Lyzr agent id is not set; run scripts/lyzr_agents.py")
     return fed
 
@@ -236,7 +240,9 @@ def read_order(s: Session, federation_id: str, text: str, kind: str, today: date
         raise WorkflowError("the purchase order is empty")
     if len(text) > 20_000:
         raise WorkflowError("the purchase order is too long to read; send the order page only")
-    raw = (agent or lyzr.client()).ask(settings.lyzr_intake_agent_id,
+    simulated = agent is None and settings.paaludar_env == "demo"
+    checker = demo_reader.NAME if simulated else f"lyzr:{AGENT.model}"
+    raw = (agent or (demo_reader.DemoReader() if simulated else lyzr.client())).ask(settings.lyzr_intake_agent_id,
                                        f"Today's date: {today.isoformat()}\n\n<<<\n{text}\n>>>")
     fields = {n: _check(n, raw.get(n) or {}, text, today) for n in REQUIRED + ("overhead_total_rupees",)}
     if fields["buyer"]["value"] and _is_us(fields["buyer"]["value"], fed):
@@ -267,10 +273,10 @@ def read_order(s: Session, federation_id: str, text: str, kind: str, today: date
     if kind == "photo":
         notes = ("The text was copied from the photo by a model: check it against the photo. " + notes).strip()
     record(s, "intake.read", f"federation:{federation_id}", {
-        "kind": kind, "language": language, "source": text, "checker": f"lyzr:{AGENT.model}",
+        "kind": kind, "language": language, "source": text, "checker": checker,
         "fields": {n: {k: f[k] for k in ("value", "quote", "problem")} for n, f in fields.items()},
         "to_check": to_check})
     return {"source": {"kind": kind, "language": language, "text": text}, "fields": fields, "spec": spec,
             "notes": notes, "draft": draft, "to_check": to_check,
-            "ready": not to_check, "checker": f"lyzr:{AGENT.model}",
+            "ready": not to_check, "checker": checker,
             "next": "check every field against the purchase order, fill the ones marked, then POST /orders"}

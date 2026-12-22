@@ -1,9 +1,10 @@
 // A new order: Paaludar reads the buyer's purchase order (pasted text, a voice note or a photo) into
 // a draft, shows where it read each value, and the office bearer checks every field before saving.
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { api, ApiError, post, send } from "./api";
 import { useApp } from "./appContext";
+import { readExtras } from "./extras";
 import { capital, inr, n } from "./format";
 import { Field, useUi } from "./ui";
 
@@ -33,6 +34,7 @@ function Read({ onRead, feds }: { onRead: (fed: string, res: Intake | null, src:
   const [way, setWay] = useState<Way>("text");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
+  const paste = useRef<HTMLTextAreaElement>(null), { sampleOrder } = readExtras();
   const fedOf = (fd: FormData) => String(fd.get("federation_id") ?? feds[0]?.id ?? "");
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -64,7 +66,8 @@ function Read({ onRead, feds }: { onRead: (fed: string, res: Intake | null, src:
       </div>
       <form className="dlg-form" onSubmit={submit} key={way}>
         {feds.length > 1 && <Field label="Federation"><select name="federation_id">{feds.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>}
-        {way === "text" && <Field label="The purchase order, as the buyer sent it"><textarea name="text" rows={12} maxLength={20000} required /></Field>}
+        {way === "text" && <Field label="The purchase order, as the buyer sent it"><textarea ref={paste} name="text" rows={12} maxLength={20000} required /></Field>}
+        {way === "text" && sampleOrder && <div><button className="btn small" type="button" onClick={() => { paste.current!.value = sampleOrder(app.day); }}>Use the sample order</button></div>}
         {way === "voice" && <>
           <Field label="Language"><select name="language"><option value="kn">Kannada</option><option value="hi">Hindi</option><option value="en">English</option></select></Field>
           <Field label="Voice note, 30 seconds at most"><input name="audio" type="file" accept="audio/*,.ogg,.opus,.amr" required /></Field>
