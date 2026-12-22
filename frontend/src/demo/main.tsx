@@ -197,5 +197,23 @@ function RingReal({ m, call, orderId, day, close, onScreen }: { m: LeaderMember;
   );
 }
 
-window.paaludarExtras = { ...window.paaludarExtras, Bar: DemoBar, SignInExtra: DemoAccounts, CallButtons };
+// Read without an AI service by src/paaludar/demo_reader.py, which looks for these labels.
+const sampleOrder = (day: string) => {
+  const due = new Date(new Date(`${day}T00:00:00Z`).getTime() + 28 * 86400000)
+    .toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  return `PURCHASE ORDER (simulated)
+
+Buyer: Simulated Cooperative Stores
+Product: cloth bag
+Quantity: 2,000 pcs
+Price per piece: Rs 52
+Material per piece: Rs 18.50
+Other costs: Rs 6,000
+Delivery by: ${due}
+Size: 14 x 16 inch
+Fabric: unbleached cotton
+Print: one colour logo on the front`;
+};
+
+window.paaludarExtras = { ...window.paaludarExtras, Bar: DemoBar, SignInExtra: DemoAccounts, CallButtons, sampleOrder };
 window.dispatchEvent(new Event(EXTRAS_EVENT));

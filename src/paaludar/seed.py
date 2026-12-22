@@ -9,8 +9,9 @@ import random
 
 from sqlalchemy import select
 
+from . import reset_guard
 from .core import password, pin
-from .db import SessionLocal, init_db
+from .db import SessionLocal, engine, init_db, settings
 from .models import Federation, Group, Member, Role, User
 from .services import record
 
@@ -53,7 +54,9 @@ DEMO_PASSWORD = "paaludar-demo"  # every seeded dashboard account; real accounts
 
 
 def seed() -> None:
+    reset_guard.check(settings, engine)  # drops every table: only on a developer's machine or the demo
     init_db(drop=True)
+    reset_guard.clear_uploads(settings)
     rng = random.Random(8_1)
     sim_pin = pin.hash_pin(SIM_PIN)  # hashed once: PBKDF2 is slow on purpose
     with SessionLocal.begin() as s:
