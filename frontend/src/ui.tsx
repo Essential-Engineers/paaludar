@@ -163,6 +163,6 @@ export function Facts({ rows }: { rows: [ReactNode, ReactNode | null | undefined
   );
 }
 
-export function Chip({ tone, children }: { tone?: "good" | "bad"; children: ReactNode }) {
+export function Chip({ tone, children }: { tone?: "good" | "bad" | "yours"; children: ReactNode }) {
   return <span className={`chip${tone ? " " + tone : ""}`}>{children}</span>;
 }

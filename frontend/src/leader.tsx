@@ -1,11 +1,11 @@
-// The leader's home: what is happening now, news about her members, her group's advance, photos
-// to check, the pay vote, and each member, with a side panel per member.
+// The leader's home: what is happening now beside her group's figures, news about her members, the
+// advance and photos to check, then each member, the ones who need something first. A side panel per member.
 
 import { useState, type ReactNode } from "react";
 import { post, send } from "./api";
 import { useApp } from "./appContext";
 import { capital, LANG, n, names, plural, rs, shortDate } from "./format";
-import { DayHead, Today } from "./layout";
+import { Meter, OrderHead, Steps, Today } from "./layout";
 import { leaderNow, type LeaderAct } from "./tasks";
 import type { LeaderMember, LeaderView, Notice, Statement, TodayItem } from "./types";
 import { Chip, Drawer, Facts, Field, useUi } from "./ui";
@@ -135,35 +135,37 @@ function AdjustFields({ members, total }: { members: LeaderMember[]; total: numb
   );
 }
 
+/** What a member's row says about her work or her pay. */
 function memberLine(v: LeaderView, m: LeaderMember): string {
   const a = m.assignment, st = v.payout?.statements.find((x) => x.member === m.id);
-  if (st) {
-    const vote = st.vote === "approve" ? "approved" : st.vote === "dispute" ? "disputed" : st.heard ? "heard it, not voted" : "not heard yet";
-    const pay = st.payment ? (st.payment.status === "processed" ? ", paid" : st.payment.status === "failed" ? ", payment failed" : `, ${st.payment.status}`) : "";
-    return `${rs(st.share_inr)}, ${vote}${pay}.`;
-  }
+  if (st) return `${rs(st.share_inr)} for ${plural(st.paid_pieces, "piece")}.`;
   if (m.handed_in) return `Handed in ${n(m.handed_in.handed_in)}, ${n(m.handed_in.passed)} passed.`;
   if (!a) return v.stage.stage === "share" ? "No number yet." : "Not in this order.";
-  if (a.status === "proposed") return `Asked for ${n(a.proposed)}, waiting for her yes.`;
+  if (a.status === "proposed") return `Asked for ${n(a.proposed)}.`;
   if (a.status === "declined") return "Declined.";
-  if (v.order.started_on && v.stage.step !== "members") {
-    const bits = [`Made ${n(m.made)} of ${n(a.accepted)}`];
-    if (m.short > 0) bits.push(`${n(m.short)} behind`);
-    if (m.made_today != null) bits.push(`${n(m.made_today)} today`);
-    return bits.join(", ") + ".";
-  }
+  if (v.order.started_on && v.stage.step !== "members") return `Made ${n(m.made)} of ${n(a.accepted)}${m.made_today != null ? `, ${n(m.made_today)} today` : ""}.`;
   return `Agreed to ${n(a.accepted)}.`;
 }
 
-function memberFlags(m: LeaderMember) {
-  const out: { text: string; bad?: boolean }[] = [];
+interface Flag { text: string; tone?: "good" | "bad"; rank: number } // 0 needs the leader, 1 waits on the member, 2 fine
+
+function memberFlags(v: LeaderView, m: LeaderMember): Flag[] {
+  const out: Flag[] = [];
+  const st = v.payout?.statements.find((x) => x.member === m.id), pay = st?.payment?.status;
+  if (pay === "failed") out.push({ text: "Payment failed", tone: "bad", rank: 0 });
+  else if (pay) out.push(pay === "processed" ? { text: "Paid", tone: "good", rank: 2 } : { text: capital(pay), rank: 1 });
+  else if (st?.vote === "dispute") out.push({ text: "Disputed", tone: "bad", rank: 0 });
+  else if (st?.vote === "approve") out.push({ text: "Approved", tone: "good", rank: 2 });
+  else if (st && v.payout!.status !== "draft") out.push({ text: st.heard ? "Heard it, not voted" : "Not heard yet", rank: 1 });
+  if (!st && m.assignment?.status === "proposed") out.push({ text: "Waiting for her yes", rank: 1 });
+  if (!m.handed_in && m.short > 0) out.push({ text: `${n(m.short)} behind`, tone: "bad", rank: 0 });
   const offer = m.calls.find((c) => c.flow === "offer");
-  if (offer) out.push({ text: `Offered ${n(offer.pieces)} extra` });
-  if (m.away) out.push({ text: "Away" });
-  if (m.unreached) out.push({ text: "Not reached", bad: true });
-  if (m.pin_locked) out.push({ text: "PIN locked", bad: true });
-  if (m.account.shared_with.length && !m.account.shared_allowed) out.push({ text: "Shared account", bad: true });
-  if (m.account.proposed) out.push({ text: "New account to confirm" });
+  if (offer) out.push({ text: `Offered ${n(offer.pieces)} extra`, rank: 1 });
+  if (m.away) out.push({ text: "Away", rank: 1 });
+  if (m.unreached) out.push({ text: "Not reached", tone: "bad", rank: 0 });
+  if (m.pin_locked) out.push({ text: "PIN locked", tone: "bad", rank: 0 });
+  if (m.account.shared_with.length && !m.account.shared_allowed) out.push({ text: "Shared account", tone: "bad", rank: 0 });
+  if (m.account.proposed) out.push({ text: "New account to confirm", rank: 1 });
   return out;
 }
 
@@ -171,7 +173,7 @@ const noticeLine = (x: Notice) => x.kind === "away" ? `${x.name} will be away ${
   : x.kind === "behind" ? `${x.name} is ${n(x.short)} pieces behind at her pace.`
   : x.kind === "caught_up" ? `${x.name} has caught up.` : `${x.name} was not reached on ${shortDate(x.day!)}: enter her count for her.`;
 
-export function LeaderHome({ v, today }: { v: LeaderView; today: TodayItem[] | null }) {
+export function LeaderHome({ v, today, picker }: { v: LeaderView; today: TodayItem[] | null; picker: ReactNode }) {
   const app = useApp(), a = useActions(v), now = leaderNow(v), p = v.payout, g = v.group, o = v.order;
   const [open, setOpen] = useState<string | null>(null);
   const member = v.members.find((m) => m.id === open);
@@ -181,24 +183,35 @@ export function LeaderHome({ v, today }: { v: LeaderView; today: TodayItem[] | n
   const adv = v.advance.advance;
   const run = (act: LeaderAct) => ({ share: a.share, adjust: a.adjust, handover: () => a.handover(), prepare: a.prepare, startvote: a.startvote })[act]();
   const left = o.days_left != null ? `, ${plural(o.days_left, "working day")} left` : "";
+  const rows = v.members.map((m) => ({ m, flags: memberFlags(v, m) }))
+    .map((r) => ({ ...r, rank: Math.min(2, ...r.flags.map((f) => f.rank)) })).sort((x, y) => x.rank - y.rank);
+  const sorted = new Set(rows.map((r) => r.rank)).size > 1;
 
   return (
     <div className="home">
-      <div className="home-main">
-        <DayHead day={v.day} line={`${g.name}, ${g.village}. ${capital(o.product)} for ${o.buyer}${g.share ? `: your share is ${plural(g.share, "piece")}` : ""}, due ${shortDate(o.due)}${left}.`} />
+      <OrderHead day={v.day} title={g.name} picker={picker}
+        line={`${capital(o.product)} for ${o.buyer}${g.share ? `: your share is ${plural(g.share, "piece")}` : ""}, due ${shortDate(o.due)}${left}.`} />
+      <Steps steps={v.steps} at={[v.stage.step]} />
 
-        <section className={`now ${now.yours ? "yours" : "theirs"}`} aria-labelledby="now-h">
-          <p className="kick">{now.yours ? "Your turn" : "For now"}</p>
-          <h2 id="now-h">{now.title}</h2>
-          {p && v.stage.stage === "voting" && <p className="now-num">{p.vote.approvals} of {p.vote.eligible} approved, {need(p.vote.eligible)} needed</p>}
-          {now.why && <p className="why">{now.why}</p>}
-          {(now.act || now.second) && (
-            <div className="btns">
-              {now.act && <button className="btn" onClick={() => run(now.act!)}>{now.label}</button>}
-              {now.second && <button className={`btn${now.yours ? " ghost" : ""}`} onClick={() => run(now.second!.act)}>{now.second.label}</button>}
-            </div>
-          )}
-        </section>
+      <div className="cols">
+        <div className="col-main">
+          <section className={`now ${now.yours ? "yours" : "theirs"}`} aria-labelledby="now-h">
+            <p className="kick">{now.yours ? "Your turn" : "For now"}</p>
+            <h2 id="now-h">{now.title}</h2>
+            {p && v.stage.stage === "voting" && (
+              <div className="vote">
+                <Meter part={p.vote.approvals} whole={p.vote.eligible} mark={need(p.vote.eligible)} label="" />
+                <span><b>{p.vote.approvals} of {p.vote.eligible}</b> approved, {need(p.vote.eligible)} needed</span>
+              </div>
+            )}
+            {now.why && <p className="why">{now.why}</p>}
+            {(now.act || now.second) && (
+              <div className="btns">
+                {now.act && <button className="btn" onClick={() => run(now.act!)}>{now.label}</button>}
+                {now.second && <button className={`btn${now.yours ? " ghost" : ""}`} onClick={() => run(now.second!.act)}>{now.second.label}</button>}
+              </div>
+            )}
+          </section>
 
         {v.not_told.length > 0 && (
           <section className="jobs" aria-labelledby="news-h">
@@ -237,55 +250,48 @@ export function LeaderHome({ v, today }: { v: LeaderView; today: TodayItem[] | n
             ))}</div>
           </section>
         )}
+        </div>
 
-        {p && (
-          <section aria-labelledby="pay-h">
-            <h2 id="pay-h" className="section-h">The group's pay</h2>
-            <p style={{ marginTop: 6 }}>{rs(p.inr.received)} for accepted pieces, less material {rs(p.inr.material)} and other costs {rs(p.inr.overhead)}: {rs(p.inr.group_fund)} to the group fund and {rs(p.inr.labour_pool)} shared by members.</p>
-            {p.deductions.length > 0 && <p className="bad">The buyer held back {p.deductions.map((x) => `${rs(x.amount_inr)} (${x.reason})`).join(" and ")}, so these numbers are lower and the vote started again.</p>}
-            {p.status !== "draft" && (
-              <div className="vote">
-                <div className="meter" role="img" aria-label={`${p.vote.approvals} of ${p.vote.eligible} approved, ${need(p.vote.eligible)} needed`}>
-                  <i style={{ width: `${p.vote.eligible ? (p.vote.approvals / p.vote.eligible) * 100 : 0}%` }} />
-                  <b style={{ left: `${p.vote.eligible ? (need(p.vote.eligible) / p.vote.eligible) * 100 : 0}%` }} />
-                </div>
-                <span><b>{p.vote.approvals} of {p.vote.eligible}</b> approved, {need(p.vote.eligible)} needed{p.status === "approved" || p.status === "paid" ? ". Approved." : ""}</span>
-              </div>
-            )}
-          </section>
-        )}
-
-        <Today items={today} day={v.day} />
-
-        <section aria-labelledby="mem-h">
-          <h2 id="mem-h" className="section-h">Members</h2>
-          <p className="soft" style={{ margin: "4px 0 10px" }}>{["vote", "paid"].includes(v.stage.step) ? "Open a member to see her statement, her vote and her payment."
-            : v.stage.step === "making" ? "Open a member to enter her count, record an absence or log a handover." : "Open a member to see her number."}</p>
-          <ul className="members">{v.members.map((m) => (
-            <li key={m.id}>
-              <button onClick={() => setOpen(m.id)} aria-haspopup="dialog">
-                <span className="who-line"><b>{m.name}</b>{m.is_leader && <Chip>You</Chip>}
-                  <span className="soft"> {LANG[m.language] || m.language}{m.calls.some((c) => c.flow !== "checkin") ? ", a call is waiting" : ""}</span></span>
-                <span className="soft">{memberLine(v, m)}</span>
-                {memberFlags(m).length > 0 && <span className="chips">{memberFlags(m).map((f) => <Chip key={f.text} tone={f.bad ? "bad" : undefined}>{f.text}</Chip>)}</span>}
-              </button>
-            </li>
-          ))}</ul>
-        </section>
+        <aside className="col-side" aria-labelledby="group-h">
+          <h2 id="group-h" className="section-h">Your group's order</h2>
+          <p className="big"><b>{n(v.delivery?.accepted ?? made)}</b><span className="soft">{v.delivery ? `of ${n(v.delivery.sent)} pieces accepted by the buyer` : `made of ${n(committed || g.share)} ${committed ? "agreed" : "in your share"}`}</span></p>
+          <Meter part={v.delivery?.accepted ?? made} whole={v.delivery?.sent ?? (committed || g.share)} label="" />
+          {p ? (
+            <ul className="facts">
+              <li><span>For accepted pieces</span><span>{rs(p.inr.received)}</span></li>
+              <li><span>Less material</span><span>{rs(p.inr.material)}</span></li>
+              <li><span>Less other costs</span><span>{rs(p.inr.overhead)}</span></li>
+              <li><span>Less the group fund</span><span>{rs(p.inr.group_fund)}</span></li>
+              <li className="total"><span>Shared by members</span><span>{rs(p.inr.labour_pool)}</span></li>
+              {mine && <li><span>Your own pay, for {plural(mine.paid_pieces, "piece")}</span><span>{rs(mine.share_inr)}</span></li>}
+            </ul>
+          ) : (
+            <ul className="facts">
+              {g.share > 0 && <li><span>Your group's share</span><span>{n(g.share)}</span></li>}
+              {v.members.some((m) => m.assignment) && <li><span>Members who said yes</span><span>{agreed.length} of {v.members.length}</span></li>}
+            </ul>
+          )}
+          {!!p?.deductions.length && <p className="bad">The buyer held back {p.deductions.map((x) => `${rs(x.amount_inr)} (${x.reason})`).join(" and ")}, so these numbers are lower and the vote started again.</p>}
+        </aside>
       </div>
 
-      <aside className="home-side" aria-labelledby="group-h">
-        <h2 id="group-h" className="section-h">Your group's order</h2>
-        <p className="big"><b>{n(v.delivery?.accepted ?? made)}</b><span className="soft">{v.delivery ? `of ${n(v.delivery.sent)} accepted by the buyer` : `made of ${n(committed || g.share)} ${committed ? "agreed" : "in your share"}`}</span></p>
-        <ul className="facts">
-          {g.share > 0 && <li><span>Your group's share</span><span>{n(g.share)}</span></li>}
-          {v.members.some((m) => m.assignment) && <li><span>Members who said yes</span><span>{agreed.length} of {v.members.length}</span></li>}
-          {p && <li><span>Shared by members</span><span>{rs(p.inr.labour_pool)}</span></li>}
-          {p && <li><span>To the group fund</span><span>{rs(p.inr.group_fund)}</span></li>}
-          {mine && <li><span>Your own pay, for {n(mine.paid_pieces)} pieces</span><span>{rs(mine.share_inr)}</span></li>}
-          <li><span>Due date</span><span>{shortDate(o.due)}</span></li>
-        </ul>
-      </aside>
+      <section aria-labelledby="mem-h">
+        <h2 id="mem-h" className="section-h">Members</h2>
+        <p className="soft">{["vote", "paid"].includes(v.stage.step) ? "Open a member to see her statement, her vote and her payment."
+          : v.stage.step === "making" ? "Open a member to enter her count, record an absence or log a handover." : "Open a member to see her number."}
+          {sorted && " Members who still need something come first."}</p>
+        <ul className="lanes people">{rows.map(({ m, flags }) => (
+          <li key={m.id}>
+            <button onClick={() => setOpen(m.id)} aria-haspopup="dialog">
+              <span className="lane-name"><b>{m.name}</b> {m.is_leader && <><Chip>You</Chip> </>}<span className="soft">{LANG[m.language] || m.language}</span></span>{" "}
+              <span>{memberLine(v, m)}</span>{" "}
+              <span className="chips">{flags.map((f) => <Chip key={f.text} tone={f.tone}>{f.text}</Chip>)}</span>
+            </button>
+          </li>
+        ))}</ul>
+      </section>
+
+      <Today items={today} day={v.day} />
 
       {member && <MemberDrawer v={v} m={member} a={a} close={() => setOpen(null)} />}
     </div>

@@ -18,7 +18,7 @@ const PLAY: Record<string, string> = { offer: "Play her offer", accept: "Play he
 const CALL_STATUS: Record<string, string> = { dialled: "Ringing her phone", ringing: "Ringing her phone", "in-progress": "On the call", completed: "Call ended",
   busy: "Her phone was busy", "no-answer": "She didn't pick up", failed: "The call didn't go through", canceled: "Call ended" };
 
-const bar: CSSProperties = { background: "#17171c", color: "#ffffff", fontSize: 15, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 20px", padding: "8px 24px" };
+const bar: CSSProperties = { background: "#17171c", color: "#ffffff", fontSize: 15, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 16px", padding: "6px 16px" };
 const control: CSSProperties = { font: "inherit", minHeight: 40, padding: "4px 10px", borderRadius: 10, border: "2px solid #ffffff", background: "#17171c", color: "#ffffff" };
 const said: CSSProperties = { listStyle: "none", margin: 0, padding: 12, maxHeight: 280, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8, background: "#f0f0f3", borderRadius: 14 };
 const line = (her: boolean): CSSProperties => ({ alignSelf: her ? "flex-end" : "flex-start", maxWidth: "85%", padding: "8px 12px", borderRadius: 12,
@@ -46,8 +46,8 @@ function DemoBar({ me, day, setDay, signedIn }: BarProps) {
   return (
     <div style={bar} role="region" aria-label="Demo controls">
       <strong>Demo</strong>
-      <label style={{ display: "flex", alignItems: "center", gap: 8 }}>Signed in as
-        <select style={control} value={me?.user.id ?? ""} onChange={(e) => pick(Number(e.target.value))}>
+      <label style={{ display: "flex", alignItems: "center", gap: 8, flex: "0 1 auto", minWidth: 0 }}><span style={{ whiteSpace: "nowrap" }}>Signed in as</span>
+        <select style={{ ...control, minWidth: 0, flex: "1 1 auto" }} value={me?.user.id ?? ""} onChange={(e) => pick(Number(e.target.value))}>
           {!me && <option value="">Choose an account</option>}
           {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>
@@ -55,7 +55,7 @@ function DemoBar({ me, day, setDay, signedIn }: BarProps) {
       <label style={{ display: "flex", alignItems: "center", gap: 8 }}>Day
         <input style={control} type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
       </label>
-      <span style={{ marginLeft: "auto", opacity: 0.85 }}>Simulated data. The call player answers as the member: never use it for real members.</span>
+      <span style={{ marginLeft: "auto", opacity: 0.85 }}>Simulated data. Never use the call player for real members.</span>
       {error && <span role="alert">{error}</span>}
     </div>
   );

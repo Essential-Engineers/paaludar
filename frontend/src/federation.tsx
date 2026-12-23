@@ -1,19 +1,19 @@
-// The office bearer's order home: planning (cost, split, approve), then the day's jobs, each
-// group's state, the order's tools, and a side panel per group.
+// The office bearer's order home, in the order she needs it: where the order is, her next job and the
+// main figures, each group's progress, then what happened and the order's tools. A side panel per group.
 
 import { useEffect, useState, type ReactNode } from "react";
 import { api, post, send } from "./api";
 import { useApp } from "./appContext";
 import { capital, inr, n, names, plural, RUPEES, rs, rupeeValue, shortDate, toPaise } from "./format";
-import { DayHead, Today } from "./layout";
-import { federationJobs, groupLine, sharedSets, type Job } from "./tasks";
+import { Meter, OrderHead, Steps, Today } from "./layout";
+import { federationJobs, groupLine, groupProgress, groupsByNeed, sharedSets, type Job } from "./tasks";
 import type { FedGroup, FederationView, Quote, SharedAccount, TodayItem } from "./types";
 import { Chip, Drawer, Facts, Field, useUi } from "./ui";
 
 function dueLine(o: FederationView["order"]) {
   const left = o.days_left;
-  const when = left == null ? `due ${shortDate(o.due)}` : left > 1 ? `${left} working days left` : left === 1 ? "one working day left" : "no working days left";
-  return `${capital(o.product)} for ${o.buyer}: ${plural(o.quantity, "piece")} at ${rs(o.price_inr)}, ${when}.`;
+  const when = left == null ? "" : left > 1 ? `, ${left} working days left` : left === 1 ? ", one working day left" : ", no working days left";
+  return `${plural(o.quantity, "piece")} at ${rs(o.price_inr)}, due ${shortDate(o.due)}${when}.`;
 }
 
 /** Every change the office bearer can make on this screen. */
@@ -153,7 +153,7 @@ function runJob(a: Actions, j: Job) {
   }
 }
 
-export function FederationHome({ v, today }: { v: FederationView; today: TodayItem[] | null }) {
+export function FederationHome({ v, today, picker }: { v: FederationView; today: TodayItem[] | null; picker: ReactNode }) {
   const app = useApp(), a = useActions(v), o = v.order, f = v.fulfilment, ro = app.readOnly;
   const [open, setOpen] = useState<string | null>(null);
   const jobs = ro || v.stage ? [] : federationJobs(v);
@@ -163,74 +163,101 @@ export function FederationHome({ v, today }: { v: FederationView; today: TodayIt
   const group = v.groups.find((g) => g.id === open);
   const calls = Object.values(v.calls_tonight).reduce((x, y) => x + y, 0);
   const ob = app.me.user.role === "office_bearer";
+  const marks = [v.groups.some((g) => g.stage.stage === "making" && g.short > 0) && "where the group should be by now",
+    v.groups.some((g) => ["voting", "release"].includes(g.stage.stage)) && "votes needed"].filter(Boolean) as string[];
+  const planShown = !v.stage && f.outstanding > 0 && o.status !== "partial";
 
   return (
     <div className="home">
-      <div className="home-main">
-        <DayHead day={v.day} line={dueLine(o)} />
+      <OrderHead day={v.day} title={`${capital(o.product)} for ${o.buyer}`} line={dueLine(o)} picker={picker} />
+      <Steps steps={v.steps} at={v.stage ? [v.stage.step] : v.groups.map((g) => g.stage.step)} count={!v.stage} />
 
-        {v.stage && <Planning v={v} a={a} ro={ro} />}
+      <div className="cols">
+        <div className="col-main">
+          {v.stage && <Planning v={v} a={a} ro={ro} />}
 
-        {!v.stage && (first ? (
-          <section className="now yours" aria-labelledby="now-h">
-            <p className="kick">Waiting on you</p>
-            <h2 id="now-h">{first.what}</h2>
-            {first.why && <p className="why">{first.why}</p>}
-            <div className="btns"><button className="btn" onClick={() => runJob(a, first)}>{first.label}</button></div>
-          </section>
-        ) : (
-          <section className="now theirs" aria-labelledby="now-h">
-            <p className="kick">{ro ? "Read only" : "Nothing is waiting on you"}</p>
-            <h2 id="now-h">{o.status === "partial" ? `The groups are done, ${plural(f.outstanding, "piece")} short.`
-              : !f.outstanding ? "The buyer has accepted the whole order." : "The groups are at work."}</h2>
-            <p className="why">{ro ? "You can see everything here; the federation's office bearers make the changes."
-              : o.status === "partial" ? "Agree with the buyer how to handle the rest. Group payouts go ahead for accepted work." : "Open a group for its details."}</p>
-          </section>
-        ))}
+          {!v.stage && (first ? (
+            <section className="now yours" aria-labelledby="now-h">
+              <p className="kick">Waiting on you</p>
+              <h2 id="now-h">{first.what}</h2>
+              {first.why && <p className="why">{first.why}</p>}
+              <div className="btns"><button className="btn" onClick={() => runJob(a, first)}>{first.label}</button></div>
+            </section>
+          ) : (
+            <section className="now theirs" aria-labelledby="now-h">
+              <p className="kick">{ro ? "Read only" : "Nothing is waiting on you"}</p>
+              <h2 id="now-h">{o.status === "partial" ? `The groups are done, ${plural(f.outstanding, "piece")} short.`
+                : !f.outstanding ? "The buyer has accepted the whole order." : "The groups are at work."}</h2>
+              <p className="why">{ro ? "You can see everything here; the federation's office bearers make the changes."
+                : o.status === "partial" ? "Agree with the buyer how to handle the rest. Group payouts go ahead for accepted work." : "Open a group for its details."}</p>
+            </section>
+          ))}
 
-        {rest.length > 0 && (
-          <section className="jobs" aria-labelledby="also-h">
-            <h2 id="also-h" className="section-h">Also for you</h2>
-            {rest.map((j, i) => (
-              <div className="job" key={i}>
-                <span className="what"><b>{j.what}</b>{j.why && <span>{j.why}</span>}</span>
-                <button className="btn small" onClick={() => runJob(a, j)}>{j.label}</button>
-              </div>
-            ))}
-          </section>
-        )}
+          {rest.length > 0 && (
+            <section className="jobs" aria-labelledby="also-h">
+              <h2 id="also-h" className="section-h">Also for you</h2>
+              {rest.map((j, i) => (
+                <div className="job" key={i}>
+                  <span className="what"><b>{j.what}</b>{j.why && <span>{j.why}</span>}</span>
+                  <button className="btn small" onClick={() => runJob(a, j)}>{j.label}</button>
+                </div>
+              ))}
+            </section>
+          )}
+        </div>
 
-        <Today items={today} day={v.day} />
+        <aside className="col-side" aria-labelledby="order-h">
+          <h2 id="order-h" className="section-h">The order so far</h2>
+          <p className="big"><b>{n(f.accepted)}</b><span className="soft">of {plural(o.quantity, "piece")} accepted by the buyer</span></p>
+          <Meter part={f.accepted} whole={o.quantity} label={`${Math.round(accepted)} percent accepted`} />
+          <ul className="facts">
+            {f.assigned > 0 && <li><span>With groups, being made</span><span>{n(f.assigned)}</span></li>}
+            {f.uncovered > 0 && !v.stage && <li><span>Without a group yet</span><span>{n(f.uncovered)}</span></li>}
+            {owed > 0 ? <li><span>Buyer owes for accepted pieces</span><span>{inr(owed)}</span></li> : <li><span>Buyer has paid</span><span>{inr(v.buyer.paid)}</span></li>}
+          </ul>
+          <details className="more">
+            <summary>All figures</summary>
+            <ul className="facts">
+              {f.sent > 0 && <li><span>Sent to the buyer</span><span>{n(f.sent)}</span></li>}
+              {f.rejected > 0 && <li><span>Rejected by the buyer</span><span>{n(f.rejected)}</span></li>}
+              {o.reserve > 0 && <li><span>Held in reserve</span><span>{n(f.reserve)}</span></li>}
+              {owed > 0 && <li><span>Buyer has paid</span><span>{inr(v.buyer.paid)}</span></li>}
+              <li><span>Order value</span><span>{inr(o.value)}</span></li>
+              {o.trade_label && <li><span>Made by members in</span><span>{o.trade_label}</span></li>}
+            </ul>
+          </details>
+        </aside>
+      </div>
 
-        {!v.stage && f.outstanding > 0 && o.status !== "partial" && (
-          <section aria-labelledby="plan-h" className="plan">
-            <h2 id="plan-h" className="section-h">Delivery plan</h2>
-            <p>{n(f.assigned)} pieces are with groups, waiting for a receipt. {f.uncovered ? `${n(f.uncovered)} still need a group.` : "Every piece has a group."}
-              {v.reserve_plan.pending ? ` Members are considering offers for ${n(v.reserve_plan.pending)} reserve pieces.` : ""}
-              {!v.reserve_plan.offers.length && !v.reserve_plan.pending && f.reserve ? " Offers need members ahead of schedule, with time left to make and check the pieces." : ""}</p>
-            {ob && v.reserve_plan.pending > 0 && <div className="btns"><button className="btn small" onClick={a.withdraw}>Withdraw unanswered offers</button></div>}
-          </section>
-        )}
-
-        {!v.stage && v.groups.length > 0 && (
-          <section aria-labelledby="groups-h">
-            <h2 id="groups-h" className="section-h" style={{ marginBottom: 12 }}>Where each group stands</h2>
-            <ol className="story">
-              {v.groups.map((g) => (
+      {!v.stage && v.groups.length > 0 && (
+        <section aria-labelledby="groups-h">
+          <h2 id="groups-h" className="section-h">Where each group stands</h2>
+          {planShown && <p className="soft">{n(f.assigned)} pieces are with groups, waiting for a receipt. {f.uncovered ? `${n(f.uncovered)} still need a group.` : "Every piece has a group."}
+            {v.reserve_plan.pending ? ` Members are considering offers for ${n(v.reserve_plan.pending)} reserve pieces.` : ""}
+            {!v.reserve_plan.offers.length && !v.reserve_plan.pending && f.reserve ? " Offers need members ahead of schedule, with time left to make and check the pieces." : ""}</p>}
+          <ul className="lanes">
+            {groupsByNeed(v.groups).map((g) => {
+              const p = groupProgress(g);
+              return (
                 <li key={g.id}>
-                  <span className="rail" aria-hidden="true"><span className={`dot${g.stage.who === "federation" ? " open" : ""}`} /><span className="line" /></span>
-                  <button className="story-btn" onClick={() => setOpen(g.id)} aria-haspopup="dialog">
-                    <b>{g.name}, {g.village}.</b> {groupLine(g)}
-                    {g.stage.who === "federation" && <span className="yours-tag">Your turn</span>}
+                  <button onClick={() => setOpen(g.id)} aria-haspopup="dialog">
+                    <span className="lane-name"><b>{g.name}</b> <span className="soft">{g.village}</span></span>{" "}
+                    <span className="lane-bar"><Meter part={p.part} whole={p.whole} mark={p.mark} label="" /><span>{p.text}</span></span>{" "}
+                    <Chip tone={p.tone === "yours" && ro ? undefined : p.tone}>{p.status}</Chip>
                   </button>
                 </li>
-              ))}
-            </ol>
-          </section>
-        )}
+              );
+            })}
+          </ul>
+          {marks.length > 0 && <p className="key soft"><i aria-hidden="true" />{capital(marks.join(", or "))}</p>}
+          {planShown && ob && v.reserve_plan.pending > 0 && <div className="btns"><button className="btn small" onClick={a.withdraw}>Withdraw unanswered offers</button></div>}
+        </section>
+      )}
 
-        <section aria-labelledby="tools-h">
-          <h2 id="tools-h" className="section-h" style={{ marginBottom: 8 }}>Order tools</h2>
+      <div className="cols">
+        <div className="col-main"><Today items={today} day={v.day} /></div>
+        <section className="col-side" aria-labelledby="tools-h">
+          <h2 id="tools-h" className="section-h">Order tools</h2>
           <ul className="tools">
             <li><button onClick={a.pay} disabled={ro}><b>Buyer's payments</b><span>{plural(v.buyer.payments.length, "payment")} recorded, {rs(v.buyer.paid_inr)}</span></button></li>
             <li><button onClick={a.sample} disabled={ro}><b>Buyer's sample</b><span>{o.has_sample ? "Uploaded" : "Not uploaded yet"}</span></button></li>
@@ -240,24 +267,6 @@ export function FederationHome({ v, today }: { v: FederationView; today: TodayIt
           </ul>
         </section>
       </div>
-
-      <aside className="home-side" aria-labelledby="order-h">
-        <h2 id="order-h" className="section-h">The order so far</h2>
-        <p className="big"><b>{n(f.accepted)}</b><span className="soft">of {plural(o.quantity, "piece")} accepted by the buyer</span></p>
-        <div className="meter" role="img" aria-label={`${Math.round(accepted)} percent accepted`}><i style={{ width: `${accepted}%` }} /></div>
-        <ul className="facts">
-          {f.sent > 0 && <li><span>Sent to the buyer</span><span>{n(f.sent)}</span></li>}
-          {f.rejected > 0 && <li><span>Rejected by the buyer</span><span>{n(f.rejected)}</span></li>}
-          {f.assigned > 0 && <li><span>With groups, being made</span><span>{n(f.assigned)}</span></li>}
-          {f.uncovered > 0 && !v.stage && <li><span>Without a group yet</span><span>{n(f.uncovered)}</span></li>}
-          {o.reserve > 0 && <li><span>Held in reserve</span><span>{n(f.reserve)}</span></li>}
-          <li><span>Buyer has paid</span><span>{inr(v.buyer.paid)}</span></li>
-          {owed > 0 && <li><span>Due for accepted pieces</span><span>{inr(owed)}</span></li>}
-          <li><span>Order value</span><span>{inr(o.value)}</span></li>
-          <li><span>Due date</span><span>{shortDate(o.due)}</span></li>
-          {o.trade_label && <li><span>Made by members in</span><span>{o.trade_label}</span></li>}
-        </ul>
-      </aside>
 
       {group && <GroupDrawer g={group} a={a} ro={ro} close={() => setOpen(null)} />}
     </div>

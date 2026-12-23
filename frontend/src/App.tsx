@@ -60,10 +60,14 @@ export function App() {
   );
 }
 
+function Mark() {
+  return <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="4.5" aria-hidden="true"><path d="M4 30V13a10 10 0 1 1 10 10H1M12 31V13a2 2 0 1 1 2 2H0" /></svg>;
+}
+
 function Top({ children }: { children?: ReactNode }) {
   return (
     <header className="top">
-      <div className="top-in"><a className="brand" href="/">Paaludar</a>{children}</div>
+      <div className="top-in"><a className="brand" href="/"><Mark />Paaludar</a>{children}</div>
     </header>
   );
 }
@@ -127,6 +131,7 @@ function SignedIn({ me, day, version, extras, signOut }: { me: Me; day: string; 
     ...(role === "admin" || role === "office_bearer" ? [["Accounts", () => setPage("accounts"), page === "accounts"] as NavItem] : []),
     ...(!isLeader ? [["Check the record", () => ui.sheet("Check the record", "Every entry in Paaludar's record, checked again now.", <RecordCheck />), false] as NavItem] : []),
   ];
+  const picker = order && <Picker orderId={order.id} groupId={group} setGroup={isLeader ? setGroupId : undefined} />;
   const shown = view && view.v.order.id === order?.id ? view : null;
 
   return (
@@ -147,9 +152,8 @@ function SignedIn({ me, day, version, extras, signOut }: { me: Me; day: string; 
             {page === "home" && <>
               {(!order || (isLeader && !group)) && <NoOrder role={role} go={setPage} />}
               {order && (!isLeader || group) && <>
-                <Picker orderId={order.id} groupId={group} setGroup={isLeader ? setGroupId : undefined} />
-                {shown?.kind === "federation" && <FederationHome v={shown.v} today={today} />}
-                {shown?.kind === "leader" && <LeaderHome v={shown.v} today={today} />}
+                {shown?.kind === "federation" && <FederationHome key={order.id} v={shown.v} today={today} picker={picker} />}
+                {shown?.kind === "leader" && <LeaderHome key={`${order.id} ${group}`} v={shown.v} today={today} picker={picker} />}
                 {!shown && <p className="empty soft">Loading</p>}
               </>}
             </>}

@@ -41,7 +41,13 @@ test("landing page leads to sign-in and signing out ends the admin session", asy
 test("a viewer can inspect the timeline but cannot manage orders or payments", async ({ page }) => {
   await signIn(page, "viewer");
   const timeline = page.getByRole("region", { name: "What happened today" });
+  await expect(timeline.getByRole("listitem")).toHaveCount(5);
+  await button(page, /^Show all/).click();
   await expect(timeline).toContainText("The federation approved the split across groups");
+  await expect(page.getByRole("list", { name: "Where the order is" }).getByRole("listitem").filter({ hasText: "Making" })).toHaveAttribute("aria-current", "step");
+  await button(page, /^Sri Lakshmi SHG .* made/).click();
+  await expect(page.getByRole("complementary", { name: "Sri Lakshmi SHG" })).toBeVisible();
+  await button(page, "Close").click();
   await expect(button(page, /^Buyer's payments/)).toBeDisabled();
   await expect(button(page, /^Buyer's tracking link/)).toHaveCount(0);
   await expect(button(page, "New order")).toHaveCount(0);
@@ -132,5 +138,5 @@ test("an office bearer creates, costs and approves an order with a ten percent r
   await expect(split).toContainText("Kept back in reserve: 100 pieces");
   await button(page, "Approve split").click();
   await expect(page.getByRole("region", { name: "What happened today" })).toContainText("The federation approved the split");
-  await expect(page.getByRole("region", { name: "Delivery plan" })).toContainText("900 pieces are with groups");
+  await expect(page.getByRole("region", { name: "Where each group stands" })).toContainText("900 pieces are with groups");
 });
