@@ -24,6 +24,7 @@ class MemberProgress:
     days_reported: int
     prior_rate: int
     days_out: int = 0  # reported absence within the remaining days
+    elsewhere: int = 0  # pieces she owes other orders in the same days; she is offered no work on top of them
 
 
 @dataclass(frozen=True)
@@ -68,8 +69,8 @@ def plan_moves(members: list[MemberProgress], days_left: int) -> MovePlan:
         threshold = max(p.committed * MIN_MOVE_BP // BP, MIN_MOVE_PIECES)
         if gap >= threshold:
             plan.short[p.member_id] = gap
-        elif gap < 0 and p.days_out == 0:
-            spare[p.member_id] = -gap * SPARE_TRUST_BP // BP
+        elif gap + p.elsewhere < 0 and p.days_out == 0:
+            spare[p.member_id] = -(gap + p.elsewhere) * SPARE_TRUST_BP // BP
     # Fill whoever has the most room first: each move is a phone call, so fewer is better.
     for giver, gap in plan.short.items():
         for taker in sorted(spare, key=lambda k: (-spare[k], k)):

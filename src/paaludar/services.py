@@ -10,12 +10,14 @@ from statistics import median
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
-from . import trades
+from . import trades, workload
 from .core import allocation, capacity, costing, ledger
+from .core.money import BP
 from .models import (
     Assignment,
     AssignmentStatus,
     Event,
+    Federation,
     Group,
     GroupShare,
     Member,
@@ -79,10 +81,29 @@ def makers(g: Group, trade: str) -> list[Member]:
     return [m for m in g.members if works_on(m, trade)]
 
 
-def group_cap(g: Group, days: int, trade: str = "tailoring") -> int:
-    bottleneck = None if g.checks_per_day is None else g.checks_per_day * days
-    gc = capacity.GroupCapacity(g.id, tuple(member_cap(m, days) for m in makers(g, trade)), g.pass_rate_bp, bottleneck)
-    return capacity.group_pieces(gc)
+def member_owed(m: Member, days: int, busy: workload.Busy | None) -> int:
+    """Pieces she must make in these days for orders she already accepted."""
+    if busy is None:
+        return 0
+    return capacity.owed_by(days, member_rate(m) * m.reliability_bp, busy.members.get(m.id, []))
+
+
+def member_room(m: Member, days: int, busy: workload.Busy | None = None) -> int:
+    return max(capacity.member_pieces(member_cap(m, days)) - member_owed(m, days, busy), 0)
+
+
+def group_cap(g: Group, days: int, trade: str = "tailoring", busy: workload.Busy | None = None) -> int:
+    """Good pieces the group can add in these days, after the work it already owes on other orders."""
+    pieces = sum(member_room(m, days, busy) for m in makers(g, trade)) * g.pass_rate_bp // BP
+    unsplit = busy.groups.get(g.id, []) if busy else []
+    if unsplit:  # approved for the group, not yet split among members
+        rate = sum(member_rate(m) * m.reliability_bp // BP for m in makers(g, trade)) * g.pass_rate_bp
+        pieces -= capacity.owed_by(days, rate, unsplit)
+    if g.checks_per_day is not None:
+        waiting = unsplit + [x for m in g.members for x in (busy.members.get(m.id, []) if busy else [])]
+        checks = g.checks_per_day * days - capacity.owed_by(days, g.checks_per_day * BP, waiting)
+        pieces = min(pieces, checks)
+    return max(pieces, 0)
 
 
 # ---- costing ----
@@ -119,10 +140,13 @@ def propose_group_split(s: Session, order: Order, today: date | None = None) -> 
     left_out = [g for g in every if not makers(g, order.trade)]
     if not groups:
         raise WorkflowError(f"no group in this federation has an active member who does {trades.label(order.trade).lower()}")
-    inputs = [allocation.GroupInput(g.id, group_cap(g, days, order.trade), g.delivered_orders < NEW_GROUP_ORDERS)
+    busy = workload.busy(s, order.federation_id, today, besides=order.id)
+    inputs = [allocation.GroupInput(g.id, group_cap(g, days, order.trade, busy), g.delivered_orders < NEW_GROUP_ORDERS)
               for g in groups]
     split = allocation.split_order(order.quantity, inputs)
     split.notes += [f"{g.name} left out: no active member does {trades.label(order.trade).lower()}" for g in left_out]
+    split.notes += [f"{g.name} is also working on order {', '.join(map(str, sorted(busy.orders[g.id])))}: that work is counted first"
+                    for g in groups if g.id in busy.orders]
     for gs in list(order.shares):
         s.delete(gs)
     s.flush()
@@ -143,6 +167,14 @@ def propose_group_split(s: Session, order: Order, today: date | None = None) -> 
 def approve_group_split(s: Session, order: Order, approver: str) -> None:
     if order.status != OrderStatus.SPLIT_PROPOSED:
         raise WorkflowError(f"order is {order.status}; nothing to approve")
+    # Two orders may be proposed against the same free days. The first approval takes them.
+    s.scalars(select(Federation).where(Federation.id == order.federation_id).with_for_update()).one()
+    proposed = s.scalar(select(func.max(Event.seq)).where(
+        Event.kind == "order.split_proposed", Event.payload["order"].as_integer() == order.id)) or 0
+    mine = {gs.group_id for gs in order.shares if gs.proposed}
+    for e in s.scalars(select(Event).where(Event.kind == "order.split_approved", Event.seq > proposed)):
+        if e.payload["order"] != order.id and mine & {g for g, n in e.payload["shares"].items() if n}:
+            raise WorkflowError(f"order {e.payload['order']} has since taken some of these groups' time; propose the split again")
     for gs in order.shares:
         gs.approved_by = approver
     order.status = OrderStatus.SPLIT_APPROVED
@@ -166,7 +198,8 @@ def propose_member_split(s: Session, order: Order, group_id: str, leader: str, t
     if answered:
         raise WorkflowError(f"{len(answered)} members have answered; change numbers by moving work instead")
     days = days_free(order, today)
-    caps = {m.id: capacity.member_pieces(member_cap(m, days)) for m in makers(group, order.trade)}
+    busy = workload.busy(s, order.federation_id, today, besides=order.id)
+    caps = {m.id: member_room(m, days, busy) for m in makers(group, order.trade)}
     # Members make extra to cover the group's expected rejects.
     target = -(-share.proposed * 10_000 // group.pass_rate_bp)
     shares, unplaced = allocation.capped_split(target, caps)

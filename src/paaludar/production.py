@@ -1,5 +1,6 @@
 """Week 2 workflow: daily check-ins, absences, moving work, photo quality checks."""
 
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Protocol
@@ -7,7 +8,7 @@ from typing import Protocol
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import fulfilment
+from . import fulfilment, workload
 from .core import progress
 from .models import (
     Absence,
@@ -22,7 +23,7 @@ from .models import (
     Transfer,
     TransferStatus,
 )
-from .services import PACKING_DAYS, WorkflowError, lock_order, member_rate, record
+from .services import PACKING_DAYS, WorkflowError, lock_order, member_owed, member_rate, record
 
 
 def last_work_day(order: Order) -> date:
@@ -152,8 +153,9 @@ def propose_moves(s: Session, order: Order, today: date) -> list[Transfer]:
     days_left = max((last_work_day(order) - today).days, 0)
     created = []
     handed = handed_in(s, order)
+    busy = workload.busy(s, order.federation_id, today, besides=order.id)
     for group_id, members in member_progress(s, order, today).items():
-        plan = progress.plan_moves([p for m, p in members if m.id not in handed and m.id not in reserved], days_left)
+        plan = progress.plan_moves([replace(p, elsewhere=member_owed(m, days_left + 1, busy)) for m, p in members if m.id not in handed and m.id not in reserved], days_left)
         for mv in plan.moves:
             t = Transfer(order_id=order.id, from_member=mv.from_member, to_member=mv.to_member,
                          pieces=mv.pieces, proposed_on=today)
