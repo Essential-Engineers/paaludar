@@ -7,107 +7,139 @@
 <meta name="description" content="Paaludar helps a federation of women's self-help groups take a bulk order, split it fairly between groups and members, follow the work with a short phone call, and pay each woman after her group approves.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Sans+Kannada:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&family=Noto+Sans+Kannada:wght@400;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
+/* The dashboard's Daybook look (frontend/src/styles.css): white ground, near-black ink, one rani pink, turmeric tint. */
 :root {
-  --paper:#faf6ee; --ink:#352719; --clay:#a0371b; --line:#dbd0be; --sand:#f1e8da;
-  --serif:Georgia,"Times New Roman",serif;
+  --ink:#17171c; --soft:#55565f; --line:#e6e6ea; --well:#f0f0f3; --rani:#c2185b; --rani-ink:#a3134b; --turmeric:#fff4d1;
+  --font:"Atkinson Hyperlegible Next",system-ui,-apple-system,"Segoe UI",sans-serif;
 }
 * { box-sizing:border-box }
-body { margin:0; font:16px/1.6 -apple-system,BlinkMacSystemFont,Arial,"Noto Sans Kannada","Noto Sans Devanagari",sans-serif; color:var(--ink); background:var(--paper) }
-.wrap { width:min(89%,72rem); margin:auto }
-.bar { border-bottom:1px solid var(--line) }
-.bar .wrap,nav,.mark,.languages,.foot .wrap,.close .wrap { display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap }
-.bar .wrap { padding:1rem 0 }
-a { color:var(--clay); text-underline-offset:5px }
-nav { gap:clamp(1rem,3vw,3rem) }
-nav a,.mark,.btn { text-decoration:none; color:inherit; font-size:.92rem }
-nav a:hover { text-decoration:underline }
-.mark { font:30px var(--serif); letter-spacing:-1px; gap:9px }
-.mark svg { width:29px; color:var(--clay) }
-.btn { display:inline-block; border:1px solid var(--clay); color:var(--clay); padding:.62rem 1.4rem; font-weight:500 }
-.primary,.btn:hover { background:var(--clay); color:white; text-decoration:none }
-.primary { padding:.9rem 1.6rem; font-size:1rem }
-.primary:hover { background:#762810 }
-.hero { display:grid; grid-template-columns:1fr 1fr; gap:7%; align-items:center; padding:clamp(3rem,6vw,6rem) 0 }
-.label,.steps li:before { color:var(--clay); font:500 .76rem/1.5 ui-monospace,monospace; text-transform:uppercase; letter-spacing:.12em }
-h1,h2,h3 { font:normal clamp(2.4rem,4.6vw,4rem)/1.08 var(--serif); letter-spacing:-.045em; margin:0 }
-h1 { font-size:clamp(3.5rem,7.55vw,6.45rem); line-height:1; margin-top:1rem }
-em { color:var(--clay) }
-h3 { font-size:1.65rem; letter-spacing:-.02em }
-.hero p,.intro { font-size:clamp(1.04rem,1.5vw,1.22rem); max-width:41ch; margin:1.5rem 0 2rem }
-.print { display:grid; place-items:center; aspect-ratio:1.14; background:var(--sand); border-block:6px double var(--clay) }
-.tote { width:69%; transform:rotate(7deg); color:var(--clay) }
-.languages { border-block:1px solid var(--line); padding:1.25rem 0 }
-.on,.by { display:block }
-.on,.by,.foot { color:#705f4c; font:normal .92rem/1.5 -apple-system,Arial,sans-serif; letter-spacing:0 }
-.on,.by { margin-top:.5rem }
-.s,.close { padding:clamp(3rem,6vw,6rem) 0; border-top:1px solid var(--line) }
-#how,.close { background:var(--sand) }
-.steps { counter-reset:stage; padding:0; list-style:none }
-.steps li { display:grid; grid-template-columns:5% 34% 1fr; gap:2%; padding:1.5rem 0; border-top:1px solid #cabcaa }
-.steps li:before { counter-increment:stage; content:counter(stage,decimal-leading-zero) }
-.steps p,.guards dd { margin:0 }
-.people { display:grid; grid-template-columns:repeat(3,1fr); gap:4% }
-.people>div { border-top:2px solid var(--ink); padding-top:1.4rem }
-.people ul { padding-left:1rem }
-.people li { margin:.65rem 0 }
-.guards { display:grid; grid-template-columns:30% 1fr }
-.guards>* { border-top:1px solid var(--line); padding:1.3rem 0 }
-.guards dt { font:1.4rem var(--serif) }
-.close h2 { max-width:20ch }
-.foot .wrap { padding:2rem 0 }
-@media(max-width:760px){
- .hero,.people,.guards { grid-template-columns:1fr; gap:1.8rem }
- .bar .wrap { display:grid; grid-template-columns:1fr auto }
- nav { display:contents }
- nav a:not(.btn) { display:none }
- .print { aspect-ratio:1.7 }
- .tote { width:48% }
- .steps li { grid-template-columns:2rem 1fr; gap:1rem }
- .steps p { grid-column:2 }
- .guards { gap:0 }
- .guards dt { padding-bottom:.45rem }
- .guards dd { border:0; padding-top:0 }
- .languages { font-size:.88rem; gap:.4rem }
-}
-.mark { justify-content:flex-start }
-@media(max-width:760px) {
- .bar .wrap { row-gap:.65rem; padding-bottom:.55rem }
- nav a:not(.btn) { display:inline-flex; align-items:center; font-size:.82rem; min-height:40px }
- .bar .wrap { display:flex; gap:.5rem }
- nav { display:flex; width:100%; gap:.35rem }
- nav .btn { position:absolute; right:5.5%; top:1rem }
-}
+html { -webkit-text-size-adjust:100%; scroll-padding-top:1rem }
+body { margin:0; font:18px/1.55 var(--font); color:var(--ink); background:#fff }
+:lang(kn) { font-family:"Noto Sans Kannada",var(--font) }
+:lang(hi) { font-family:"Noto Sans Devanagari",var(--font) }
+h1,h2,h3,p { margin:0 }
+a { color:var(--rani-ink) }
+:focus-visible { outline:3px solid var(--ink); outline-offset:3px }
+.wrap { max-width:1180px; margin:0 auto; padding:0 24px }
+.soft { color:var(--soft) }
 
+.top { border-bottom:1px solid var(--line) }
+.top .wrap { min-height:72px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 24px }
+.brand { display:inline-flex; align-items:center; gap:9px; font-weight:800; font-size:22px; letter-spacing:-.01em; color:var(--ink); text-decoration:none }
+.brand svg { width:24px; height:24px; color:var(--rani) }
+nav { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-left:auto }
+nav a:not(.btn) { display:inline-flex; align-items:center; min-height:44px; padding:0 12px; border-radius:10px; color:var(--ink); text-decoration:none; font-size:17px }
+nav a:not(.btn):hover { background:var(--well) }
+.btn { display:inline-flex; align-items:center; justify-content:center; min-height:52px; padding:0 26px; border-radius:14px; border:2px solid var(--ink); background:#fff; color:var(--ink); font-weight:700; text-decoration:none }
+.btn.small { min-height:44px; padding:0 20px; border-radius:12px; margin-left:8px; font-size:17px }
+.btn.main { background:var(--rani); border-color:var(--rani); color:#fff }
+.btn.main:hover { background:var(--rani-ink); border-color:var(--rani-ink) }
+
+.hero { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:64px; align-items:center; padding-top:80px; padding-bottom:88px }
+h1 { font-size:clamp(3.2rem,7vw,5.6rem); line-height:.98; font-weight:800; letter-spacing:-.035em }
+h1 em { font-style:normal; color:var(--rani) }
+.hero p.lead { font-size:21px; line-height:1.5; max-width:34ch; margin:24px 0 32px; color:var(--soft) }
+
+/* a picture of the dashboard, drawn with the dashboard's own parts */
+.shot { margin:0 }
+.shot .now { background:var(--rani); color:#fff; border-radius:24px; padding:28px; display:flex; flex-direction:column; gap:10px }
+.shot .now b { font-size:28px; line-height:1.2; font-weight:800; letter-spacing:-.01em }
+.shot .kick { font-weight:700 }
+.shot ul { list-style:none; margin:20px 0 0; padding:0 }
+.shot li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px 16px; padding:14px 4px; border-bottom:1px solid var(--line) }
+.shot .meter { grid-column:1/-1; height:10px; border-radius:5px; background:var(--line) }
+.shot .meter i { display:block; height:100%; border-radius:5px; background:var(--ink) }
+.chip { padding:0 11px; border-radius:999px; background:var(--well); font-size:15px; font-weight:600; line-height:26px }
+.chip.pink { background:var(--rani); color:#fff }
+.chip.ink { background:var(--ink); color:#fff }
+figcaption { margin-top:12px; font-size:15px; color:var(--soft) }
+
+.calls { background:var(--turmeric) }
+.calls .wrap { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:8px 32px; padding-top:22px; padding-bottom:22px }
+.calls b { font-size:22px }
+.calls [lang],.calls .en { margin-left:20px; font-weight:700 }
+
+.s { padding:88px 0 0 }
+h2 { font-size:clamp(2rem,4vw,2.75rem); line-height:1.1; font-weight:800; letter-spacing:-.02em; text-wrap:balance }
+h3 { font-size:22px; line-height:1.25; font-weight:800 }
+.intro { font-size:20px; color:var(--soft); max-width:52ch; margin:12px 0 36px }
+.by { display:block; margin-top:4px; font-size:16px; font-weight:400; color:var(--soft) }
+.run { counter-reset:step; list-style:none; margin:0; padding:0 }
+.run li { counter-increment:step; display:grid; grid-template-columns:44px minmax(0,4fr) minmax(0,7fr); gap:8px 24px; padding:22px 0; border-top:1px solid var(--line) }
+.run li::before { content:counter(step); font-size:22px; line-height:1.25; font-weight:800; color:var(--rani) }
+.people { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:40px }
+.people>div { border-top:6px solid var(--ink); padding-top:18px }
+.people ul { margin:14px 0 0; padding-left:20px }
+.people li { margin:8px 0 }
+.guards { margin:0; display:grid; grid-template-columns:minmax(0,4fr) minmax(0,8fr) }
+.guards>* { margin:0; padding:20px 0; border-top:1px solid var(--line) }
+.guards dt { font-size:22px; font-weight:800; padding-right:24px }
+.close { margin:96px auto 72px; max-width:1180px; padding:0 24px }
+.close>div { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:28px 48px; background:var(--rani); color:#fff; border-radius:24px; padding:56px }
+.close h2 { max-width:20ch }
+.close p { margin-top:12px }
+.close .btn { border-color:#fff; color:var(--rani-ink) }
+.close :focus-visible { outline-color:#fff }
+.foot { border-top:1px solid var(--line); color:var(--soft); font-size:16px }
+.foot .wrap { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px 32px; padding-top:28px; padding-bottom:28px }
+
+@media(max-width:820px) {
+  .hero,.people,.guards { grid-template-columns:minmax(0,1fr) }
+  .hero { gap:48px; padding-top:48px; padding-bottom:56px }
+  .guards dt { padding-bottom:0 }
+  .guards dd { border:0; padding-top:4px }
+  .run li { grid-template-columns:28px minmax(0,1fr); gap:8px 12px }
+  .run li p { grid-column:2 }
+  .s { padding-top:64px }
+  .close>div { padding:32px 24px }
+}
+@media(max-width:640px) {
+  body { font-size:17px }
+  .wrap,.close { padding-left:16px; padding-right:16px }
+  .top .wrap { padding-top:12px; gap:4px 12px }
+  nav { display:contents }
+  nav .btn.small { order:1; margin-left:auto }
+  nav a:not(.btn) { order:2; padding:0; margin-right:6px; font-size:16px }
+  .top .wrap::after { content:""; order:1; width:100% }
+  .calls [lang],.calls .en { margin:0 16px 0 0 }
+}
 </style>
 </head>
 <body>
-<header class="bar"><div class="wrap">
-  <a class="mark" href="/"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4.5" aria-hidden="true"><path d="M4 30V13a10 10 0 1 1 10 10H1M12 31V13a2 2 0 1 1 2 2H0"/></svg>Paaludar</a>
+<header class="top"><div class="wrap">
+  <a class="brand" href="/"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4.5" aria-hidden="true"><path d="M4 30V13a10 10 0 1 1 10 10H1M12 31V13a2 2 0 1 1 2 2H0"/></svg>Paaludar</a>
   <nav aria-label="Main">
     <a href="#how">How an order runs</a>
     <a href="#who">Who uses it</a>
     <a href="#safeguards">Safeguards</a>
-    <a class="btn" href="/dashboard/">Sign in</a>
+    <a class="btn small" href="/dashboard/">Sign in</a>
   </nav>
 </div></header>
 
 <main>
 <section class="wrap hero">
   <div>
-    <div class="label">For self-help groups</div>
-    <h1>One order.<br><em>Many hands.</em></h1>
-    <p>Share work across groups, check progress by phone and show every member how her pay was calculated.</p>
-    <a class="btn primary" href="/dashboard/">Sign in to Paaludar &nbsp; →</a>
+    <h1>One order. <em>Many hands.</em></h1>
+    <p class="lead">Share work across self-help groups, check progress by phone, and show every member how her pay was calculated.</p>
+    <a class="btn main" href="/dashboard/">Sign in to Paaludar</a>
   </div>
-  <div class="print"><svg class="tote" viewBox="0 0 150 140" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 43h114l-7 84H23zM50 52V29a23 23 0 0 1 46 0v23M56 52V29a17 17 0 0 1 34 0v23M17 50h112"/><path stroke-dasharray="3 3" stroke-width="1" d="M21 54h104l-6 69H27z"/><path d="M73 111V78m0 24q-24 0-24-20 24 0 24 20zm0-9q24 0 24-20-24 0-24 20zm0-10q-14-12 0-22 14 10 0 22z"/></svg></div>
+  <figure class="shot">
+    <div class="now"><span class="kick">Waiting on you</span><b>Release Durga Mahila SHG's pay</b><span>Members approved, 8 of 10.</span></div>
+    <ul>
+      <li><b>Sri Lakshmi SHG</b><span class="chip">On track</span><span class="meter"><i style="width:62%"></i></span></li>
+      <li><b>Chamundeshwari SHG</b><span class="chip pink">Record the receipt</span><span class="meter"><i style="width:100%"></i></span></li>
+      <li><b>Navachethana SHG</b><span class="chip ink">Paid</span><span class="meter"><i style="width:100%"></i></span></li>
+    </ul>
+    <figcaption>An example order, as the federation sees it.</figcaption>
+  </figure>
 </section>
-<div class="wrap"><div class="languages"><span>Member calls</span><span><span lang="kn">ಕನ್ನಡ</span> &nbsp; / &nbsp; <span lang="hi">हिन्दी</span> &nbsp; / &nbsp; English</span></div></div>
+<div class="calls"><div class="wrap"><span>Members take part by phone, in their own language.</span><span><b lang="kn">ಕನ್ನಡ</b><b lang="hi">हिन्दी</b><b class="en">English</b></span></div></div>
 <section class="s" id="how"><div class="wrap">
   <h2>How an order runs</h2>
   <p class="intro">Paaludar suggests how to divide the work. The federation, leaders and members decide.</p>
-  <ol class="steps">
+  <ol class="run">
     <li><h3>Cost<span class="by">Federation office bearer</span></h3>
       <p>Paaludar works out what a piece really costs the groups: material, a fair day's wage spread over what members actually make, and other costs. It shows when the buyer's price falls short.</p></li>
     <li><h3>Split<span class="by">Federation office bearer</span></h3>
@@ -129,13 +161,13 @@ h3 { font-size:1.65rem; letter-spacing:-.02em }
   <h2>Who uses it</h2>
   <p class="intro">Office bearers and group leaders use the dashboard. Members use their own phones.</p>
   <div class="people">
-    <div><h3>Federation office bearer</h3><span class="on">Dashboard, on a laptop</span>
+    <div><h3>Federation office bearer</h3><span class="by">Dashboard, on a laptop</span>
       <ul><li>Adds SHGs with their LokOS IDs</li><li>Checks draft details against the buyer’s original order</li>
         <li>Costs the order, approves the split, records the buyer's payment</li></ul></div>
-    <div><h3>Group leader</h3><span class="on">Dashboard, on a phone or laptop</span>
+    <div><h3>Group leader</h3><span class="by">Dashboard, on a phone or laptop</span>
       <ul><li>Adds her members at the group meeting, with their consent</li><li>Approves each member's number</li>
         <li>Records what each woman hands in, and opens the vote</li></ul></div>
-    <div><h3>Member</h3><span class="on">Any phone, no app or internet</span>
+    <div><h3>Member</h3><span class="by">Any phone, no app or internet</span>
       <ul><li>Hears her share, her evening check-in and her statement in Kannada or Hindi</li><li>Answers by speaking or with the keypad</li>
         <li>Keys her own PIN before anything about her money</li></ul></div>
   </div>
@@ -153,10 +185,10 @@ h3 { font-size:1.65rem; letter-spacing:-.02em }
   </dl>
 </div></section>
 
-<section class="close"><div class="wrap">
+<section class="close"><div>
   <div><h2>See a whole order, from purchase order to payout.</h2>
     <p>Sign in as the federation, a group leader or an auditor.</p></div>
-  <a class="btn primary" href="/dashboard/">Open dashboard →</a>
+  <a class="btn" href="/dashboard/">Open dashboard</a>
 </div></section>
 </main>
 

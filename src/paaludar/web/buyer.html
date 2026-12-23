@@ -7,54 +7,51 @@
 <meta name="referrer" content="no-referrer">
 <title>Order tracking · Paaludar</title>
 <style>
+/* The dashboard's Daybook look (frontend/src/styles.css). No web fonts: this page asks no other site for anything. */
 :root {
-  --serif: Georgia, "Times New Roman", serif;
-  --bg:#faf6ee; --surface:#fffaf2; --ink:#352719; --soft:#705f4c; --line:#dbd0be; --line-strong:#998060; --tint:#f1e8da;
-  --act:#a0371b; --green:#436046; --green-tint:#e8eddf; --amber:#874c14; --amber-tint:#f6e8cc;
+  --font: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ink:#17171c; --soft:#55565f; --line:#e6e6ea; --well:#f0f0f3; --rani:#c2185b; --turmeric:#fff4d1;
+  --c-ok:#17171c; --c-sent:#6d6e78; --c-made:#b4b5bd; --c-left:#e6e6ea;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.55; font-size: 1rem;
-  font-family: -apple-system, BlinkMacSystemFont, Arial, sans-serif; overflow-wrap: anywhere; }
-.wrap { max-width: 52rem; margin: 0 auto; padding: 0 1.25rem; }
+body { margin: 0; background: #fff; color: var(--ink); font: 17px/1.5 var(--font); overflow-wrap: anywhere; }
+.wrap { max-width: 54rem; margin: 0 auto; padding: 0 24px; }
 header { border-bottom: 1px solid var(--line); }
-header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 4.5rem; }
-.mark { display: inline-flex; align-items: center; gap: .5rem; font: 1.6rem var(--serif); letter-spacing: -.04em; color: var(--ink); }
-.mark svg { width: 1.4rem; height: 1.4rem; color: var(--act); }
-header small { color: var(--soft); font-size: .9rem; }
-main.wrap { padding-top: 2.25rem; padding-bottom: 3rem; }
-h1 { font: clamp(2rem, 5vw, 3rem)/1.1 var(--serif); letter-spacing: -.035em; margin: 0 0 .4rem; }
-h2 { font: 1.5rem/1.2 var(--serif); letter-spacing: -.02em; margin: 0 0 .75rem; }
+header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 64px; }
+.mark { display: inline-flex; align-items: center; gap: 9px; font-weight: 800; font-size: 22px; letter-spacing: -.01em; }
+.mark svg { width: 24px; height: 24px; color: var(--rani); }
+header small { color: var(--soft); font-size: 15px; }
+main.wrap { padding-top: 36px; padding-bottom: 48px; }
+h1 { font-size: 40px; line-height: 1.1; font-weight: 800; letter-spacing: -.02em; margin: 2px 0 6px; }
+h2 { font-size: 22px; line-height: 1.25; font-weight: 800; margin: 0 0 12px; }
 p { margin: 0; }
 .soft { color: var(--soft); }
-.head { padding-bottom: 1.5rem; border-bottom: 2px solid var(--ink); }
-.stage { display: inline-block; margin-top: .9rem; padding: .2rem .6rem; font-weight: 600; font-size: .9rem;
-  background: var(--tint); border: 1px solid var(--line-strong); }
-section { padding: 1.75rem 0; border-bottom: 1px solid var(--line); }
-section:last-of-type { border-bottom: 0; }
-.big { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem .75rem; margin-bottom: 1rem; }
-.big b { font: 3rem/1 var(--serif); letter-spacing: -.04em; color: var(--act); }
-.bar { display: flex; height: .9rem; background: var(--tint); border: 1px solid var(--line-strong); overflow: hidden; }
+.head { padding-bottom: 28px; }
+.stage { display: inline-block; margin-top: 14px; padding: 2px 14px; border-radius: 999px; font-weight: 700; background: var(--rani); color: #fff; }
+section { padding: 28px 0; border-top: 1px solid var(--line); }
+.big { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-bottom: 16px; }
+.big b { font-size: 64px; line-height: 1; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.bar { display: flex; height: 14px; border-radius: 7px; background: var(--c-left); overflow: hidden; }
 .bar i { display: block; height: 100%; }
-.bar .ok { background: var(--green); }
-.bar .sent { background: #8aa28c; }
-.bar .made { background: #c9b79c; }
-.legend { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; margin: .7rem 0 0; padding: 0; list-style: none; font-size: .9rem; color: var(--soft); }
-.legend li::before { content: ""; display: inline-block; width: .75rem; height: .75rem; margin-right: .4rem; vertical-align: -.05em;
-  background: var(--c); border: 1px solid var(--line-strong); }
-.note { margin-top: 1rem; padding: .75rem 1rem; border-left: 3px solid var(--green); background: var(--green-tint); }
-.note.warn { border-color: var(--amber); background: var(--amber-tint); }
-table { width: 100%; border-collapse: collapse; font-size: .95rem; }
-th, td { text-align: left; padding: .55rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { font-weight: 600; color: var(--soft); font-size: .875rem; }
+.bar .ok { background: var(--c-ok); }
+.bar .sent { background: var(--c-sent); }
+.bar .made { background: var(--c-made); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 15px; color: var(--soft); }
+.legend li::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 7px; border-radius: 4px; background: var(--c); }
+.note { margin-top: 18px; padding: 14px 18px; border-radius: 16px; background: var(--well); }
+.note.warn { background: var(--turmeric); }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--soft); font-size: 15px; border-bottom: 2px solid var(--ink); }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
-dl.money { display: grid; grid-template-columns: 1fr auto; gap: .45rem 1.5rem; margin: 0 0 1rem; max-width: 26rem; }
+dl.money { display: grid; grid-template-columns: 1fr auto; gap: 8px 24px; margin: 0 0 18px; max-width: 28rem; }
 dl.money dt { color: var(--soft); }
 dl.money dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-dl.money .total { font-weight: 700; color: var(--ink); padding-top: .45rem; border-top: 1px solid var(--line-strong); }
-.makers { font: 1.25rem/1.45 var(--serif); }
-.empty { padding: 3rem 0; }
-footer { border-top: 1px solid var(--line); color: var(--soft); font-size: .875rem; padding: 1.25rem 0 2rem; }
-@media (max-width: 600px) { .big b { font-size: 2.4rem; } th:nth-child(4), td:nth-child(4) { display: none; } }
+dl.money .total { font-weight: 700; color: var(--ink); padding-top: 8px; border-top: 2px solid var(--ink); }
+.makers { font-size: 22px; line-height: 1.35; font-weight: 700; }
+.empty { padding: 48px 0; }
+footer { border-top: 1px solid var(--line); color: var(--soft); font-size: 15px; padding: 20px 0 32px; }
+@media (max-width: 600px) { .wrap { padding: 0 16px; } h1 { font-size: 32px; } .big b { font-size: 48px; } th:nth-child(4), td:nth-child(4) { display: none; } }
 </style>
 </head>
 <body>
@@ -87,8 +84,8 @@ function render(v) {
       <div class="bar" role="img" aria-label="${n(g.accepted)} accepted, ${n(sent)} delivered, ${n(made)} made, of ${n(o.quantity)}">
         <i class="ok" style="width:${pct(g.accepted, o.quantity)}%"></i><i class="sent" style="width:${pct(sent - g.accepted, o.quantity)}%"></i>
         <i class="made" style="width:${pct(made - sent, o.quantity)}%"></i></div>
-      <ul class="legend"><li style="--c:var(--green)">Accepted ${n(g.accepted)}</li><li style="--c:#8aa28c">Delivered, not accepted ${n(sent - g.accepted)}</li>
-        <li style="--c:#c9b79c">Made, not yet delivered ${n(made - sent)}</li><li style="--c:var(--tint)">Still to make or deliver ${n(Math.max(o.quantity - made, 0))}</li></ul>`;
+      <ul class="legend"><li style="--c:var(--c-ok)">Accepted ${n(g.accepted)}</li><li style="--c:var(--c-sent)">Delivered, not accepted ${n(sent - g.accepted)}</li>
+        <li style="--c:var(--c-made)">Made, not yet delivered ${n(made - sent)}</li><li style="--c:var(--c-left)">Still to make or deliver ${n(Math.max(o.quantity - made, 0))}</li></ul>`;
     h += g.on_track
       ? `<p class="note">On track: at the current pace the remaining ${n(g.outstanding)} pieces will be ready by ${longDate(o.due)}.</p>`
       : `<p class="note warn">${n(g.short)} pieces may not be ready by ${longDate(o.due)} at the current pace. The federation will contact you about them.</p>`;
