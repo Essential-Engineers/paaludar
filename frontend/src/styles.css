@@ -57,7 +57,7 @@ input[type="date"] { accent-color: var(--rani); }
 input[type="file"]::file-selector-button { min-height: 32px; margin-right: 12px; padding: 0 14px; border: 0; border-radius: 9px; background: var(--well); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
 @supports (appearance: base-select) {
   select, ::picker(select) { appearance: base-select; }
-  select { overflow: hidden; white-space: nowrap; }
+  select { overflow: clip; overflow-clip-margin: content-box; white-space: nowrap; } /* long names stop before the arrow */
   select::picker-icon { display: none; }
   ::picker(select) { max-height: 340px; max-width: min(560px, 94vw); margin-top: 6px; padding: 6px; border: 2px solid var(--ink); border-radius: 14px; background: var(--bg); color: var(--ink); }
   option { min-height: 44px; padding: 8px 12px; border-radius: 9px; font-weight: 400; white-space: normal; cursor: pointer; }

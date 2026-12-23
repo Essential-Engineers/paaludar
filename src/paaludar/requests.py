@@ -322,7 +322,7 @@ def add_photo(s: Session, r: BuyerRequest, path: str) -> None:
 
 
 def confirm(s: Session, r: BuyerRequest, amount: int, ref: str, day: date, actor: str) -> Order:
-    """The deposit is in the federation's account: the one moment a request becomes an order."""
+    """The deposit is in the federation's account, or none was asked for: the one moment a request becomes an order."""
     _lock(s, r, RequestStatus.AGREED)
     o = r.offers[-1]
     sheet = o.sheet
@@ -337,7 +337,8 @@ def confirm(s: Session, r: BuyerRequest, amount: int, ref: str, day: date, actor
                                        "product": order.product, "trade": order.trade, "quantity": order.quantity,
                                        "price_per_piece": order.price_per_piece, "due": sheet["due"]})
     services.quote(s, order, o.daily_wage, 1000)
-    disbursements.record_buyer_payment(s, order, actor, amount, ref, day)
+    if amount or sheet["deposit"]:
+        disbursements.record_buyer_payment(s, order, actor, amount, ref, day)
     r.order_id = order.id
     _set(s, r, RequestStatus.ORDERED)
     record(s, "request.ordered", actor, {"request": r.id, "order": order.id})
@@ -371,7 +372,7 @@ def tidy(s: Session) -> int:
     old = s.scalars(select(BuyerRequest).where(
         BuyerRequest.phone.is_not(None), BuyerRequest.updated_at < _now() - timedelta(days=KEEP_DAYS),
         or_(BuyerRequest.status.in_((RequestStatus.DECLINED, RequestStatus.CANCELLED, RequestStatus.SPAM)),
-            BuyerRequest.status.in_((RequestStatus.NEW, RequestStatus.OFFERED)))).with_for_update(skip_locked=True)).all()
+            BuyerRequest.status.in_(OPEN))).with_for_update(skip_locked=True)).all()
     for r in old:
         for p in r.photos or []:
             Path(p).unlink(missing_ok=True)

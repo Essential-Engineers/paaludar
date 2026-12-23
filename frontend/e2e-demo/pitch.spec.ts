@@ -22,7 +22,7 @@ test.beforeEach(async ({ page, baseURL }) => {
 });
 test.afterEach(() => expect(outside).toEqual([]));
 
-for (const who of [/^Office bearer/, /leader, Sri Lakshmi/, /leader, Durga Mahila/]) {
+for (const who of [/^Office bearer, Mandya/, /leader, Sri Lakshmi/, /leader, Durga Mahila/]) {
   test(`today's news is on the home page of ${who.source}`, async ({ page }) => {
     await enterAs(page, who);
     await expect(today(page).getByRole("listitem").first()).toBeVisible();
@@ -31,7 +31,7 @@ for (const who of [/^Office bearer/, /leader, Sri Lakshmi/, /leader, Durga Mahil
 }
 
 test("a pasted order is read, costed, split and approved without an AI service", async ({ page }) => {
-  await enterAs(page, /^Office bearer/);
+  await enterAs(page, /^Office bearer, Mandya/);
   await button(page, "New order").click();
   await button(page, "Use the sample order").click();
   await button(page, "Read the order").click();

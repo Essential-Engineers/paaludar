@@ -1,5 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
+declare const process: { env: Record<string, string | undefined> }; // no Node types in this project
 const port = Number(process.env.E2E_PORT ?? 18766); // set it to run two parts side by side
 const baseURL = `http://127.0.0.1:${port}`;
 

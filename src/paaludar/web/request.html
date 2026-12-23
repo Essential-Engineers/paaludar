@@ -42,6 +42,7 @@ label.f small { font-weight: 400; color: var(--soft); font-size: 15px; }
 select { appearance: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2317171c' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center / 20px; padding-right: 42px !important; text-overflow: ellipsis; }
 @supports (appearance: base-select) {
   select, ::picker(select) { appearance: base-select; }
+  select { overflow: clip; overflow-clip-margin: content-box; white-space: nowrap; }
   select::picker-icon { display: none; }
   ::picker(select) { border: 2px solid var(--ink); border-radius: 14px; background: #fff; padding: 6px; margin-top: 6px; max-height: 320px; }
   option { min-height: 44px; padding: 8px 12px; border-radius: 9px; font-weight: 400; }
@@ -249,7 +250,8 @@ function render(v, token) {
       : o.expired ? `<p class="note warn" style="margin-top:14px">Ask the federation to send them again.</p>`
       : `<p class="soft" style="margin-top:16px">Open until ${longDate(o.expires_at)}. To change something, call the federation before you agree.</p>
          <div class="btns"><button class="btn main" data-do="agree">I agree to these terms</button></div>`}</div></section>`;
-  if (s === "agreed") h += `<section><div class="yours"><h2>Pay the deposit to confirm: ${inr(o.sheet.deposit)}</h2>
+  if (s === "agreed" && !o.sheet.deposit) h += `<section><div class="yours"><h2>You agreed. The federation confirms next.</h2><p>There is no deposit to pay.</p></div></section>`;
+  else if (s === "agreed") h += `<section><div class="yours"><h2>Pay the deposit to confirm: ${inr(o.sheet.deposit)}</h2>
     <p>Pay the federation's own bank account. They give you the account details on the phone. Before you pay, check them by calling the number you already spoke to. Paaludar never asks you for money.</p>
     ${v.simulated ? `<p class="note warn" style="margin-top:14px">This is a rehearsal site: the deposit is simulated and no money moves.</p>` : ""}</div></section>`;
   if (last && last.approved === null) h += `<section><div class="yours"><h2>${last.by_hand ? "Your sample is on its way" : "Look at your sample"}</h2>

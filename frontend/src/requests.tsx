@@ -196,6 +196,8 @@ function RequestPage({ id, back, simulated }: { id: number; back: () => void; si
     : s === "new" ? { title: "Send your terms", why: "Price, date and what the buyer can expect, in one sheet.", yours: true, btns: ob && <button className="btn" onClick={terms}>Write the terms</button> }
     : s === "offered" ? { title: offer.expired ? "The terms have expired" : "The buyer is reading your terms", why: offer.expired ? "Send them again if you can still take the order." : `Version ${offer.version}, open until ${shortDate(offer.expires_at)}.`,
         btns: ob && <button className="btn" onClick={terms}>Change the terms</button> }
+    : s === "agreed" && !offer.sheet.deposit ? { title: "The buyer agreed, with no deposit", why: "Confirm it to make the order.", yours: true,
+        btns: ob && <><button className="btn" onClick={() => ui.act(async () => { await post(`${url}/confirm`, { amount: 0 }); await app.refresh(); again(); }, "The order is confirmed")}>Confirm the order</button><button className="btn ghost" onClick={terms}>Change the terms</button></> }
     : s === "agreed" ? { title: `The buyer agreed. Check for their deposit of ${inr(offer.sheet.deposit!)}.`, why: "The order starts once the money is in the federation's own account.", yours: true,
         btns: ob && <><button className="btn" onClick={deposit}>Record the deposit</button><button className="btn ghost" onClick={terms}>Change the terms</button></> }
     : s === "ordered" ? { title: `This is now order #${r.order_id}`, why: "Split it across the groups, then send the buyer a sample.", btns: <button className="btn" onClick={openOrder}>Open the order</button> }

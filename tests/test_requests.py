@@ -316,3 +316,23 @@ def test_the_admin_adds_and_lists_a_federation(web):
     ob.post(f"/federations/{FED}/pause", json={"on": True}).raise_for_status()
     assert [f["id"] for f in web.post("/request/find", json=where).json()] == ["CLF-9"]
     assert date.fromisoformat(web.get("/request/form").json()["today"]) == TODAY
+
+
+def test_an_order_without_a_deposit_can_still_be_confirmed(web):
+    ob = signin(OB)
+    t, rid = agreed(web, ob)
+    offer(ob, rid, deposit_bp=0).raise_for_status()  # new terms, so a new yes
+    web.post("/request/agree", json={"token": t, "version": 2}).raise_for_status()
+    assert view(web, t)["offer"]["sheet"]["deposit"] == 0
+    oid = ob.post(f"/requests/{rid}/confirm", json={"amount": 0}).json()["order"]
+    assert ob.get("/dashboard/federation", params={"order_id": oid, "day": soon(0)}).json()["buyer"]["paid"] == 0
+
+
+def test_an_agreed_request_nobody_paid_for_is_cleared_too(web):
+    ob = signin(OB)
+    t, rid = agreed(web, ob)
+    assert ob.post(f"/requests/{rid}/confirm", json={"amount": 0}).status_code == 409  # a deposit was agreed
+    with SessionLocal.begin() as s:
+        s.execute(update(BuyerRequest).where(BuyerRequest.id == rid).values(updated_at=datetime.now(IST) - timedelta(days=91)))
+    row = next(r for r in ob.get("/requests").json()["requests"] if r["id"] == rid)
+    assert (row["phone"], row["contact"], row["status"]) == (None, None, "cancelled")

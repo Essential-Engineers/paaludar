@@ -336,8 +336,8 @@ def offer_request(request_id: int, body: OfferIn, p: Me, s: DB):
 
 
 class ConfirmIn(BaseModel):
-    amount: int = Field(gt=0, description="paise")
-    ref: str = Field(min_length=1, max_length=80, description="UTR or cheque number")
+    amount: int = Field(ge=0, description="paise; 0 only when the terms ask for no deposit")
+    ref: str = Field("", max_length=80, description="UTR or cheque number")
     day: date | None = None
     actor: str | None = None
 
