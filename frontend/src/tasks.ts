@@ -70,6 +70,40 @@ export function groupLine(g: FedGroup): string {
   }
 }
 
+export interface GroupProgress { part: number; whole: number; mark?: number; text: string; status: string; tone?: "good" | "bad" | "yours" }
+
+/** What a group's row shows: how far it is in the step it is on, and one short status. */
+export function groupProgress(g: FedGroup): GroupProgress {
+  const s = g.stage, p = g.payout, d = g.delivery;
+  const accepted = d ? { part: d.accepted, whole: d.sent, text: `${n(d.accepted)} of ${n(d.sent)} accepted` } : { part: 0, whole: g.share, text: plural(g.share, "piece") };
+  const votes = p && { part: p.vote.approvals, whole: p.vote.eligible, mark: Math.floor(p.vote.eligible / 2) + 1, text: `${p.vote.approvals} of ${p.vote.eligible} approved the pay` };
+  switch (s.stage) {
+    case "share": return { part: 0, whole: g.share, text: plural(g.share, "piece"), status: "Leader is sharing it out" };
+    case "asking": return { part: s.answered ?? 0, whole: s.asked ?? 0, text: `${s.answered} of ${s.asked} members answered`, status: "Members are answering" };
+    case "making": {
+      const whole = g.committed || g.share;
+      return { part: g.made, whole, mark: g.short > 0 ? g.expected : undefined, text: `${n(g.made)} of ${n(whole)} made`,
+        ...(g.short > 0 ? { status: `${n(g.short)} behind`, tone: "bad" as const } : { status: g.made >= whole ? "All made" : "On track" }) };
+    }
+    case "receipt": return { part: g.passed, whole: g.share, text: `${n(g.passed)} passed the group's check`, status: "Record the receipt", tone: "yours" };
+    case "close": return { ...accepted, status: "Close the delivery", tone: "yours" };
+    case "prepare": case "open_vote": return { ...accepted, status: "Leader is working out pay" };
+    case "voting": return { ...(votes ?? accepted), status: "Voting on pay" };
+    case "release": return { ...(votes ?? accepted), status: "Release the pay", tone: "yours" };
+    case "paying": case "paid": {
+      const text = p ? `${p.paid_members} of ${p.members} members paid` : "";
+      return { part: p?.paid_members ?? 0, whole: p?.members ?? 0, text, ...(s.stage === "paid" ? { status: "Paid", tone: "good" as const } : { status: "Some payments to retry", tone: "bad" as const }) };
+    }
+    default: return { part: 0, whole: g.share, text: plural(g.share, "piece"), status: "Waiting for the split" };
+  }
+}
+
+/** Groups that need someone first: the federation's turn, then the ones in trouble, then the rest as they were. */
+export function groupsByNeed(groups: FedGroup[]) {
+  const rank = (g: FedGroup) => { const t = groupProgress(g).tone; return t === "yours" ? 0 : t === "bad" ? 1 : t === "good" ? 3 : 2; };
+  return [...groups].sort((a, b) => rank(a) - rank(b));
+}
+
 export type LeaderAct = "share" | "adjust" | "handover" | "prepare" | "startvote";
 
 export interface LeaderNow {
