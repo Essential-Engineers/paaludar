@@ -2,7 +2,7 @@ import { createContext, useContext } from "react";
 import type { Extras } from "./extras";
 import type { Federation, GroupRow, Me, OrderSummary, Trade } from "./types";
 
-export type Page = "home" | "new-order" | "groups" | "accounts";
+export type Page = "home" | "new-order" | "groups" | "accounts" | "requests" | "federations";
 
 export interface AppCtx {
   me: Me;

@@ -186,7 +186,8 @@ def test_the_form_refuses_what_it_should(web):
     assert web.post("/request/send", json=form(seconds=1)).json() == {"ok": True}
     signin(ADMIN).post("/requests-form", json={"on": False}).raise_for_status()
     assert web.post("/request/send", json=form()).status_code == 409
-    assert signin(OB).get("/requests").json() == {"open": False, "requests": []}
+    left = signin(OB).get("/requests").json()
+    assert left["open"] is False and left["requests"] == []
     assert signin(OB).post("/requests-form", json={"on": True}).status_code == 403
 
 

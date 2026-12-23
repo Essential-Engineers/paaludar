@@ -26,7 +26,7 @@ until docker exec "$db" pg_isready -h 127.0.0.1 -U postgres >/dev/null; do
     fi
     sleep 1
 done
-uv run --frozen python scripts/demo_setup.py
+uv run --frozen python scripts/demo_setup.py --buyers
 uv run --frozen uvicorn paaludar.api.main:app --host 127.0.0.1 --port "$1" --log-level warning &
 server=$!
 wait "$server"

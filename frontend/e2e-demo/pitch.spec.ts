@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { buyerJourney } from "../e2e/buyer-journey";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
 const today = (page: Page) => page.getByRole("region", { name: "What happened today" });
@@ -69,4 +70,10 @@ test("a member's vote on screen decides the pay, and the buyer follows the order
   await expect(buyer.getByRole("heading", { name: "Cloth bag" })).toBeVisible();
   await expect(buyer.getByRole("main")).not.toContainText("Durga Mahila SHG");
   await buyer.context().close();
+});
+
+test("a buyer's request becomes an order the leader understands before any work", async ({ page, browser }, info) => {
+  test.setTimeout(90_000);
+  const { baseURL, httpCredentials, ignoreHTTPSErrors, viewport } = info.project.use;
+  await buyerJourney(page, browser, { baseURL, httpCredentials, ignoreHTTPSErrors, viewport, timezoneId: "Asia/Kolkata" });
 });

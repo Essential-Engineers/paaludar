@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from .. import briefing, onboarding, requests, trades
 from ..core import password
 from ..core.schedule import IST
-from ..db import get_session
+from ..db import get_session, settings
 from ..models import BuyerRequest, Federation, Group, Order, Role, User
 from ..services import WorkflowError, record
 from .access import Me, act, need
@@ -249,7 +249,7 @@ def _request(s: Session, p: Me, request_id: int) -> BuyerRequest:
 def list_requests(p: Me, s: DB):
     if requests.tidy(s):
         s.commit()
-    return {"open": requests.is_open(s), "requests": [requests.federation_out(s, r) for r in requests.rows(s, p.federation_id, p.everywhere)]}
+    return {"open": requests.is_open(s), "simulated": settings.paaludar_demo, "requests": [requests.federation_out(s, r) for r in requests.rows(s, p.federation_id, p.everywhere)]}
 
 
 @router.get("/requests/{request_id}")
@@ -444,7 +444,6 @@ def _order(s: Session, order_id: int) -> Order:
 
 @router.get("/orders/{order_id}/sheet")
 def order_sheet(order_id: int, s: DB):
-    """Null for an order the federation typed in itself."""
     return briefing.view(s, _order(s, order_id))
 
 

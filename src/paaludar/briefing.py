@@ -171,11 +171,15 @@ def reply(s: Session, order: Order, group_id: str, answer: str, actor: str) -> G
     return b
 
 
-def view(s: Session, order: Order, group_id: str | None = None) -> dict | None:
-    """The order sheet and samples, for the federation (every group) or one leader (hers)."""
+def view(s: Session, order: Order, group_id: str | None = None) -> dict:
+    """The order sheet and samples, for the federation (every group) or one leader (hers). An order the
+    federation typed in has the details it was saved with, and no steps to wait for."""
     req = request_of(s, order)
     if req is None:
-        return None
+        details = {k: ", ".join(map(str, v)) if isinstance(v, list) else str(v) for k, v in (order.spec or {}).items()}
+        return {"request": None, "sheet": {"product": order.product, "quantity": order.quantity, "due": order.due.isoformat(),
+                                           "details": details, "must": [], "reject": []},
+                "sample_by": None, "photos": 0, "groups": [], "rounds": []}
     briefs = {b.group_id: b for b in s.scalars(select(GroupBrief).where(GroupBrief.order_id == order.id))}
     groups = []
     for gs in order.shares:

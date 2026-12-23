@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from . import buyer_view, disbursements, onboarding, services, trades, workload
 from .core.money import BP
+from .db import settings
 from .models import BuyerRequest, Federation, Group, Member, Offer, Order, OrderStatus, RequestStatus, Switch
 from .services import WorkflowError, record
 
@@ -403,12 +404,17 @@ def buyer_out(s: Session, r: BuyerRequest) -> dict:
     fed = s.get(Federation, r.federation_id) if r.federation_id else None
     out = _asked(r) | {"federation": {"name": fed.name, "district": fed.district} if fed else None,
                        "preferred": s.get(Group, r.preferred_group).name if r.preferred_group else None,
-                       "offer": _offer_out(r.offers[-1]) if r.offers else None, "samples": [], "stage": None}
+                       "offer": _offer_out(r.offers[-1]) if r.offers else None, "samples": [], "stage": None,
+                       "simulated": settings.paaludar_demo}
     if r.order_id:
         order = s.get(Order, r.order_id)
         out["stage"] = buyer_view.STAGE.get(order.status)
         out["samples"] = [{"round": x.round, "by_hand": x.by_hand, "note": x.note, "sent_at": x.sent_at,
                            "approved": x.approved, "answer": x.answer} for x in briefing.rounds(s, order)]
+        if order.status == OrderStatus.SPLIT_APPROVED:
+            last = out["samples"][-1] if out["samples"] else None
+            out["stage"] = ("Groups chosen, sample comes next" if last is None else "Your sample to check" if last["approved"] is None
+                            else "Sample approved, groups getting ready" if last["approved"] else "Sample being changed")
     return out
 
 

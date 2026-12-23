@@ -8,6 +8,7 @@ import { capital, LANG, n, names, plural, rs, shortDate } from "./format";
 import { Meter, OrderHead, Steps, Today } from "./layout";
 import { leaderNow, type LeaderAct } from "./tasks";
 import type { LeaderMember, LeaderView, Notice, Statement, TodayItem } from "./types";
+import { LeaderBrief } from "./requests";
 import { Chip, Drawer, Facts, Field, useUi } from "./ui";
 
 const need = (eligible: number) => Math.floor(eligible / 2) + 1;
@@ -212,6 +213,8 @@ export function LeaderHome({ v, today, picker }: { v: LeaderView; today: TodayIt
               </div>
             )}
           </section>
+
+        <LeaderBrief orderId={o.id} groupId={g.id} waiting={v.stage.stage === "brief"} />
 
         {v.not_told.length > 0 && (
           <section className="jobs" aria-labelledby="news-h">

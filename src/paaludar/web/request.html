@@ -36,7 +36,7 @@ form section:first-of-type { border-top: 0; }
 .full { grid-column: 1 / -1; }
 label.f { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
 label.f small { font-weight: 400; color: var(--soft); font-size: 15px; }
-.f input, .f select, .f textarea { min-height: 48px; padding: 8px 14px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; font-weight: 400; width: 100%; }
+.f input, .f select, .f textarea { min-height: 48px; padding: 8px 14px; border: 2px solid var(--ink); border-radius: 12px; background-color: #fff; font-weight: 400; width: 100%; }
 .f textarea { resize: vertical; }
 .f :user-invalid { border-color: var(--bad); }
 select { appearance: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2317171c' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center / 20px; padding-right: 42px !important; text-overflow: ellipsis; }
@@ -65,7 +65,7 @@ select { appearance: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns
 .tick input { width: 22px; height: 22px; flex: none; margin-top: 2px; accent-color: var(--ink); }
 .trap { position: absolute; left: -9999px; }
 .err { color: var(--bad); font-weight: 600; min-height: 1.5em; margin-top: 12px; }
-.stage { display: inline-block; margin-top: 14px; padding: 2px 14px; border-radius: 999px; font-weight: 700; background: var(--rani); color: #fff; }
+.stage { display: inline-block; margin: 14px 0 24px; padding: 2px 14px; border-radius: 999px; font-weight: 700; background: var(--rani); color: #fff; }
 .note { padding: 14px 18px; border-radius: 16px; background: var(--well); }
 .note.warn { background: var(--turmeric); }
 .yours { padding: 26px; border-radius: 24px; border: 2px solid var(--rani); }
@@ -163,8 +163,8 @@ async function showForm() {
   let feds = [], turn = 0;
   const groups = () => {
     const fed = feds.find(x => x.id === form.querySelector("[name=fed]:checked")?.value);
-    $("#pref").innerHTML = fed ? `<label class="f">Is there a group you would like? The federation decides who makes what, because one group often can't make a large order alone.
-      <select name="group">${opts(fed.groups.map(g => [g.id, `${g.name}, ${g.village}`]), "No preference")}</select></label>` : "";
+    $("#pref").innerHTML = fed ? `<label class="f">Is there a group you would like?
+      <select name="group">${opts(fed.groups.map(g => [g.id, `${g.name}, ${g.village}`]), "No preference")}</select><small>The federation decides who makes what, because one group often can't make a large order alone.</small></label>` : "";
   };
   const find = async () => {
     if (!v("trade") || !v("state") || !v("district")) return;
@@ -250,7 +250,8 @@ function render(v, token) {
       : `<p class="soft" style="margin-top:16px">Open until ${longDate(o.expires_at)}. To change something, call the federation before you agree.</p>
          <div class="btns"><button class="btn main" data-do="agree">I agree to these terms</button></div>`}</div></section>`;
   if (s === "agreed") h += `<section><div class="yours"><h2>Pay the deposit to confirm: ${inr(o.sheet.deposit)}</h2>
-    <p>Pay the federation's own bank account. They give you the account details on the phone. Before you pay, check them by calling the number you already spoke to. Paaludar never asks you for money.</p></div></section>`;
+    <p>Pay the federation's own bank account. They give you the account details on the phone. Before you pay, check them by calling the number you already spoke to. Paaludar never asks you for money.</p>
+    ${v.simulated ? `<p class="note warn" style="margin-top:14px">This is a rehearsal site: the deposit is simulated and no money moves.</p>` : ""}</div></section>`;
   if (last && last.approved === null) h += `<section><div class="yours"><h2>${last.by_hand ? "Your sample is on its way" : "Look at your sample"}</h2>
     <img class="sample" data-round="${last.round}" alt="Photo of the sample">${last.note ? `<p style="margin-top:10px">${esc(last.note)}</p>` : ""}
     <p class="soft" style="margin-top:10px">${last.by_hand ? "Wait until you have it in your hands. " : ""}Every group works from the sample you approve, so check it carefully.</p>
