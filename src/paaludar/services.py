@@ -10,7 +10,7 @@ from statistics import median
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
-from . import trades, workload
+from . import briefing, trades, workload
 from .core import allocation, capacity, costing, ledger
 from .core.money import BP
 from .models import (
@@ -192,6 +192,8 @@ def propose_member_split(s: Session, order: Order, group_id: str, leader: str, t
     group = s.get(Group, group_id)
     if group.leader_id != leader:
         raise WorkflowError("only the group's leader can split its share")
+    if why := briefing.holds(s, order, group_id):
+        raise WorkflowError(why)
     answered = s.scalars(select(Assignment.member_id).join(Member).where(
         Assignment.order_id == order.id, Member.group_id == group_id,
         or_(Assignment.accepted.is_not(None), Assignment.status != AssignmentStatus.PROPOSED))).all()

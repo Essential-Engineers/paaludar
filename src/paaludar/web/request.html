@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Request an order · Paaludar</title>
+<style>
+/* The dashboard's Daybook look (frontend/src/styles.css). No web fonts: this page asks no other site for anything. */
+:root {
+  --font: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ink:#17171c; --soft:#55565f; --line:#e6e6ea; --well:#f0f0f3; --rani:#c2185b; --rani-ink:#a3134b; --turmeric:#fff4d1; --bad:#b3261e;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #fff; color: var(--ink); font: 17px/1.5 var(--font); overflow-wrap: anywhere; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+a { color: var(--rani-ink); }
+.wrap { max-width: 54rem; margin: 0 auto; padding: 0 24px; }
+header { border-bottom: 1px solid var(--line); }
+header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 64px; }
+.mark { display: inline-flex; align-items: center; gap: 9px; font-weight: 800; font-size: 22px; letter-spacing: -.01em; color: var(--ink); text-decoration: none; }
+.mark svg { width: 24px; height: 24px; color: var(--rani); }
+header small { color: var(--soft); font-size: 15px; }
+main.wrap { padding-top: 36px; padding-bottom: 56px; }
+h1 { font-size: 40px; line-height: 1.1; font-weight: 800; letter-spacing: -.02em; margin: 2px 0 8px; }
+h2 { font-size: 22px; line-height: 1.25; font-weight: 800; margin: 0 0 12px; }
+h3 { font-size: 17px; font-weight: 800; margin: 18px 0 6px; }
+p { margin: 0; }
+.soft { color: var(--soft); }
+.lead { max-width: 60ch; }
+section { padding: 28px 0; border-top: 1px solid var(--line); }
+form section:first-of-type { border-top: 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 18px 20px; }
+.full { grid-column: 1 / -1; }
+label.f { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+label.f small { font-weight: 400; color: var(--soft); font-size: 15px; }
+.f input, .f select, .f textarea { min-height: 48px; padding: 8px 14px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; font-weight: 400; width: 100%; }
+.f textarea { resize: vertical; }
+.f :user-invalid { border-color: var(--bad); }
+select { appearance: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2317171c' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center / 20px; padding-right: 42px !important; text-overflow: ellipsis; }
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select::picker-icon { display: none; }
+  ::picker(select) { border: 2px solid var(--ink); border-radius: 14px; background: #fff; padding: 6px; margin-top: 6px; max-height: 320px; }
+  option { min-height: 44px; padding: 8px 12px; border-radius: 9px; font-weight: 400; }
+  option:hover, option:focus-visible { background: var(--well); outline: none; }
+  option:checked { background: var(--ink); color: #fff; }
+  option::checkmark { display: none; }
+}
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 14px; border: 2px solid var(--ink); background: #fff; color: var(--ink); font-weight: 700; text-decoration: none; cursor: pointer; }
+.btn.ink { background: var(--ink); color: #fff; }
+.btn.main { background: var(--rani); border-color: var(--rani); color: #fff; }
+.btn:disabled { opacity: .55; cursor: default; }
+.btns { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.feds { display: grid; gap: 12px; border: 0; margin: 0; padding: 0; }
+.fed { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; padding: 16px 18px; border: 2px solid var(--line); border-radius: 16px; cursor: pointer; }
+.fed:has(input:checked) { border-color: var(--ink); background: var(--well); }
+.fed input { width: 22px; height: 22px; margin: 3px 0 0; accent-color: var(--ink); }
+.fed > span { grid-column: 2; }
+.fed b { font-size: 19px; }
+.near { display: inline-block; margin-left: 6px; padding: 1px 10px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; }
+.tick { display: flex; gap: 12px; padding: 14px 16px; border-radius: 14px; background: var(--well); }
+.tick input { width: 22px; height: 22px; flex: none; margin-top: 2px; accent-color: var(--ink); }
+.trap { position: absolute; left: -9999px; }
+.err { color: var(--bad); font-weight: 600; min-height: 1.5em; margin-top: 12px; }
+.stage { display: inline-block; margin-top: 14px; padding: 2px 14px; border-radius: 999px; font-weight: 700; background: var(--rani); color: #fff; }
+.note { padding: 14px 18px; border-radius: 16px; background: var(--well); }
+.note.warn { background: var(--turmeric); }
+.yours { padding: 26px; border-radius: 24px; border: 2px solid var(--rani); }
+dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); margin: 0; }
+dt, dd { padding: 10px 0; border-top: 1px solid var(--line); margin: 0; }
+dt { color: var(--soft); padding-right: 16px; }
+dd { font-weight: 600; }
+ul { margin: 0; padding-left: 20px; }
+.pics { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+.pics img, .sample { max-width: 100%; max-height: 320px; border-radius: 14px; background: var(--well); }
+.pics img { width: 150px; height: 150px; object-fit: cover; }
+.link { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.link input { flex: 1 1 260px; min-width: 0; min-height: 48px; padding: 8px 14px; border: 2px solid var(--ink); border-radius: 12px; }
+.empty { padding: 48px 0; }
+footer { border-top: 1px solid var(--line); color: var(--soft); font-size: 15px; padding: 20px 0 32px; }
+@media (max-width: 600px) { .wrap { padding: 0 16px; } h1 { font-size: 32px; } .yours { padding: 18px; } dl { grid-template-columns: 1fr; } dd { border: 0; padding-top: 0; } dt { padding-bottom: 0; } }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="mark" href="/"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4.5" aria-hidden="true"><path d="M4 30V13a10 10 0 1 1 10 10H1M12 31V13a2 2 0 1 1 2 2H0"/></svg>Paaludar</a>
+  <small id="where">Request an order</small>
+</div></header>
+<main class="wrap" id="main"><p class="empty soft">Loading</p></main>
+<footer><div class="wrap" id="foot"></div></footer>
+<script>
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const n = x => Number(x || 0).toLocaleString("en-IN");
+const inr = paise => "₹" + (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const longDate = d => new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : "";
+const opts = (xs, first) => (first ? `<option value="">${esc(first)}</option>` : "") + xs.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
+const call = async (path, body) => {
+  const form = body instanceof FormData;
+  const r = await fetch(path, { method: body ? "POST" : "GET", headers: form || !body ? {} : { "Content-Type": "application/json" },
+    body: form ? body : body && JSON.stringify(body), cache: "no-store", referrerPolicy: "no-referrer" });
+  const type = r.headers.get("content-type") || "";
+  if (r.ok && type.startsWith("image/")) return r.blob();
+  const x = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(typeof x.detail === "string" ? x.detail : "Please check the form: something is missing or too long."), { status: r.status });
+  return x;
+};
+
+/* ---------- the form ---------- */
+// What matters for each kind of work. "Not sure" is a fine answer: the federation asks on the call.
+const ASK = {
+  tailoring: ["Size", "Cloth", "Colour", "Handles, zips or buttons", "Printing or logo", "Packing"],
+  embroidery: ["Size", "Cloth", "Colours of thread", "Design", "Where the design goes", "Packing"],
+  food: ["Weight of each pack", "Ingredients to use or avoid", "Taste, such as mild or spicy", "Shelf life", "Label", "Packing"],
+  crafts: ["Size", "Material", "Colour or finish", "Design", "Packing"],
+  weaving: ["Length and width", "Yarn", "Colour", "Border or pattern", "Finishing", "Packing"],
+};
+const newToken = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+async function showForm() {
+  $("#where").textContent = "Request an order";
+  $("#foot").textContent = "Paaludar never takes your money. If you agree to an order, you pay the federation directly.";
+  const f = await call("/request/form"), opened = Date.now(), token = newToken();
+  if (!f.open) { $("#main").innerHTML = `<div class="empty"><h1>Requests are closed for now</h1><p class="soft">Please come back later.</p></div>`; return; }
+  const least = new Date(new Date(f.today + "T12:00:00").getTime() + f.min_notice * 864e5).toISOString().slice(0, 10);
+  $("#main").innerHTML = `<h1>Request an order</h1>
+  <p class="soft lead">Tell a federation of women's self-help groups what you need. They phone you to talk it through. Nothing is ordered until you agree to the price and terms.</p>
+  <form id="f" novalidate>
+    <section><h2>What you need</h2><div class="grid">
+      <label class="f full">Product<input name="product" required maxlength="80" placeholder="Cotton tote bag"></label>
+      <label class="f">Kind of work<select name="trade" required>${opts(Object.entries(f.trades), "Choose one")}</select></label>
+      <label class="f">How many pieces or packs<input name="quantity" type="number" inputmode="numeric" min="1" max="1000000" required></label>
+      <label class="f">Needed by<input name="due" type="date" min="${least}" required></label>
+      <label class="f">Price you have in mind, each (₹)<input name="price" inputmode="decimal" pattern="[0-9,]+(\\.[0-9]{1,2})?" placeholder="Optional"></label>
+    </div><div id="ask"></div></section>
+    <section><h2>Where you are</h2><div class="grid">
+      <label class="f">State<select name="state" required>${opts(f.states.map(x => [x, x]), "Choose one")}</select></label>
+      <label class="f">District<input name="district" list="districts" required maxlength="60" autocomplete="off"></label><datalist id="districts"></datalist>
+      <label class="f full">Where should it be delivered?<input name="place" required maxlength="200" autocomplete="street-address"></label>
+    </div></section>
+    <section aria-live="polite"><h2>Who should make it</h2><div id="feds"><p class="soft">Choose the kind of work, state and district to see federations near you.</p></div></section>
+    <section><h2>The sample</h2><div class="grid"><label class="f full">Before the full order is made, you approve a real sample. How would you like to see it?
+      <select name="sample"><option value="hand">Send it to me, so I can hold it</option><option value="photo">Photos are enough</option></select></label></div></section>
+    <section><h2>How to reach you</h2><div class="grid">
+      <label class="f">Your name<input name="contact" required maxlength="80" autocomplete="name"></label>
+      <label class="f">Mobile number<input name="phone" type="tel" inputmode="tel" required autocomplete="tel" maxlength="20"><small>The federation calls this number before it can accept.</small></label>
+      <label class="f">Organisation<input name="organisation" maxlength="100" autocomplete="organization" placeholder="Optional"></label>
+      <label class="f">Email<input name="email" type="email" maxlength="120" autocomplete="email" placeholder="Optional"></label>
+      <label class="f">What kind of buyer are you?<select name="kind" required>${opts(Object.entries(f.kinds), "Choose one")}</select></label>
+      <label class="f">How did you hear about us?<input name="heard" maxlength="100" placeholder="Optional"></label>
+      <label class="trap" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+      <label class="tick full"><input name="consent" type="checkbox" required><span>Paaludar may keep these details and show them to the federation I choose, so that it can call me about this request.
+        If no order follows, my contact details are removed after 90 days.</span></label>
+    </div>
+    <p class="err" role="alert" id="err"></p>
+    <button class="btn main" id="go">Send request</button></section>
+  </form>`;
+  const form = $("#f"), v = k => (form.elements[k]?.value ?? "").trim();
+  let feds = [], turn = 0;
+  const groups = () => {
+    const fed = feds.find(x => x.id === form.querySelector("[name=fed]:checked")?.value);
+    $("#pref").innerHTML = fed ? `<label class="f">Is there a group you would like? The federation decides who makes what, because one group often can't make a large order alone.
+      <select name="group">${opts(fed.groups.map(g => [g.id, `${g.name}, ${g.village}`]), "No preference")}</select></label>` : "";
+  };
+  const find = async () => {
+    if (!v("trade") || !v("state") || !v("district")) return;
+    const mine = ++turn;
+    let found;
+    try { found = await call("/request/find", { trade: v("trade"), state: v("state"), district: v("district") }); }
+    catch (e) { if (mine === turn) $("#feds").innerHTML = `<p class="note warn">${esc(e.message)}</p>`; return; }
+    if (mine !== turn) return;
+    feds = found;
+    const NEAR = ["In your district", "Delivers to your district", "In your state"];
+    $("#feds").innerHTML = feds.length ? `<fieldset class="feds" aria-label="Federations">${feds.map((x, i) => `<label class="fed"><input type="radio" name="fed" value="${esc(x.id)}" ${i ? "" : "checked"}>
+        <span><b>${esc(x.name)}</b> <i class="near" style="font-style:normal">${NEAR[x.near]}</i></span>
+        <span class="soft">${esc(x.district)}, ${esc(x.state)}. ${n(x.groups.length)} group${x.groups.length === 1 ? "" : "s"} for this work: ${esc(x.groups.map(g => `${g.name} (${g.village})`).join(", "))}.
+          ${x.completed ? `${n(x.completed)} order${x.completed === 1 ? "" : "s"} completed through Paaludar.` : "New to Paaludar."}</span></label>`).join("")}</fieldset><div id="pref" style="margin-top:18px"></div>`
+      : `<p class="note warn">No federation near you takes this work through Paaludar yet. Send the request anyway: we keep it, and pass it on if we find one.</p><div id="pref"></div>`;
+    groups();
+  };
+  form.addEventListener("change", e => {
+    if (e.target.name === "trade") $("#ask").innerHTML = v("trade") ? `<h3>Details</h3><p class="soft" style="margin-bottom:12px">Leave out anything you are not sure about. The federation will ask.</p><div class="grid">${
+      ASK[v("trade")].map(q => `<label class="f">${esc(q)}<input data-ask="${esc(q)}" maxlength="200" placeholder="Not sure"></label>`).join("")}</div>` : "";
+    if (e.target.name === "state") $("#districts").innerHTML = (f.districts[v("state")] || []).map(x => `<option value="${esc(x)}">`).join("");
+    if (["trade", "state", "district"].includes(e.target.name)) find();
+    if (e.target.name === "fed") groups();
+  });
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    $("#err").textContent = "";
+    if (!form.checkValidity()) {
+      const first = form.querySelector(":invalid:not(fieldset)");
+      $("#err").textContent = first.type === "checkbox" ? "Please tick the box about your details." : `Please check: ${first.closest("label").firstChild.textContent.trim()}`;
+      first.focus(); return;
+    }
+    $("#go").disabled = true; $("#go").textContent = "Sending";
+    try {
+      await call("/request/send", { token, federation_id: form.querySelector("[name=fed]:checked")?.value || null, preferred_group: v("group") || null,
+        contact: v("contact"), organisation: v("organisation") || null, phone: v("phone"), email: v("email") || null, place: v("place"), kind: v("kind"),
+        heard: v("heard") || null, state: v("state"), district: v("district"), product: v("product"), trade: v("trade"),
+        details: Object.fromEntries($$("[data-ask]").map(x => [x.dataset.ask, x.value.trim()]).filter(x => x[1])), quantity: +v("quantity"),
+        target_price: v("price") ? Math.round(parseFloat(v("price").replace(/,/g, "")) * 100) : null, due: v("due"), sample: v("sample"),
+        consent: true, website: v("website"), seconds: Math.round((Date.now() - opened) / 1000) });
+      history.replaceState(null, "", "/request#" + token); fresh = true; start(); scrollTo(0, 0);
+    } catch (x) { $("#err").textContent = x.message; $("#go").disabled = false; $("#go").textContent = "Send request"; }
+  });
+}
+
+/* ---------- the buyer's private page ---------- */
+let fresh = false;
+const STATUS = { new: "Waiting for the federation", offered: "Terms to read", agreed: "Agreed, waiting for your deposit", ordered: "Order confirmed",
+  declined: "Not accepted", cancelled: "Cancelled" };
+const list = (title, xs) => xs?.length ? `<h3>${title}</h3><ul>${xs.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+const rows = xs => `<dl>${xs.filter(x => x && x[1]).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+
+function sheet(o) {
+  const s = o.sheet;
+  return rows([["Product", s.product], ["Quantity", n(s.quantity)], ["Price each", inr(s.price)], ["Total", inr(s.total)], ["Tax", s.tax || "None added"],
+      ["Delivered by", longDate(s.due)], ...Object.entries(s.details)])
+    + list("It must have", s.must) + list("You may reject a piece if", s.reject)
+    + `<h3>Terms</h3><ul>
+      <li>${s.deposit ? `${s.deposit_bp / 100}% deposit, ${inr(s.deposit)}, paid to the federation's own bank account. Work starts after it arrives.` : "No deposit."}</li>
+      <li>The rest within ${n(s.balance_days)} day${s.balance_days === 1 ? "" : "s"} of accepting the goods.</li>
+      <li>${s.transport === "included" ? "Transport is included in the price." : "You arrange and pay for transport."} ${s.samples === "included" ? "Samples are included." : "You pay for sending the sample."}</li>
+      <li>You approve a real sample first, with up to ${n(s.sample_rounds)} round${s.sample_rounds === 1 ? "" : "s"} of samples. If you answer late, the delivery date moves by the same time.</li>
+      <li>Tell the federation about faulty pieces within ${n(s.defect_days)} days of delivery. They are remade or taken off what you owe.</li>
+      <li>If you cancel, you get back the deposit less what has already been spent on material and work. If the federation can't deliver, it returns what you paid for anything not delivered.</li>
+      ${s.help ? `<li>Questions or problems: ${esc(s.help)}</li>` : ""}
+      <li>This agreement is between you and the federation. Paaludar keeps the record and never holds the money.</li></ul>`;
+}
+
+function render(v, token) {
+  const o = v.offer, S = v.samples, last = S[S.length - 1], s = v.status, open = ["new", "offered", "agreed"].includes(s);
+  let h = `<p class="soft">Your request${v.federation ? ` to ${esc(v.federation.name)}` : ""}</p><h1>${esc(cap(v.product))}</h1>
+    <p class="soft">${n(v.quantity)}, needed by ${longDate(v.due)}.</p><span class="stage">${s === "ordered" && v.stage ? esc(v.stage) : STATUS[s]}</span>`;
+  if (fresh || open) h += `<section><h2>${fresh ? "Request sent. Keep this page." : "This is your private page"}</h2>
+    <p class="${fresh ? "note warn" : "soft"}">Everything about this request appears here. Save this link: it is the only way back, and anyone who has it can answer for you, so don't forward it.</p>
+    <div class="link"><input readonly aria-label="Your private link" value="${esc(location.href)}"><button class="btn" data-copy>Copy link</button></div></section>`;
+
+  if (s === "new") h += `<section><h2>What happens next</h2><p>${!v.federation ? "No federation has your request yet. We will pass it on if we find one, and someone may call you."
+    : v.called ? `${esc(v.federation.name)} has spoken to you and is preparing the terms.` : `${esc(v.federation.name)} checks whether its groups can make this in time, then phones you.`}</p></section>`;
+  if (s === "declined") h += `<section><h2>The federation can't take this order</h2><p class="note">${esc(v.reason)}</p><div class="btns"><a class="btn ink" href="/request" data-new>Ask another federation</a></div></section>`;
+  if (s === "offered") h += `<section><div class="yours"><h2>${o.expired ? "These terms have expired" : "Read the terms, then decide"}</h2>${sheet(o)}
+    ${o.sheet.open.length ? `<h3>Still to settle</h3><ul>${o.sheet.open.map(x => `<li>${esc(x)}</li>`).join("")}</ul><p class="note warn" style="margin-top:14px">Tell the federation your answers. You can agree once it sends the finished terms.</p>`
+      : o.expired ? `<p class="note warn" style="margin-top:14px">Ask the federation to send them again.</p>`
+      : `<p class="soft" style="margin-top:16px">Open until ${longDate(o.expires_at)}. To change something, call the federation before you agree.</p>
+         <div class="btns"><button class="btn main" data-do="agree">I agree to these terms</button></div>`}</div></section>`;
+  if (s === "agreed") h += `<section><div class="yours"><h2>Pay the deposit to confirm: ${inr(o.sheet.deposit)}</h2>
+    <p>Pay the federation's own bank account. They give you the account details on the phone. Before you pay, check them by calling the number you already spoke to. Paaludar never asks you for money.</p></div></section>`;
+  if (last && last.approved === null) h += `<section><div class="yours"><h2>${last.by_hand ? "Your sample is on its way" : "Look at your sample"}</h2>
+    <img class="sample" data-round="${last.round}" alt="Photo of the sample">${last.note ? `<p style="margin-top:10px">${esc(last.note)}</p>` : ""}
+    <p class="soft" style="margin-top:10px">${last.by_hand ? "Wait until you have it in your hands. " : ""}Every group works from the sample you approve, so check it carefully.</p>
+    <div class="btns"><button class="btn main" data-do="approve">Approve this sample</button></div>
+    <label class="f" style="margin-top:18px">Or say what should change<textarea id="change" rows="3" maxlength="500"></textarea></label>
+    <div class="btns"><button class="btn" data-do="change">Ask for changes</button></div></div></section>`;
+  else if (last) h += `<section><h2>${last.approved ? "You approved the sample" : "You asked for changes"}</h2>${last.approved ? `<img class="sample" data-round="${last.round}" alt="The sample you approved">
+      <p class="soft" style="margin-top:10px">Each group gets a copy, and its leader confirms she has understood your order before work starts.</p>` : `<p class="note">${esc(last.answer)}</p><p class="soft" style="margin-top:10px">The federation will send a new sample.</p>`}</section>`;
+  else if (s === "ordered") h += `<section><h2>Your sample comes next</h2><p>One of the groups makes it. You approve it here before the full order starts.</p></section>`;
+  if (s === "ordered") h += `<section><h2>Follow the order, or share it</h2><p class="soft">A tracking link shows progress, receipts and payments. It can't change anything, so you can forward it.</p>
+    <div class="btns" id="share"><button class="btn ink" data-do="share">Get a tracking link</button></div></section>`;
+  if (open && v.called) h += `<section><h2>Photos of what you want</h2><p class="soft">Up to four. They help the groups see what you mean.</p><div class="pics">${Array.from({ length: v.photos }, (_, i) => `<img data-photo="${i}" alt="Your photo ${i + 1}">`).join("")}</div>
+    ${v.photos < 4 ? `<label class="f" style="margin-top:14px">Add a photo<input type="file" id="photo" accept="image/jpeg,image/png,image/webp"></label>` : ""}</section>`;
+  if (o && ["agreed", "ordered"].includes(s)) h += `<section><h2>What you agreed</h2><p class="soft" style="margin-bottom:12px">Version ${o.version}, agreed on ${longDate(o.agreed_at)}.</p>${sheet(o)}</section>`;
+  h += `<section><h2>What you asked for</h2>${rows([["Quantity", n(v.quantity)], ["Price in mind", v.target_price ? inr(v.target_price) : ""], ["Needed by", longDate(v.due)],
+    ...Object.entries(v.details), ["Deliver to", v.place], ["Group you would like", v.preferred], ["Sample", v.sample === "hand" ? "In your hands" : "By photo"]])}</section>`;
+  if (open) h += `<section><button class="btn" data-do="cancel">Cancel this request</button></section>`;
+  $("#main").innerHTML = `<p class="err" role="alert" id="err" style="margin:0"></p>` + h;
+  const picture = async (el, body) => { try { el.src = URL.createObjectURL(await call("/request/see-photo", { token, ...body })); } catch { el.replaceWith("The photo could not be loaded."); } };
+  $$("[data-round]").forEach(x => picture(x, { round: +x.dataset.round }));
+  $$("[data-photo]").forEach(x => picture(x, { photo: +x.dataset.photo }));
+  $("[data-copy]")?.addEventListener("click", e => copy(e.target, location.href));
+  $("[data-new]")?.addEventListener("click", e => { e.preventDefault(); history.pushState(null, "", "/request"); start(); });
+  $("#photo")?.addEventListener("change", e => { const f = new FormData(); f.append("token", token); f.append("photo", e.target.files[0]); act(() => call("/request/photo", f), token); });
+  $$("[data-do]").forEach(b => b.addEventListener("click", () => {
+    const what = b.dataset.do;
+    if (what === "cancel" && !confirm("Cancel this request?")) return;
+    if (what === "approve" && !confirm("Approve this sample? The groups will make the whole order like it.")) return;
+    b.disabled = true;
+    if (what === "share") return call("/request/share", { token }).then(x => {
+      const url = location.origin + x.path;
+      $("#share").innerHTML = `<div class="link" style="flex:1;margin:0"><input readonly aria-label="Tracking link" value="${esc(url)}"><button class="btn">Copy link</button><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open</a></div>`;
+      $("#share button").addEventListener("click", e => copy(e.target, url));
+    }, x => fail(x, b));
+    act(() => what === "agree" ? call("/request/agree", { token, version: o.version }) : what === "cancel" ? call("/request/cancel", { token })
+      : call("/request/sample", { token, round: last.round, ok: what === "approve", change: what === "change" ? $("#change").value : null }), token, b);
+  }));
+}
+const copy = (b, text) => navigator.clipboard.writeText(text).then(() => { b.textContent = "Copied"; }, () => { b.parentElement.querySelector("input").select(); });
+const fail = (e, b) => { $("#err").textContent = e.message; if (b) b.disabled = false; $("#err").scrollIntoView({ block: "center" }); };
+const act = (fn, token, b) => fn().then(v => { fresh = false; render(v, token); scrollTo(0, 0); }, e => fail(e, b));
+
+async function start() {
+  const token = location.hash.slice(1);
+  try {
+    if (!token) return await showForm();
+    $("#where").textContent = "Your request";
+    $("#foot").textContent = "This page is private to you. Paaludar never asks you for money or a password.";
+    render(await call("/request/view", { token }), token);
+  } catch (e) {
+    $("#main").innerHTML = `<div class="empty"><h1>${e.status === 404 ? "Page not active" : "Something went wrong"}</h1><p class="soft">${esc(e.status ? e.message : "The page could not reach Paaludar. Check your connection and reload.")}</p></div>`;
+  }
+}
+start();
+window.addEventListener("hashchange", start);
+</script>
+</body>
+</html>
