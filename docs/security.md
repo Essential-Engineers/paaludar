@@ -93,6 +93,13 @@
 - The page is separate from the dashboard (`web/buyer.html`), sets no cookies, and is served with
   `no-store`, `no-referrer` and `noindex`.
 
+**Public request form.** No account and no file upload until the federation has phoned the buyer. A hidden field, limits
+per connection, phone number and federation, a spam mark, and a switch that closes the form. The private link's token is
+made in the buyer's browser, travels after `#` or in request bodies (so it is in no log), and is stored as a hash; the
+federation can replace it. Contact details never go in the event log. The buyer never sees costs, capacity or members.
+Not built: a challenge such as Turnstile. The limits per connection live in memory and need the proxy to pass on the
+visitor's address; `FORWARDED_ALLOW_IPS=*` is safe only while the app's port is reachable from the proxy alone.
+
 ## Known gaps, in order
 
 | # | Gap | Fix | Before |

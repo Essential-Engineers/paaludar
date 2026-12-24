@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import advances, alerts, disbursements, fulfilment, payouts, scheduler, trades
+from . import advances, alerts, briefing, disbursements, fulfilment, payouts, scheduler, trades
 from .core.money import format_inr
 from .models import (
     Absence,
@@ -52,7 +52,7 @@ def _order_head(o: Order, day: date) -> dict:
 
 # The order's life, as both screens show it. Each group moves through these on its own.
 STEPS = ("cost", "split", "members", "making", "delivery", "vote", "paid")
-STEP_OF = {"cost": "cost", "split": "split", "approve": "split", "share": "members", "asking": "members",
+STEP_OF = {"cost": "cost", "split": "split", "approve": "split", "brief": "members", "share": "members", "asking": "members",
            "making": "making", "receipt": "delivery", "close": "delivery", "prepare": "vote", "open_vote": "vote",
            "voting": "vote", "release": "vote", "paying": "paid", "paid": "paid"}
 
@@ -76,7 +76,12 @@ def group_stage(s: Session, o: Order, group_id: str) -> dict:
     handed = {h.member_id for h in s.scalars(select(Handover).where(Handover.order_id == o.id))}
     working = [(a, m) for a, m in rows if a.accepted]
     out["handovers_missing"] = [m.name for a, m in working if m.id not in handed]
-    if not rows:
+    if not rows and (why := briefing.holds(s, o, group_id)):
+        # The sample comes first. The leader acts only once her group's copy is on its way.
+        sent = briefing.copy_sent(s, o, group_id)
+        stage, who = "brief", "leader" if sent else "federation"
+        out["waits_for"] = why
+    elif not rows:
         stage, who = "share", "leader"
     elif out["answered"] < out["asked"]:
         stage, who = "asking", "members"

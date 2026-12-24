@@ -240,6 +240,37 @@ export interface Account {
   must_change_password: boolean;
 }
 
+export interface Sheet {
+  product: string; quantity: number; due: string; details: Record<string, string>; must: string[]; reject: string[];
+  price?: number; total?: number; deposit?: number; deposit_bp?: number; balance_days?: number; transport?: string; samples?: string;
+  sample_rounds?: number; defect_days?: number; tax?: string; help?: string; open?: string[];
+}
+
+/** What the buyer agreed to, their sample, and each group's copy (briefing.py). */
+export interface Brief {
+  request: number | null; // null: the federation typed the order in, so nothing waits for a sample
+  sheet: Sheet;
+  sample_by: string | null;
+  photos: number;
+  rounds: { round: number; by_hand: boolean; note: string | null; sent_at: string; approved: boolean | null; answer: string | null }[];
+  groups: { id: string; name: string; holds: string | null; sent_at: string | null; received_at: string | null; understood_at: string | null;
+    question: string | null; answer: string | null }[];
+}
+
+export interface BuyerRequest {
+  id: number; status: string; product: string; trade: string; trade_label: string; quantity: number; target_price: number | null; due: string;
+  details: Record<string, string>; state: string; district: string; place: string | null; sample: string; created_at: string; reason: string | null;
+  photos: number; order_id: number | null; federation_id: string | null; contact: string | null; organisation: string | null; phone: string | null;
+  email: string | null; kind: string; heard: string | null; preferred: string | null; called_at: string | null; call_note: string | null; slow: boolean;
+  offers: { version: number; sheet: Sheet; created_at: string; expires_at: string; expired: boolean; agreed_at: string | null; material: number; overhead: number; wage: number }[];
+  check?: { days: number; lead_days: number; total: number; enough: boolean; pieces_a_day: number | null; others: { requests: number; pieces: number };
+    groups: { id: string; name: string; village: string; members: number; pieces: number; orders: number[] }[] } | null;
+}
+
+export interface FederationRow {
+  id: string; name: string; state: string | null; district: string | null; serves: string[]; listed: boolean; paused: boolean; groups: number; members: number;
+}
+
 /** One line of "What happened today": India time, the group it is about (none for the whole order), a sentence. */
 export interface TodayItem {
   at: string;

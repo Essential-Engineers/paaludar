@@ -185,6 +185,17 @@ POLICY: dict[str, Rule] = {
     "payout_report": ANYONE, "sample_photo": ANYONE, "check_photo": ANYONE, "verify": READ_FED,
     "call_schedule": READ_FED, "list_trades": ANYONE, "guess_trade": ANYONE,
     "group_members": ANYONE,
+    # a buyer's request: the public form and the buyer's private page (its token is the key), then the federation's side
+    "request_page": PUBLIC, "request_form": PUBLIC, "request_find": PUBLIC, "request_send": PUBLIC, "request_view": PUBLIC,
+    "request_agree": PUBLIC, "request_cancel": PUBLIC, "request_add_photo": PUBLIC, "request_see_photo": PUBLIC,
+    "request_sample": PUBLIC, "request_share": PUBLIC,
+    "list_requests": roles(A, OB), "read_request": roles(A, OB), "call_request": roles(OB), "decline_request": roles(A, OB),
+    "spam_request": roles(A, OB), "assign_request": roles(A), "offer_request": roles(OB), "confirm_request": roles(OB),
+    "relink_request": roles(OB), "request_photo": roles(A, OB), "request_switch": roles(A),
+    "add_federation": roles(A), "list_federation": roles(A), "federation_rows": roles(A, OB), "pause_federation": roles(OB),
+    # the buyer's sample and each group's copy, before bulk work starts
+    "order_sheet": READ_FED, "group_sheet": ANYONE, "send_sample": roles(OB), "send_copy": roles(OB), "answer_question": roles(OB),
+    "copy_received": roles(L), "sheet_understood": roles(L), "ask_question": roles(L), "round_photo": READ_FED,
     # onboarding: the federation adds an SHG with its leader; the leader adds her members
     "add_group": roles(OB), "add_member": roles(L),
     # the federation: orders, splitting across groups, quality sample, delivery, money

@@ -8,6 +8,7 @@ import { capital, inr, n, names, plural, RUPEES, rs, rupeeValue, shortDate, toPa
 import { Meter, OrderHead, Steps, Today } from "./layout";
 import { federationJobs, groupLine, groupProgress, groupsByNeed, sharedSets, type Job } from "./tasks";
 import type { FedGroup, FederationView, Quote, SharedAccount, TodayItem } from "./types";
+import { FederationBrief, SheetOnly } from "./requests";
 import { Chip, Drawer, Facts, Field, useUi } from "./ui";
 
 function dueLine(o: FederationView["order"]) {
@@ -154,7 +155,7 @@ function runJob(a: Actions, j: Job) {
 }
 
 export function FederationHome({ v, today, picker }: { v: FederationView; today: TodayItem[] | null; picker: ReactNode }) {
-  const app = useApp(), a = useActions(v), o = v.order, f = v.fulfilment, ro = app.readOnly;
+  const app = useApp(), ui = useUi(), a = useActions(v), o = v.order, f = v.fulfilment, ro = app.readOnly;
   const [open, setOpen] = useState<string | null>(null);
   const jobs = ro || v.stage ? [] : federationJobs(v);
   const [first, ...rest] = jobs;
@@ -183,7 +184,7 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
               {first.why && <p className="why">{first.why}</p>}
               <div className="btns"><button className="btn" onClick={() => runJob(a, first)}>{first.label}</button></div>
             </section>
-          ) : (
+          ) : !v.groups.every((g) => g.stage.stage === "brief") && (
             <section className="now theirs" aria-labelledby="now-h">
               <p className="kick">{ro ? "Read only" : "Nothing is waiting on you"}</p>
               <h2 id="now-h">{o.status === "partial" ? `The groups are done, ${plural(f.outstanding, "piece")} short.`
@@ -192,6 +193,8 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
                 : o.status === "partial" ? "Agree with the buyer how to handle the rest. Group payouts go ahead for accepted work." : "Open a group for its details."}</p>
             </section>
           ))}
+
+          {v.groups.some((g) => g.stage.stage === "brief") && <FederationBrief orderId={o.id} ro={ro} />}
 
           {rest.length > 0 && (
             <section className="jobs" aria-labelledby="also-h">
@@ -261,6 +264,7 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
           <ul className="tools">
             <li><button onClick={a.pay} disabled={ro}><b>Buyer's payments</b><span>{plural(v.buyer.payments.length, "payment")} recorded, {rs(v.buyer.paid_inr)}</span></button></li>
             <li><button onClick={a.sample} disabled={ro}><b>Buyer's sample</b><span>{o.has_sample ? "Uploaded" : "Not uploaded yet"}</span></button></li>
+            <li><button onClick={() => ui.sheet("Order sheet", "What the buyer wants, word for word. Leaders see it without the price and terms.", <SheetOnly orderId={o.id} />)}><b>Order sheet</b><span>What the buyer asked for</span></button></li>
             {ob && <li><button onClick={a.track}><b>Buyer's tracking link</b><span>A private page for the buyer</span></button></li>}
             {o.started_on && !ro && <li><button onClick={a.update}><b>Update for the buyer</b><span>Draft a progress message</span></button></li>}
             {o.started_on && <li><button onClick={a.calls}><b>Calls on {shortDate(v.day)}</b><span>{calls} scheduled{v.unreached.length ? `, ${v.unreached.length} not reached` : ""}</span></button></li>}

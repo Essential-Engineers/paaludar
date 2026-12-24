@@ -126,6 +126,20 @@ With a real terminal on the server, `docker exec -it <container> python scripts/
 asks for the password there instead. Neither script takes a password as an argument or prints one, and both
 refuse to read one where it would show.
 
+## Production, when a release has a migration
+
+Production has its own compose file, so `environment.sh` doesn't touch it. Release to staging and demo first. Then, in
+the production folder, one step at a time:
+
+1. Back up with `backup-check.sh`; go on only after "restored and matched".
+2. Try the migration on a copy of that backup, with the new image, before the real one.
+3. Run `alembic upgrade head` once with the new image, then change the image line and restart only `app`.
+4. If the checks fail, put the old image line back and restart `app`. That is safe when the migration only adds, as
+   `d7b3f1a86c20` does (the release before it was run against the new schema on 2026-12-23). Leave the schema as it is.
+
+After release: create the first admin (above), who adds each real federation under **Federations**, lists it once it has
+agreed in writing, and opens the form only when someone there is ready to phone buyers. No sample federations here.
+
 ## When a release goes wrong
 
 | What failed | What `environment.sh` does |

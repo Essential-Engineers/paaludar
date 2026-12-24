@@ -55,6 +55,7 @@ export function federationJobs(v: FederationView): Job[] {
 export function groupLine(g: FedGroup): string {
   const s = g.stage, p = g.payout;
   switch (s.stage) {
+    case "brief": return s.who === "leader" ? "The leader is checking her copy of the sample and the order sheet." : "Work waits for the buyer's sample.";
     case "share": return `The leader is splitting its ${n(g.share)} pieces among members.`;
     case "asking": return `Members are answering their calls: ${s.answered} of ${s.asked} so far.`;
     case "making": return g.committed ? `Made ${n(g.made)} of ${n(g.committed)}${g.short ? `, ${n(g.short)} behind at today's pace` : ""}.` : `Making ${n(g.share)} pieces.`;
@@ -78,6 +79,7 @@ export function groupProgress(g: FedGroup): GroupProgress {
   const accepted = d ? { part: d.accepted, whole: d.sent, text: `${n(d.accepted)} of ${n(d.sent)} accepted` } : { part: 0, whole: g.share, text: plural(g.share, "piece") };
   const votes = p && { part: p.vote.approvals, whole: p.vote.eligible, mark: Math.floor(p.vote.eligible / 2) + 1, text: `${p.vote.approvals} of ${p.vote.eligible} approved the pay` };
   switch (s.stage) {
+    case "brief": return { part: 0, whole: g.share, text: plural(g.share, "piece"), status: s.who === "leader" ? "Leader is checking the sample" : "Waiting for the sample" };
     case "share": return { part: 0, whole: g.share, text: plural(g.share, "piece"), status: "Leader is sharing it out" };
     case "asking": return { part: s.answered ?? 0, whole: s.asked ?? 0, text: `${s.answered} of ${s.asked} members answered`, status: "Members are answering" };
     case "making": {
@@ -121,6 +123,10 @@ export function leaderNow(v: LeaderView): LeaderNow {
   switch (st.stage) {
     case "cost": case "split": case "approve":
       return { yours: false, title: "The federation is planning the order.", why: "Your group's share shows here once the split is approved." };
+    case "brief":
+      return st.who === "leader"
+        ? { yours: true, title: "Check the sample and the order sheet with your members.", why: "Below: say when the sample arrives, ask about anything unclear, then confirm. You can split the work after that." }
+        : { yours: false, title: "The buyer is settling the sample.", why: "Your group gets its own copy once the buyer approves it. Work starts after that." };
     case "share":
       return { yours: true, title: `Split your group's ${n(g.share)} pieces among members.`, why: "Paaludar suggests numbers from what each one really makes, with a little extra to cover rejects.", act: "share", label: "Split among members" };
     case "asking":

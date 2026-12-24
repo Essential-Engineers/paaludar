@@ -19,7 +19,8 @@ const CALL_STATUS: Record<string, string> = { dialled: "Ringing her phone", ring
   busy: "Her phone was busy", "no-answer": "She didn't pick up", failed: "The call didn't go through", canceled: "Call ended" };
 
 const bar: CSSProperties = { background: "#17171c", color: "#ffffff", fontSize: 15, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 16px", padding: "6px 16px" };
-const control: CSSProperties = { font: "inherit", minHeight: 40, padding: "4px 10px", borderRadius: 10, border: "2px solid #ffffff", background: "#17171c", color: "#ffffff" };
+const control: CSSProperties = { font: "inherit", minHeight: 40, padding: "4px 10px", borderRadius: 10, border: "2px solid #ffffff", backgroundColor: "#17171c", color: "#ffffff", colorScheme: "dark" };
+const ARROW = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8l5 5 5-5'/%3E%3C/svg%3E\")"; // the stylesheet's, in white
 const said: CSSProperties = { listStyle: "none", margin: 0, padding: 12, maxHeight: 280, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8, background: "#f0f0f3", borderRadius: 14 };
 const line = (her: boolean): CSSProperties => ({ alignSelf: her ? "flex-end" : "flex-start", maxWidth: "85%", padding: "8px 12px", borderRadius: 12,
   background: her ? "#17171c" : "#ffffff", color: her ? "#ffffff" : "#17171c" });
@@ -47,7 +48,7 @@ function DemoBar({ me, day, setDay, signedIn }: BarProps) {
     <div style={bar} role="region" aria-label="Demo controls">
       <strong>Demo</strong>
       <label style={{ display: "flex", alignItems: "center", gap: 8, flex: "0 1 auto", minWidth: 0 }}><span style={{ whiteSpace: "nowrap" }}>Signed in as</span>
-        <select style={{ ...control, minWidth: 0, flex: "1 1 auto" }} value={me?.user.id ?? ""} onChange={(e) => pick(Number(e.target.value))}>
+        <select style={{ ...control, backgroundImage: ARROW, minWidth: 0, flex: "1 1 auto" }} value={me?.user.id ?? ""} onChange={(e) => pick(Number(e.target.value))}>
           {!me && <option value="">Choose an account</option>}
           {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>

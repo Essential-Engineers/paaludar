@@ -8,6 +8,7 @@ import { Picker } from "./layout";
 import { LeaderHome } from "./leader";
 import { NewOrder } from "./neworder";
 import { AccountsPage, ChangePassword, GroupsPage, RecordCheck } from "./people";
+import { FederationsPage, RequestsPage, RequestsWaiting } from "./requests";
 import { SignIn } from "./SignIn";
 import type { Federation, FederationView, GroupRow, LeaderView, Me, OrderSummary, TodayItem, Trade } from "./types";
 import { UiProvider, useUi } from "./ui";
@@ -127,7 +128,9 @@ function SignedIn({ me, day, version, extras, signOut }: { me: Me; day: string; 
   const nav: NavItem[] = [
     ["Today", () => setPage("home"), page === "home"],
     ...(role === "office_bearer" ? [["New order", () => setPage("new-order"), page === "new-order"] as NavItem] : []),
+    ...(role === "admin" || role === "office_bearer" ? [["Requests", () => setPage("requests"), page === "requests"] as NavItem] : []),
     [isLeader ? "My group" : "Groups", () => setPage("groups"), page === "groups"],
+    ...(role === "admin" ? [["Federations", () => setPage("federations"), page === "federations"] as NavItem] : []),
     ...(role === "admin" || role === "office_bearer" ? [["Accounts", () => setPage("accounts"), page === "accounts"] as NavItem] : []),
     ...(!isLeader ? [["Check the record", () => ui.sheet("Check the record", "Every entry in Paaludar's record, checked again now.", <RecordCheck />), false] as NavItem] : []),
   ];
@@ -149,7 +152,10 @@ function SignedIn({ me, day, version, extras, signOut }: { me: Me; day: string; 
             {page === "new-order" && <NewOrder />}
             {page === "groups" && <GroupsPage />}
             {page === "accounts" && <AccountsPage />}
+            {page === "requests" && <RequestsPage />}
+            {page === "federations" && <FederationsPage />}
             {page === "home" && <>
+              {role === "office_bearer" && <RequestsWaiting version={version} />}
               {(!order || (isLeader && !group)) && <NoOrder role={role} go={setPage} />}
               {order && (!isLeader || group) && <>
                 {shown?.kind === "federation" && <FederationHome key={order.id} v={shown.v} today={today} picker={picker} />}
