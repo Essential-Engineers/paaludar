@@ -14,7 +14,11 @@ export const toPaise = (x: FormDataEntryValue | string | null | undefined) =>
 /** Paise to the plain number a rupee field shows ("400" or "18.5"). */
 export const rupeeValue = (paise: number) => String(paise / 100);
 
-const at = (iso: string) => new Date(iso.slice(0, 10) + "T12:00:00");
+/** The date in India at a moment. */
+const indiaDay = (t: number) => new Date(t + 330 * 60_000).toISOString().slice(0, 10);
+
+/** A plain date as it is; a time from the server (UTC) as the date in India at that moment. */
+const at = (iso: string) => new Date((iso.length > 10 ? indiaDay(Date.parse(iso)) : iso) + "T12:00:00");
 
 /** "Sunday, 20 December" */
 export function dayTitle(iso: string) {
@@ -26,7 +30,7 @@ export function dayTitle(iso: string) {
 export const shortDate = (iso: string) => at(iso).toLocaleDateString("en-IN", { day: "numeric", month: "long" });
 
 /** Today's date in India, as the server counts days. */
-export const todayIndia = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+export const todayIndia = () => indiaDay(Date.now());
 
 export const capital = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 

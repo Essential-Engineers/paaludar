@@ -44,7 +44,7 @@ def test_the_buyer_opens_their_order_with_only_the_agreed_fields(oid):
     v = r.json()
     assert set(v) == VIEW_KEYS  # a new field must be added here on purpose, not slip through
     assert set(v["order"]) == {"buyer", "product", "quantity", "due", "price_per_piece", "made_by"}
-    assert set(v["progress"]) == {"made", "delivered", "accepted", "outstanding", "on_track", "short"}
+    assert set(v["progress"]) == {"made", "delivered", "accepted", "outstanding", "forecast", "short"}
     assert v["receipts"] and set(v["receipts"][0]) == {"day", "sent", "accepted", "ref"}
     assert v["receipts"][0]["ref"] == "GRN-DEMO-1"
     assert set(v["payments"]) == {"for_accepted", "deducted", "paid", "balance", "received"}

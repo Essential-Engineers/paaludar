@@ -97,7 +97,9 @@ const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAl
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const n = x => Number(x || 0).toLocaleString("en-IN");
 const inr = paise => "₹" + (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
-const longDate = d => new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+// A time from the server is in UTC: the date shown is the date in India at that moment.
+const indiaDay = d => d.length > 10 ? new Date(new Date(d).getTime() + 330 * 6e4).toISOString().slice(0, 10) : d;
+const longDate = d => new Date(indiaDay(d) + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : "";
 const opts = (xs, first) => (first ? `<option value="">${esc(first)}</option>` : "") + xs.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
 const call = async (path, body) => {
@@ -263,7 +265,7 @@ function render(v, token) {
   else if (last) h += `<section><h2>${last.approved ? "You approved the sample" : "You asked for changes"}</h2>${last.approved ? `<img class="sample" data-round="${last.round}" alt="The sample you approved">
       <p class="soft" style="margin-top:10px">Each group gets a copy, and its leader confirms she has understood your order before work starts.</p>` : `<p class="note">${esc(last.answer)}</p><p class="soft" style="margin-top:10px">The federation will send a new sample.</p>`}</section>`;
   else if (s === "ordered") h += `<section><h2>Your sample comes next</h2><p>One of the groups makes it. You approve it here before the full order starts.</p></section>`;
-  if (s === "ordered") h += `<section><h2>Follow the order, or share it</h2><p class="soft">A tracking link shows progress, receipts and payments. It can't change anything, so you can forward it.</p>
+  if (s === "ordered") h += `<section><h2>Follow the order, or share it</h2><p class="soft">A tracking link shows progress, receipts and payments. It can't change anything, so you can share it with anyone who may see the price and payments.</p>
     <div class="btns" id="share"><button class="btn ink" data-do="share">Get a tracking link</button></div></section>`;
   if (open && v.called) h += `<section><h2>Photos of what you want</h2><p class="soft">Up to four. They help the groups see what you mean.</p><div class="pics">${Array.from({ length: v.photos }, (_, i) => `<img data-photo="${i}" alt="Your photo ${i + 1}">`).join("")}</div>
     ${v.photos < 4 ? `<label class="f" style="margin-top:14px">Add a photo<input type="file" id="photo" accept="image/jpeg,image/png,image/webp"></label>` : ""}</section>`;
