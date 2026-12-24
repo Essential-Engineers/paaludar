@@ -5,7 +5,8 @@ deposit, sample, split, members' calls, slow and absent members, delivery, pay a
 Everything that went wrong is listed here with its fix and the test that proves it. New problems found
 while fixing or re-testing are added at the end. All data was simulated.
 
-Status: **open**, **fixed** (with an automated test), or **checked** (seen working in a browser as well).
+Status: **checked** means seen working in a real browser, **fixed** means changed but not looked at again by hand.
+An automated test is named where there is one.
 
 ## Orders that get stuck
 
