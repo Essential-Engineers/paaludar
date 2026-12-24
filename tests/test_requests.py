@@ -1,5 +1,6 @@
 """A buyer's request, from the public form to work starting, through the real sign-in and scope checks."""
 
+import io
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
@@ -336,3 +337,29 @@ def test_an_agreed_request_nobody_paid_for_is_cleared_too(web):
         s.execute(update(BuyerRequest).where(BuyerRequest.id == rid).values(updated_at=datetime.now(IST) - timedelta(days=91)))
     row = next(r for r in ob.get("/requests").json()["requests"] if r["id"] == rid)
     assert (row["phone"], row["contact"], row["status"]) == (None, None, "cancelled")
+
+
+def test_a_photo_is_saved_only_inside_the_upload_folder(tmp_path, monkeypatch):
+    from fastapi import HTTPException, UploadFile
+
+    from paaludar.api.uploads import save_upload
+    monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
+
+    def photo(name):
+        return UploadFile(io.BytesIO(PNG), filename=name)
+    saved = save_upload("7", photo("../../etc/Mine.PNG"))
+    assert saved.startswith(str(tmp_path / "7") + "/") and saved.endswith(".png") and "Mine" not in saved
+    for folder in ("..", "../elsewhere", "/etc"):
+        with pytest.raises(HTTPException) as e:
+            save_upload(folder, photo("a.png"))
+        assert e.value.status_code == 400
+    with pytest.raises(HTTPException) as e:
+        save_upload("7", photo("a.png.sh"))
+    assert e.value.status_code == 415
+    assert [x.name for x in tmp_path.iterdir()] == ["7"]
+
+
+def test_a_district_is_matched_with_or_without_the_word():
+    for typed in ("Mandya", " mandya  District", "MANDYA dist.", "mandya dist"):
+        assert requests.place(typed) == "mandya"
+    assert requests.place("District") == "district" and requests.place(None) == ""

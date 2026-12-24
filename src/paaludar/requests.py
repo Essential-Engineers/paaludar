@@ -103,7 +103,7 @@ def set_open(s: Session, on: bool, actor: str) -> None:
 
 def place(raw: str | None) -> str:
     v = " ".join((raw or "").lower().split())
-    v = re.sub(r"\s+(district|dist\.?)$", "", v)
+    v = v.removesuffix(next((x for x in (" district", " dist.", " dist") if v.endswith(x)), ""))
     return ALSO.get(v, v)
 
 
