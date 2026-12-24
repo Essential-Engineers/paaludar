@@ -1,8 +1,7 @@
 import json
 import mimetypes
 import os
-import shutil
-import uuid
+import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Literal
@@ -43,6 +42,7 @@ from .. import (
     timeline,
     trades,
 )
+from .. import requests as buyer_requests
 from ..core.money import format_inr
 from ..core.schedule import IST
 from ..db import get_session, settings
@@ -66,6 +66,8 @@ from .access import Me, act, federation_in_scope, guard, member_in_scope, need
 from .auth import router as auth_router
 from .intake import router as intake_router
 from .onboarding import router as onboarding_router
+from .requests import page_router, router as requests_router
+from .uploads import save_upload, serve_photo
 
 app = FastAPI(title="Paaludar", description="Bulk orders for SHG federations. Money in integer paise.",
               dependencies=[Depends(guard)],  # every route: sign-in, role and scope (api/access.py)
@@ -75,6 +77,8 @@ DB = Annotated[Session, Depends(get_session)]
 app.include_router(auth_router)
 app.include_router(intake_router)
 app.include_router(onboarding_router)
+app.include_router(requests_router)
+app.include_router(page_router)
 
 
 @app.get("/healthz", include_in_schema=False)
@@ -254,9 +258,11 @@ def leader_today(order_id: int, group_id: str, day: date, s: DB):
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-def landing_page():
-    """What Paaludar is, for anyone who opens the address; the dashboard is one click on."""
-    return (Path(__file__).parent.parent / "web" / "landing.html").read_text()
+def landing_page(s: DB):
+    """What Paaludar is, for anyone who opens the address; the dashboard is one click on. The way to
+    the buyers' form shows only while the admin has it open."""
+    page = (Path(__file__).parent.parent / "web" / "landing.html").read_text()
+    return page if buyer_requests.is_open(s) else re.sub(r"<!--buyers-->.*?<!--/buyers-->", "", page)
 
 
 # ---- the dashboard (frontend/, built by Vite into web/app) ----
@@ -473,28 +479,10 @@ def call_input(call_id: int, body: CallInput, s: DB):
     return _turn_out(call, turn)
 
 
-MAX_PHOTO = 10 * 1024 * 1024
-
-
-def _save_upload(order_id: int, f: UploadFile) -> str:
-    suffix = Path(f.filename or "").suffix.lower()
-    if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
-        raise HTTPException(415, "photo must be jpg, png or webp")
-    folder = Path(settings.upload_dir) / str(order_id)
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{uuid.uuid4().hex}{suffix}"
-    with path.open("wb") as out:
-        shutil.copyfileobj(f.file, out)
-    if path.stat().st_size > MAX_PHOTO:
-        path.unlink()
-        raise HTTPException(413, "photo is too large; send one under 10 MB")
-    return str(path)
-
-
 @app.post("/orders/{order_id}/sample")
 def upload_sample(order_id: int, s: DB, p: Me, photo: UploadFile = File(), actor: Annotated[str | None, Form()] = None):
     o = _order(s, order_id)
-    _run(s, production.set_sample, o, _save_upload(order_id, photo), act(p, actor))
+    _run(s, production.set_sample, o, save_upload(str(order_id), photo), act(p, actor))
     return {"sample_photo": o.sample_photo}
 
 
@@ -502,28 +490,19 @@ def upload_sample(order_id: int, s: DB, p: Me, photo: UploadFile = File(), actor
 def upload_photo(order_id: int, s: DB, p: Me, member_id: Annotated[str, Form()], photo: UploadFile = File()):
     member_in_scope(s, p, member_id)
     o = _order(s, order_id)
-    qc = _run(s, production.add_photo, o, member_id, _save_upload(order_id, photo), quality.checker())
+    qc = _run(s, production.add_photo, o, member_id, save_upload(str(order_id), photo), quality.checker())
     return {"id": qc.id, "checker": qc.checker, "flags": qc.flags, "decision": qc.decision}
-
-
-def _photo(path: str | None) -> FileResponse:
-    """Serve a photo whose path came from our own database, and only from under the upload folder."""
-    root = Path(settings.upload_dir).resolve()
-    p = Path(path).resolve() if path else None
-    if p is None or not p.is_relative_to(root) or not p.is_file():
-        raise HTTPException(404, "photo not found")
-    return FileResponse(p, headers={"Cache-Control": "private, no-store"})
 
 
 @app.get("/orders/{order_id}/sample/photo", include_in_schema=False)
 def sample_photo(order_id: int, s: DB):
-    return _photo(_order(s, order_id).sample_photo)
+    return serve_photo(_order(s, order_id).sample_photo)
 
 
 @app.get("/quality/{check_id}/photo", include_in_schema=False)
 def check_photo(check_id: int, s: DB):
     qc = s.get(QualityCheck, check_id)
-    return _photo(qc.photo if qc else None)
+    return serve_photo(qc.photo if qc else None)
 
 
 class QualityIn(BaseModel):

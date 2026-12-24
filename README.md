@@ -97,6 +97,9 @@ src/paaludar/
   delivery.py  week 3: handover to the leader, buyer's receipt, closing a group's delivery
   payouts.py   week 3: group payout and each member's statement, from closed delivery numbers
   disbursements.py  week 3: releasing an approved payout to each member's UPI or bank account
+  requests.py  a buyer's request from the public form: finding a federation, the call, terms, deposit, order
+  briefing.py  the approved sample, each group's copy, and the leader's word that she has understood
+  workload.py  what groups and members already owe on other orders
   intake.py    a purchase order (text, voice note or photo) read into draft order fields, each checked against the source
   quality.py   the photo check: a Lyzr vision agent lists how a piece differs from the sample; the leader decides
   buyer_update.py progress updates for the buyer: facts from the log, wording from a model, numbers by code
@@ -111,6 +114,7 @@ src/paaludar/
   telephony/   Exotel dialling, AgentStream websocket bridge, audio endpointer (docs/telephony-exotel.md)
   api/public.py the only app exposed to the internet: Exotel stream and status callback
   api/main.py  FastAPI routes
+  api/requests.py the public form, the buyer's private page and the federation's side of both
   api/intake.py order intake routes (local API only)
   seed.py      simulated demo data
 ```
@@ -132,6 +136,17 @@ Startup plans:
 - No number from a language model. Agents call `core/` and every outgoing message passes `guard.check`.
 - Group split needs federation approval; member split only by the group's leader; each member accepts her own number. Offers to cover someone's shortfall stay `proposed` until the receiver accepts.
 - `events` is append-only through a Postgres trigger, and `GET /ledger/verify` re-checks the hash chain.
+
+## Buyers' requests
+
+The platform admin adds federations, lists the ones that agreed, and opens the public form (`/request`), all under
+**Federations**. It is closed until then. A buyer has no account: their browser makes a private link, and only its
+hash is stored. The office bearer phones the buyer, sends terms, and records the deposit once it is in the
+federation's own account; that makes the order. Paaludar never holds the money. The buyer then approves a sample,
+each group gets a copy, and a leader can split the work only after she confirms she has understood it.
+
+Limits: 2 open requests a phone number, 20 unanswered a federation, 10 sent a day from one connection, 30 days' block
+after a spam mark. Contact details and photos go 90 days after a request ends without an order.
 
 ## Try a call
 

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { buyerJourney } from "../e2e/buyer-journey";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
 const today = (page: Page) => page.getByRole("region", { name: "What happened today" });
@@ -21,7 +22,7 @@ test.beforeEach(async ({ page, baseURL }) => {
 });
 test.afterEach(() => expect(outside).toEqual([]));
 
-for (const who of [/^Office bearer/, /leader, Sri Lakshmi/, /leader, Durga Mahila/]) {
+for (const who of [/^Office bearer, Mandya/, /leader, Sri Lakshmi/, /leader, Durga Mahila/]) {
   test(`today's news is on the home page of ${who.source}`, async ({ page }) => {
     await enterAs(page, who);
     await expect(today(page).getByRole("listitem").first()).toBeVisible();
@@ -30,7 +31,7 @@ for (const who of [/^Office bearer/, /leader, Sri Lakshmi/, /leader, Durga Mahil
 }
 
 test("a pasted order is read, costed, split and approved without an AI service", async ({ page }) => {
-  await enterAs(page, /^Office bearer/);
+  await enterAs(page, /^Office bearer, Mandya/);
   await button(page, "New order").click();
   await button(page, "Use the sample order").click();
   await button(page, "Read the order").click();
@@ -69,4 +70,10 @@ test("a member's vote on screen decides the pay, and the buyer follows the order
   await expect(buyer.getByRole("heading", { name: "Cloth bag" })).toBeVisible();
   await expect(buyer.getByRole("main")).not.toContainText("Durga Mahila SHG");
   await buyer.context().close();
+});
+
+test("a buyer's request becomes an order the leader understands before any work", async ({ page, browser }, info) => {
+  test.setTimeout(90_000);
+  const { baseURL, httpCredentials, ignoreHTTPSErrors, viewport } = info.project.use;
+  await buyerJourney(page, browser, { baseURL, httpCredentials, ignoreHTTPSErrors, viewport, timezoneId: "Asia/Kolkata" });
 });

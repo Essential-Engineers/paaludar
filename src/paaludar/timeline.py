@@ -21,8 +21,9 @@ from .core.schedule import IST as INDIA
 from .models import Event, Group, Member, Order, Payout, QualityCheck, Transfer
 
 ORDER_WIDE = {"order.created", "order.costed", "order.split_proposed", "order.split_approved",
-              "order.buyer_payment", "order.partial", "order.delivered", "reserve.offered", "reserve.withdrawn"}
-FOR_EVERY_GROUP = {"quality.sample_set"}
+              "order.buyer_payment", "order.partial", "order.delivered", "reserve.offered", "reserve.withdrawn",
+              "sample.sent", "sample.changes"}
+FOR_EVERY_GROUP = {"quality.sample_set", "sample.approved"}
 
 
 def _n(x: int) -> str:
@@ -132,6 +133,14 @@ SENTENCES = {
     "transfer.declined": lambda c, e, p: f"{c.name(p.get('actor'))} said no to extra work.",
     "transfer.lapsed": lambda c, e, p: f"An offer of extra work to {c.name(c.transfers.get(p['transfer']))} lapsed.",
     "quality.sample_set": lambda c, e, p: "A photo of the buyer's sample was uploaded.",
+    "sample.sent": lambda c, e, p: "A sample was sent to the buyer." if p["round"] == 1 else f"Sample {p['round']} was sent to the buyer.",
+    "sample.approved": lambda c, e, p: "The buyer approved the sample.",
+    "sample.changes": lambda c, e, p: "The buyer asked for changes to the sample.",
+    "sample.copy_sent": lambda c, e, p: f"A copy of the sample was sent to {c.group_name(p['group'])}.",
+    "sample.copy_received": lambda c, e, p: f"{c.group_name(p['group'])}'s leader has the sample.",
+    "order.understood": lambda c, e, p: f"{c.group_name(p['group'])}'s leader confirmed she has understood the order.",
+    "order.question": lambda c, e, p: f"{c.group_name(p['group'])}'s leader asked a question about the order.",
+    "order.answered": lambda c, e, p: f"The federation answered {c.group_name(p['group'])}'s question.",
     "quality.photo": lambda c, e, p: f"A photo of {c.name(p.get('actor'))}'s piece was added for checking.",
     "quality.decided": lambda c, e, p: (f"{c.name(c.checks.get(p['check']))}'s piece "
                                         + ("passed the check." if p["decision"] == "pass" else "was sent back for rework.")),

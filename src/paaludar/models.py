@@ -13,6 +13,12 @@ class Federation(Base):
     __tablename__ = "federations"
     id: Mapped[str] = mapped_column(String, primary_key=True)  # LokOS ID
     name: Mapped[str]
+    # Where buyers look for it (requests.py). Listed only after the federation agreed to be; it can pause.
+    state: Mapped[str | None]
+    district: Mapped[str | None]
+    serves: Mapped[list] = mapped_column(JSON, default=list, server_default=text("'[]'"))  # other districts it delivers to
+    listed: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    paused: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     groups: Mapped[list["Group"]] = relationship(back_populates="federation")
 
 
@@ -460,6 +466,114 @@ class BuyerLink(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_by: Mapped[str | None]
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # when the buyer last opened it
+
+
+class Switch(Base):
+    """Something the platform admin turns on and off while the app runs. No row means off."""
+
+    __tablename__ = "switches"
+    name: Mapped[str] = mapped_column(String, primary_key=True)
+    on: Mapped[bool]
+
+
+class RequestStatus(StrEnum):
+    NEW = "new"  # sent by the buyer; nobody has answered
+    OFFERED = "offered"  # the federation sent terms; the buyer decides
+    AGREED = "agreed"  # the buyer agreed to one version of the terms; the deposit is awaited
+    ORDERED = "ordered"  # the deposit came in and the order exists
+    DECLINED = "declined"
+    CANCELLED = "cancelled"  # by the buyer
+    SPAM = "spam"
+
+
+class BuyerRequest(Base):
+    """What a buyer asks for on the public form. It is not an order: it gives nobody work and moves no
+    money. The buyer has no account; they return with a private link whose token is stored as a hash."""
+
+    __tablename__ = "buyer_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String, unique=True)
+    federation_id: Mapped[str | None] = mapped_column(ForeignKey("federations.id"), index=True)  # None: with the admin
+    preferred_group: Mapped[str | None] = mapped_column(ForeignKey("groups.id"))  # a wish; the federation decides
+    status: Mapped[RequestStatus] = mapped_column(String, default=RequestStatus.NEW)
+    # Contact details: never in the event log, removed some time after the request ends (requests.tidy).
+    contact: Mapped[str | None]
+    organisation: Mapped[str | None]
+    phone: Mapped[str | None] = mapped_column(index=True)
+    email: Mapped[str | None]
+    place: Mapped[str | None]  # where the goods go
+    kind: Mapped[str]  # requests.KINDS: what sort of buyer
+    heard: Mapped[str | None]  # how they heard of us
+    state: Mapped[str]
+    district: Mapped[str]
+    product: Mapped[str]
+    trade: Mapped[str]
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    quantity: Mapped[int]
+    target_price: Mapped[int | None] = mapped_column(BigInteger)  # paise a piece
+    due: Mapped[date] = mapped_column(Date)
+    sample: Mapped[str] = mapped_column(default="hand")  # hand | photo: how they want to approve the sample
+    photos: Mapped[list] = mapped_column(JSON, default=list)  # stored paths, added by the buyer after the call
+    called_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    called_by: Mapped[str | None]
+    call_note: Mapped[str | None]
+    reason: Mapped[str | None]  # why it was declined, as the buyer reads it
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    offers: Mapped[list["Offer"]] = relationship(back_populates="request", order_by="Offer.version")
+
+
+class Offer(Base):
+    """One version of the order sheet: price, date, details and terms. Never edited; a change is a new version."""
+
+    __tablename__ = "offers"
+    __table_args__ = (UniqueConstraint("request_id", "version"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("buyer_requests.id"))
+    version: Mapped[int]
+    sheet: Mapped[dict] = mapped_column(JSON)  # what the buyer reads (requests.Sheet)
+    material_per_piece: Mapped[int] = mapped_column(BigInteger)  # the federation's own costs: never shown to the buyer
+    overhead_total: Mapped[int] = mapped_column(BigInteger)
+    daily_wage: Mapped[int] = mapped_column(BigInteger)
+    created_by: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    agreed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    request: Mapped[BuyerRequest] = relationship(back_populates="offers")
+
+
+class SampleRound(Base):
+    """One real sample for the buyer: sent, then approved or sent back with changes."""
+
+    __tablename__ = "sample_rounds"
+    __table_args__ = (UniqueConstraint("order_id", "round"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    round: Mapped[int]
+    photo: Mapped[str]
+    by_hand: Mapped[bool]
+    note: Mapped[str | None]
+    sent_by: Mapped[str]
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    approved: Mapped[bool | None]
+    answer: Mapped[str | None]  # what to change
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class GroupBrief(Base):
+    """One group's copy of the approved sample, and its leader's word that she understood the order."""
+
+    __tablename__ = "group_briefs"
+    __table_args__ = (UniqueConstraint("order_id", "group_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    group_id: Mapped[str] = mapped_column(ForeignKey("groups.id"))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    understood_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    question: Mapped[str | None]
+    answer: Mapped[str | None]
 
 
 class LoginSession(Base):

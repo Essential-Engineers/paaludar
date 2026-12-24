@@ -55,3 +55,19 @@ def ratio_bp(numerator: int, denominator: int) -> int:
 def reliability_bp(delivered: int, committed: int, excused: int = 0) -> int:
     """Pieces lost to a reported absence (illness, harvest, family event) are not counted against her."""
     return ratio_bp(delivered, max(committed - excused, 0))
+
+
+def owed_by(days: int, per_day_bp: int, other: list[tuple[int, int]]) -> int:
+    """Pieces of other accepted work that must be made within the next `days` working days.
+
+    per_day_bp is pieces a day x BP. other is (working days until that order is due, pieces still to
+    make). Work due sooner is owed in full. Work due later is owed only for the part that will not fit
+    after `days`, so a far-off order does not block a near one.
+    """
+    owed = sum(left for due, left in other if due <= days)
+    later = sorted(((due, left) for due, left in other if due > days), reverse=True)
+    carried = 0  # going backwards from the last due date
+    for i, (due, left) in enumerate(later):
+        starts = later[i + 1][0] if i + 1 < len(later) else days
+        carried = max(carried + left - per_day_bp * (due - starts) // BP, 0)
+    return owed + carried

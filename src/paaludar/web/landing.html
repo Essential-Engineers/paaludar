@@ -35,6 +35,7 @@ nav a:not(.btn):hover { background:var(--well) }
 .btn { display:inline-flex; align-items:center; justify-content:center; min-height:52px; padding:0 26px; border-radius:14px; border:2px solid var(--ink); background:#fff; color:var(--ink); font-weight:700; text-decoration:none }
 .btn.small { min-height:44px; padding:0 20px; border-radius:12px; margin-left:8px; font-size:17px }
 .btn.main { background:var(--rani); border-color:var(--rani); color:#fff }
+.btn.main ~ .second { background:#fff; border-color:var(--ink); color:var(--ink); margin-left:10px }
 .btn.main:hover { background:var(--rani-ink); border-color:var(--rani-ink) }
 
 .hero { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:64px; align-items:center; padding-top:80px; padding-bottom:88px }
@@ -114,6 +115,7 @@ h3 { font-size:22px; line-height:1.25; font-weight:800 }
     <a href="#how">How an order runs</a>
     <a href="#who">Who uses it</a>
     <a href="#safeguards">Safeguards</a>
+    <!--buyers--><a href="/request">Request an order</a><!--/buyers-->
     <a class="btn small" href="/dashboard/">Sign in</a>
   </nav>
 </div></header>
@@ -123,7 +125,8 @@ h3 { font-size:22px; line-height:1.25; font-weight:800 }
   <div>
     <h1>One order. <em>Many hands.</em></h1>
     <p class="lead">Share work across self-help groups, check progress by phone, and show every member how her pay was calculated.</p>
-    <a class="btn main" href="/dashboard/">Sign in to Paaludar</a>
+    <!--buyers--><a class="btn main" href="/request">Request an order</a><!--/buyers-->
+    <a class="btn main second" href="/dashboard/">Sign in to Paaludar</a>
   </div>
   <figure class="shot">
     <div class="now"><span class="kick">Waiting on you</span><b>Release Durga Mahila SHG's pay</b><span>Members approved, 8 of 10.</span></div>
@@ -159,7 +162,7 @@ h3 { font-size:22px; line-height:1.25; font-weight:800 }
 
 <section class="s" id="who"><div class="wrap">
   <h2>Who uses it</h2>
-  <p class="intro">Office bearers and group leaders use the dashboard. Members use their own phones.</p>
+  <p class="intro">Office bearers and group leaders use the dashboard. Members use their own phones.<!--buyers--> Buyers need no account.<!--/buyers--></p>
   <div class="people">
     <div><h3>Federation office bearer</h3><span class="by">Dashboard, on a laptop</span>
       <ul><li>Adds SHGs with their LokOS IDs</li><li>Checks draft details against the buyer’s original order</li>

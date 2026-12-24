@@ -9,7 +9,8 @@ from .core.allocation import capped_split
 from .core.money import BP, ceil_div
 from .models import (Assignment, AssignmentStatus, Delivery, Group, Handover, Member, Order, OrderStatus,
                      Transfer, TransferStatus)
-from .services import WorkflowError, days_free, lock_order, record, works_on
+from . import workload
+from .services import WorkflowError, days_free, lock_order, member_owed, record, works_on
 
 
 def totals(order: Order, deliveries: list[Delivery]) -> dict:
@@ -42,6 +43,7 @@ def _room(s: Session, order: Order, day: date, report: list[dict], received: set
     handed = set(s.scalars(select(Handover.member_id).where(Handover.order_id == order.id)))
     unanswered = set(s.scalars(select(Member.group_id).join(Assignment).where(
         Assignment.order_id == order.id, Assignment.status == AssignmentStatus.PROPOSED)))
+    busy = workload.busy(s, order.federation_id, day, besides=order.id)
     room = {}
     for share in order.shares:
         gid = share.group_id
@@ -62,7 +64,7 @@ def _room(s: Session, order: Order, day: date, report: list[dict], received: set
                     or r["made"] <= r["expected"] or r["short"]):
                 continue
             remaining = max(r["committed"] - r["made"], 0)
-            spare = r["can_still_make"] * m.reliability_bp // BP - remaining
+            spare = r["can_still_make"] * m.reliability_bp // BP - remaining - member_owed(m, days + 1, busy)
             net = spare * group.pass_rate_bp // BP
             if net > 0:
                 caps[mid] = net

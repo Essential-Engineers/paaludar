@@ -28,7 +28,10 @@ COPY migrations ./migrations
 COPY scripts ./scripts
 RUN mkdir -p /app/data && chown paaludar:paaludar /app/data
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 \
-    PAALUDAR_ENV=production PAALUDAR_DEMO=0 COOKIE_SECURE=1 API_DOCS=0 TZ=Asia/Kolkata
+    PAALUDAR_ENV=production PAALUDAR_DEMO=0 COOKIE_SECURE=1 API_DOCS=0 TZ=Asia/Kolkata \
+    FORWARDED_ALLOW_IPS=*
+# The container is reachable only through the reverse proxy (its port is bound to 127.0.0.1), so the
+# visitor's address it passes on can be trusted. The public form's limits need it.
 USER paaludar
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
