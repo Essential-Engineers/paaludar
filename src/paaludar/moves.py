@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import workload
-from .core.allocation import capped_split
+from .core.allocation import split_among_few
 from .core.money import BP
 from .models import (Absence, Assignment, AssignmentStatus, Delivery, Group, Handover, Member, Order, OrderStatus, Transfer,
                      TransferStatus)
@@ -41,6 +41,12 @@ def assignment(s: Session, order: Order, member_id: str) -> Assignment | None:
 
 def handed_in(s: Session, order: Order, member_id: str) -> bool:
     return s.scalar(select(Handover.id).where(Handover.order_id == order.id, Handover.member_id == member_id)) is not None
+
+
+def gave_away(s: Session, order: Order, member_id: str) -> bool:
+    """Someone took over some of her pieces: she has more than she can do already."""
+    return s.scalar(select(Transfer.id).where(Transfer.order_id == order.id, Transfer.from_member == member_id,
+                                              Transfer.status == TransferStatus.ACCEPTED).limit(1)) is not None
 
 
 def away(s: Session, order: Order, member_id: str, day: date) -> bool:
@@ -88,7 +94,7 @@ def options(s: Session, order: Order, member: Member, day: date) -> dict:
             declined = said_no or (a is not None and a.status == AssignmentStatus.DECLINED)
             rows.append({"id": m.id, "name": m.name, "has": (a.accepted if a else 0) or 0, "room": member_room(m, days, busy),
                          "declined": declined})
-    plan, _ = capped_split(left, {r["id"]: r["room"] for r in rows if not r["declined"]})
+    plan = split_among_few(left, {r["id"]: r["room"] for r in rows if not r["declined"]})
     return {"member": member.id, "name": member.name, "left": left,
             "offers": [{"to": t.to_member, "name": s.get(Member, t.to_member).name, "pieces": t.pieces, "id": t.id}
                        for t in open_moves(s, order.id, giver=member.id)],

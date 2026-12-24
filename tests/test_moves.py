@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 from test_auth import LEAD1, LEAD3, OB, VIEWER, signin
 
-from paaludar import calls, moves, scheduler
+from paaludar import calls, moves, scheduler, timeline
 from paaludar.core.schedule import IST
 from paaludar.db import SessionLocal, settings
 from paaludar.models import Assignment, CallJob, Event, Group, Member, Order, Transfer
@@ -98,6 +98,22 @@ def test_an_absent_members_pieces_move_only_when_someone_agrees(working):
     lead.post(f"/transfers/{t['id']}/withdraw").raise_for_status()
     assert lead.post(f"/transfers/{t['id']}/respond", json={"accept": True}).status_code == 409
     assert ob.get("/ledger/verify").json()["intact"]
+
+
+def test_a_giver_is_not_asked_for_more_and_a_freed_member_is_not_counted_as_answering(split):
+    _, lead, oid = split
+    mine = rows(oid)
+    for who in (ME, A, B):
+        answer(lead, mine[who]).raise_for_status()
+    t = lead.post(f"/orders/{oid}/members/{ME}/moves", json={"offers": {A: 2}, "day": DAY}).json()[0]
+    lead.post(f"/transfers/{t['id']}/respond", json={"accept": True, "day": DAY}).raise_for_status()
+    given = rows(oid)[ME].accepted
+    assert given == mine[ME].proposed - 2
+    lead.post(f"/assignments/{mine[C].id}/free", json={"why": "no_answer", "day": DAY}).raise_for_status()
+    assert (rows(oid)[ME].proposed, rows(oid)[ME].status) == (given, "accepted")
+    with SessionLocal() as s:
+        text = " ".join(x["text"] for x in timeline.today(s, s.get(Order, oid), datetime.now(IST).date(), G))
+    assert "could not be reached" in text and "3 members answered" in text and "said no" not in text
 
 
 def test_giving_pieces_back_puts_them_in_the_reserve(working):
@@ -200,6 +216,7 @@ def test_when_everyone_says_no_the_share_goes_back(split):
     assert ob.post(f"/orders/{oid}/groups/{G}/receipt", json={"day": DAY, "sent": 0, "accepted": 0}).status_code == 409
     assert ob.post(f"/orders/{oid}/groups/{G}/give-back", json={}).json()["pieces"] == share
     assert total(oid) == (0, 0, reserve + share)
+    assert stage(lead, oid)[0] == "returned"  # nothing more is asked of her
 
 
 def test_counts_never_pass_what_she_agreed_to(working):

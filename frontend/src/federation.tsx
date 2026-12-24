@@ -173,7 +173,7 @@ function useActions(v: FederationView) {
       onSubmit: (x) => post(`${base}/quote`, { daily_wage: toPaise(x.wage), margin_bp: Math.round(+x.margin * 100) }),
     }),
     split: () => ui.act(() => post(`${base}/split`, { today: v.day }), "Split proposed"),
-    approve: () => ui.act(() => post(`${base}/split/approve`), "Split approved; leaders now split their shares"),
+    approve: () => ui.act(() => post(`${base}/split/approve`), "Split approved"),
     update: () => ui.sheet("Update for the buyer",
       "A short progress message from the numbers so far. Nothing is sent: read it, edit it, then send it from your phone or email.",
       <BuyerUpdate orderId={o.id} day={v.day} />),
@@ -217,7 +217,7 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
   const ob = app.me.user.role === "office_bearer";
   const marks = [v.groups.some((g) => g.stage.stage === "making" && g.short > 0) && "where the group should be by now",
     v.groups.some((g) => ["voting", "release"].includes(g.stage.stage)) && "votes needed"].filter(Boolean) as string[];
-  const planShown = !v.stage && f.outstanding > 0 && o.status === "in_production" && !gone;
+  const planShown = !v.stage && f.outstanding > 0 && o.status !== "partial" && !gone;
 
   return (
     <div className="home">
@@ -270,7 +270,7 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
           <Meter part={f.accepted} whole={o.quantity} label={`${Math.round(accepted)} percent accepted`} />
           <ul className="facts">
             {f.assigned > 0 && !gone && <li><span>With groups, being made</span><span>{n(f.assigned)}</span></li>}
-            {f.uncovered > 0 && !v.stage && !gone && o.status === "in_production" && <li><span>Without a group yet</span><span>{n(f.uncovered)}</span></li>}
+            {f.uncovered > 0 && !v.stage && !gone && o.status !== "partial" && <li><span>Without a group yet</span><span>{n(f.uncovered)}</span></li>}
             {owed > 0 ? <li><span>Buyer owes{gone?.kept ? "" : " for accepted pieces"}</span><span>{inr(owed)}</span></li> : <li><span>Buyer has paid</span><span>{inr(v.buyer.paid)}</span></li>}
           </ul>
           <details className="more">

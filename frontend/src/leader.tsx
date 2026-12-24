@@ -169,7 +169,7 @@ function MoveFields({ o }: { o: MoveOptions }) {
         <table className="table">
           <thead><tr><th>Member</th><th className="r">Has</th><th className="r">Room for</th><th className="r">Ask her for</th></tr></thead>
           <tbody>{o.people.map((p) => (
-            <tr key={p.id}><td>{p.name}{p.declined && <> <Chip>Said no before</Chip></>}</td><td className="r">{n(p.has)}</td><td className="r">{n(p.room)}</td>
+            <tr key={p.id}><td>{p.name}{p.declined && <> <Chip>{p.has ? "Said no before" : "Not taking part so far"}</Chip></>}</td><td className="r">{n(p.has)}</td><td className="r">{n(p.room)}</td>
               <td className="r"><input className="num-in" name={`to:${p.id}`} type="number" min={0} max={o.left} aria-label={`Pieces to ask ${p.name} for`}
                 value={vals[p.id]} onChange={(e) => setVals({ ...vals, [p.id]: +e.target.value })} /></td></tr>
           ))}</tbody>
@@ -213,7 +213,7 @@ function memberLine(v: LeaderView, m: LeaderMember): string {
   if (m.handed_in) return `Handed in ${n(m.handed_in.handed_in)}, ${n(m.handed_in.passed)} passed.`;
   if (!a) return ["cost", "split", "approve", "brief", "share"].includes(v.stage.stage) ? "No number yet." : "Not in this order.";
   if (a.status === "proposed" && a.accepted == null) return `Asked for ${n(a.proposed)}.`;
-  if (a.status === "declined" || !a.accepted) return a.status === "declined" ? "Declined." : "Her pieces went to others.";
+  if (a.status === "declined" || !a.accepted) return a.status === "declined" ? "Not taking part." : "Her pieces went to others.";
   if (v.order.started_on && v.stage.step !== "members") return `Made ${n(m.made)} of ${n(a.accepted)}${m.made_today != null ? `, ${n(m.made_today)} today` : ""}.`;
   return `Agreed to ${n(a.accepted)}.`;
 }
@@ -425,7 +425,7 @@ function MemberDrawer({ v, m, a, close }: { v: LeaderView; m: LeaderMember; a: A
         <li key={x.id}><span>{n(x.pieces)} to <b>{x.name}</b>, no answer yet</span>{mine && <button className="btn small" onClick={() => a.unmove(x.id)}>Withdraw</button>}</li>
       ))}</ul></>}
       {offer && <><h3>Extra work offered</h3><p>Can she make {n(offer.pieces)} extra pieces{offer.giver ? `, taken over from ${offer.giver}` : ""}? Her current number stays the same until she agrees.</p></>}
-      {as && <><h3>Her number</h3><Facts rows={[["Asked", n(as.proposed)], ["Agreed", as.accepted != null ? n(as.accepted) : "Not yet"], ["Could make when the work was split", n(as.capacity)]]} /></>}
+      {as && <><h3>Her number</h3><Facts rows={[["Asked", n(as.proposed)], ["Agreed", as.accepted != null ? n(as.accepted) : "Not yet"], ["Could make by the due date", as.accepted == null ? n(as.capacity) : null]]} /></>}
       {(as?.accepted ?? 0) > 0 && o.started_on && <><h3>Progress</h3><Facts rows={[
         ["Made", `${n(m.made)} of ${n(as!.accepted)}`], ["Should be at by now", m.expected != null ? n(m.expected) : null],
         ["Behind", m.short > 0 ? <span className="bad">{n(m.short)} pieces at her pace</span> : null],

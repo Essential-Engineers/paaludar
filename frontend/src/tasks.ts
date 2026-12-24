@@ -147,6 +147,8 @@ export function leaderNow(v: LeaderView): LeaderNow {
         ...(proposed.length > 1 ? { second: { act: "adjust" as const, label: "Change numbers before they are asked" } } : {}) };
     case "nobody":
       return { yours: true, title: "Nobody in your group could take the work.", why: "Give the pieces back, so that the federation can ask other groups.", act: "giveback", label: "Give the pieces back" };
+    case "returned":
+      return { yours: false, title: "Your group is not in this order.", why: "Nobody could take the work, and the pieces went back to the federation." };
     case "loss":
       return { yours: false, title: "There is no pay to share for this order.", why: `The buyer accepted too few pieces: their money is ${rs(st.lost_inr)} short of the material and other costs. Talk to the federation about how to settle it.` };
     case "stopped":

@@ -193,6 +193,8 @@ def _rolled_up(c: _Ctx, kind: str, group: str, latest: dict[str, dict]) -> str:
     none = sum(1 for p in latest.values() if not p["accepted"])
     if full == k:
         return f"In {g}, {_members(k)} answered their numbers and " + ("said yes." if k == 1 else "all said yes.")
+    if none == k:
+        return f"In {g}, {_members(k)} answered their numbers and " + ("said no." if k == 1 else "all said no.")
     parts = [f"{full} said yes"] + ([f"{k - full - none} took fewer"] if k - full - none else []) + \
         ([f"{none} said no"] if none else [])
     return f"In {g}, {_members(k)} answered their numbers: {_names(parts)}."
@@ -212,8 +214,14 @@ def today(s: Session, order: Order, day: date, group_id: str | None = None) -> l
     rolled: dict[tuple[str, str], dict[str, dict]] = defaultdict(dict)
     rolled_at: dict[tuple[str, str], str] = {}
     payments: dict[tuple, tuple[str, Event]] = {}  # only the last attempt of each payment counts
+    freed: set[str] = set()  # their pieces were freed for them: that is not an answer of theirs
     for e in rows:
         on_order, group, member = _about(c, e)
+        if on_order and e.kind == "member.freed":
+            freed.add(member or e.payload["member"])
+        elif e.kind == "member.responded" and member in freed:
+            freed.discard(member)
+            continue
         if not on_order or (e.kind not in SENTENCES and e.kind not in ROLLED_UP):
             continue
         if group_id is not None and group != group_id and e.kind not in FOR_EVERY_GROUP:

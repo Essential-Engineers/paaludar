@@ -5,7 +5,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .core.allocation import capped_split
+from .core.allocation import capped_split, split_among_few
 from .core.money import BP, ceil_div
 from .models import (Assignment, AssignmentStatus, Delivery, Group, Handover, Member, Order, OrderStatus,
                      Transfer, TransferStatus)
@@ -92,6 +92,7 @@ def plan(s: Session, order: Order, day: date, report: list[dict], deliveries: li
         return out
     excluded = {t.to_member for t in history if t.reserve_pieces and t.status == TransferStatus.DECLINED}
     excluded.update(t.to_member for t in waiting)
+    excluded.update(t.from_member for t in history if t.from_member and t.status == TransferStatus.ACCEPTED)  # she has too much
     room = _room(s, order, day, report, {d.group_id for d in deliveries}, excluded)
     # Pending offers already consume checking capacity. Keep those groups out of new batches.
     for t in waiting:
@@ -100,8 +101,7 @@ def plan(s: Session, order: Order, day: date, report: list[dict], deliveries: li
     groups, _ = capped_split(available, {gid: sum(caps.values()) for gid, caps in room.items()})
     for gid, count in groups.items():
         group = s.get(Group, gid)
-        members, _ = capped_split(count, room[gid])
-        for mid, net in members.items():
+        for mid, net in split_among_few(count, room[gid]).items():
             if net:
                 out["offers"].append({"group": gid, "member": mid, "reserve_pieces": net,
                                       "pieces": ceil_div(net * BP, group.pass_rate_bp)})

@@ -64,6 +64,7 @@ def _order_head(o: Order, day: date) -> dict:
 # The order's life, as both screens show it. Each group moves through these on its own.
 STEPS = ("cost", "split", "members", "making", "delivery", "vote", "paid")
 STEP_OF = {"cost": "cost", "split": "split", "approve": "split", "brief": "members", "share": "members", "asking": "members", "nobody": "members",
+           "returned": "members",
            "making": "making", "receipt": "delivery", "close": "delivery", "prepare": "vote", "open_vote": "vote",
            "voting": "vote", "release": "vote", "paying": "paid", "paid": "paid", "loss": "vote", "stopped": "paid"}
 
@@ -98,6 +99,8 @@ def group_stage(s: Session, o: Order, group_id: str) -> dict:
         stage, who = "share", "leader"
     elif out["answered"] < out["asked"]:
         stage, who = "asking", "members"
+    elif not working and d is None and not next((gs.proposed for gs in o.shares if gs.group_id == group_id), 0):
+        stage, who = "returned", None  # and their share has gone back
     elif not working and d is None:
         stage, who = "nobody", "leader"  # every member said no: the share goes back to the federation
     elif d is None:

@@ -261,13 +261,14 @@ def unanswered(a: Assignment) -> bool:
 
 def _can_take(s: Session, order: Order, p: Assignment, day: date | None) -> int:
     """The most pieces this member could have in her name now. Never someone who has handed in, said no,
-    reported days off, or whose number is waiting on another offer. `day` None: no check against the calendar."""
+    reported days off, gave some of hers to others, or whose number is waiting on another offer. `day` None: no check against the calendar."""
     from . import moves
     from .production import _made
 
     has = p.accepted if p.accepted is not None else p.proposed
     if (p.status == AssignmentStatus.DECLINED or moves.handed_in(s, order, p.member_id)
-            or moves.open_moves(s, order.id, p.member_id) or moves.open_moves(s, order.id, giver=p.member_id)):
+            or moves.open_moves(s, order.id, p.member_id) or moves.open_moves(s, order.id, giver=p.member_id)
+            or moves.gave_away(s, order, p.member_id)):
         return has
     if day is None:
         return p.capacity
