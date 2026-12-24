@@ -345,7 +345,7 @@ export function LeaderBrief({ orderId, groupId, waiting }: { orderId: number; gr
   const [lang, setLang] = useState<Lang>("en");
   if (!b) return null;
   const g = b.groups[0], s = b.sheet, ok = b.rounds.find((r) => r.approved);
-  if (!b.request && !Object.keys(s.details).length) return null;
+  if (!b.request && !b.photos && !ok && !Object.keys(s.details).length) return null;
   const step = (path: string, done: string) => post(`${url}/${path}`).then(() => { ui.toast(done); again(); ui.reload(); }, (e: Error) => ui.toast(e.message, true));
   const ask = () => ui.ask({
     title: "Ask the federation", fields: <Field label="What is unclear?"><textarea name="text" rows={3} maxLength={500} required /></Field>,

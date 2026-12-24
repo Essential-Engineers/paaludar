@@ -136,10 +136,11 @@ def stage(s: Session, order: Order) -> str:
     return f"{family.word(k).capitalize()} round for the missing pieces: {STAGE.get(last.status, 'being planned').lower()}"
 
 
-def cancelled(order: Order) -> dict | None:
-    """What the buyer reads about a cancelled order."""
-    c = family.cancelled(order)
-    return c and {"by": c["by"], "reason": c["reason"], "on": c["at"], "settled": c["settled"]}
+def cancelled(s: Session, order: Order) -> dict | None:
+    """What the buyer reads about a cancelled order. `part`: they have accepted some of it."""
+    fam = family.rounds(s, order)
+    c = family.cancelled(fam[-1])
+    return c and {"by": c["by"], "reason": c["reason"], "on": c["at"], "settled": c["settled"], "part": family.accepted(s, fam) > 0}
 
 
 def view(s: Session, order: Order, day: date) -> dict:
@@ -150,7 +151,7 @@ def view(s: Session, order: Order, day: date) -> dict:
         "as_of": day,
         "order": {"buyer": order.buyer, "product": order.product, "quantity": order.quantity, "due": last.due,
                   "price_per_piece": order.price_per_piece, "made_by": fed.name if fed else None},
-        "stage": stage(s, order), "cancelled": cancelled(last),
+        "stage": stage(s, order), "cancelled": cancelled(s, order),
         "progress": None, "receipts": [], "payments": None, "makers": None,
     }
     # Pieces accepted in earlier rounds count as done; the ones the buyer returned are being made again.
@@ -161,7 +162,8 @@ def view(s: Session, order: Order, day: date) -> dict:
                            "outstanding": f.get("outstanding", last.quantity), "forecast": forecast,
                            "short": f["short"] if forecast == "late" else None}
     elif len(fam) > 1:
-        out["progress"] = {"made": got, "delivered": got, "accepted": got, "outstanding": last.quantity,
+        got = family.accepted(s, fam)
+        out["progress"] = {"made": got, "delivered": got, "accepted": got, "outstanding": max(order.quantity - got, 0),
                            "forecast": "next_round", "short": None}
     if out["progress"] and last.cancelled_at is not None:
         out["progress"] |= {"forecast": "cancelled", "short": None}

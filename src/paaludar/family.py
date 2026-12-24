@@ -63,7 +63,8 @@ def money(s: Session, order: Order) -> dict:
     value = accepted(s, fam) * fam[0].price_per_piece
     deducted = int(s.scalar(select(func.coalesce(func.sum(BuyerDeduction.amount), 0)).where(BuyerDeduction.order_id.in_(all_ids))))
     paid = int(s.scalar(select(func.coalesce(func.sum(BuyerPayment.amount), 0)).where(BuyerPayment.order_id.in_(all_ids))))
-    kept = sum(o.cancel_kept or 0 for o in fam)
+    # The terms let the federation keep what it spent from money it already holds, never ask for more.
+    kept = min(sum(o.cancel_kept or 0 for o in fam), max(paid - (value - deducted), 0))
     owed = value - deducted + kept - paid
     over = fam[-1].status in (OrderStatus.CANCELLED, OrderStatus.DELIVERED)
     return {"for_accepted": value, "deducted": deducted, "kept": kept, "paid": paid, "balance": max(owed, 0),
@@ -177,7 +178,7 @@ def view(s: Session, order: Order) -> dict:
     last = fam[-1]
     m = money(s, order)
     return {"round": number(s, order), "of": fam[0].id, "rounds": [{"id": o.id, "quantity": o.quantity, "due": o.due, "status": o.status} for o in fam],
-            "missing": outstanding(s, order), "can_open": last.id == order.id and last.status == OrderStatus.PARTIAL,
+            "missing": 0 if last.cancelled_at else outstanding(s, order), "can_open": last.id == order.id and last.status == OrderStatus.PARTIAL,
             "can_cancel": last.id == order.id and order.cancelled_at is None and order.status not in (OrderStatus.DELIVERED, OrderStatus.PAID),
             "cancelled": cancelled(order), "money": m}
 

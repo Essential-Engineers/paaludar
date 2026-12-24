@@ -76,18 +76,18 @@ function render(v) {
     <p class="soft">${n(o.quantity)} pieces, due ${longDate(o.due)}${o.made_by ? `. Made by ${esc(o.made_by)}` : ""}.</p>
     <span class="stage">${esc(v.stage)}</span></div>`;
 
-  if (v.cancelled) h += `<section aria-labelledby="c-h"><h2 id="c-h">${v.cancelled.by === "buyer" ? "Cancelled at the buyer's request" : "The federation can't deliver this order"}</h2>
+  if (v.cancelled) h += `<section aria-labelledby="c-h"><h2 id="c-h">${`${v.cancelled.part ? "The rest of this order" : "This order"} was cancelled ${v.cancelled.by === "buyer" ? "at the buyer's request" : "by the federation"}`}</h2>
     <p class="note warn">${esc(v.cancelled.reason)}</p>${v.cancelled.settled ? "" : `<p class="soft" style="margin-top:.6rem">Finished pieces are still being received and settled.</p>`}</section>`;
   h += `<section aria-labelledby="p-h"><h2 id="p-h">Progress</h2>`;
   if (!g) h += `<p>${v.cancelled ? "The groups had not started making it." : "The groups have not started making it yet. Progress appears here once they do."}</p>`;
   else {
-    const sent = g.delivered, made = Math.max(g.made, sent);
+    const sent = g.delivered, ended = v.stage.startsWith("Delivered"), made = ended ? sent : Math.max(g.made, sent);
     h += `<div class="big"><b>${n(g.accepted)}</b><span>of ${n(o.quantity)} pieces accepted by you</span></div>
       <div class="bar" role="img" aria-label="${n(g.accepted)} accepted, ${n(sent)} delivered, ${n(made)} made, of ${n(o.quantity)}">
         <i class="ok" style="width:${pct(g.accepted, o.quantity)}%"></i><i class="sent" style="width:${pct(sent - g.accepted, o.quantity)}%"></i>
         <i class="made" style="width:${pct(made - sent, o.quantity)}%"></i></div>
       <ul class="legend"><li style="--c:var(--c-ok)">Accepted ${n(g.accepted)}</li><li style="--c:var(--c-sent)">Delivered, not accepted ${n(sent - g.accepted)}</li>
-        <li style="--c:var(--c-made)">Made, not yet delivered ${n(made - sent)}</li>${v.cancelled ? "" : `<li style="--c:var(--c-left)">Still to make or deliver ${n(Math.max(o.quantity - made, 0))}</li>`}</ul>`;
+        <li style="--c:var(--c-made)">Made, not yet delivered ${n(made - sent)}</li>${v.cancelled ? "" : `<li style="--c:var(--c-left)">Still to make or deliver ${n(ended ? g.outstanding : Math.max(o.quantity - made, 0))}</li>`}</ul>`;
     const left = `There is time to make the remaining ${n(g.outstanding)} pieces by ${longDate(o.due)}.`;
     h += g.forecast === "cancelled" || !g.outstanding ? ""
       : g.forecast === "missing" ? `<p class="note warn">${n(g.outstanding)} pieces are still missing. The federation will agree with you how to handle them.</p>`
@@ -109,7 +109,7 @@ function render(v) {
     <dl class="money"><dt>Accepted pieces at ${inr(o.price_per_piece)}</dt><dd>${inr(pay.for_accepted)}</dd>
       ${pay.deducted ? `<dt>Your deductions</dt><dd>−${inr(pay.deducted)}</dd>` : ""}
       ${pay.kept ? `<dt>Already spent on material and work</dt><dd>${inr(pay.kept)}</dd>` : ""}
-      <dt>Paid by you${pay.received.some(p => p.amount < 0) ? ", less refunds" : ""}</dt><dd>−${inr(pay.paid)}</dd>
+      <dt>Paid by you${pay.received.some(p => p.amount < 0) ? ", less refunds" : ""}</dt><dd>${pay.paid ? "−" : ""}${inr(pay.paid)}</dd>
       ${pay.owed_back ? `<dt class="total">To be paid back to you</dt><dd class="total">${inr(pay.owed_back)}</dd>` : `<dt class="total">Balance due now</dt><dd class="total">${inr(pay.balance)}</dd>`}</dl>
     ${pay.received.length ? `<table><thead><tr><th>Paid on</th><th class="n">Amount</th><th>Reference</th></tr></thead><tbody>
       ${pay.received.map(p => `<tr><td>${longDate(p.day)}</td><td class="n">${p.amount < 0 ? `Refund ${inr(-p.amount)}` : inr(p.amount)}</td><td>${esc(p.ref)}</td></tr>`).join("")}</tbody></table>`

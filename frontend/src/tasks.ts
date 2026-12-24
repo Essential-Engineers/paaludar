@@ -168,6 +168,8 @@ export function leaderNow(v: LeaderView): LeaderNow {
       const need = p ? Math.floor(p.vote.eligible / 2) + 1 : 0;
       const left = p ? need - p.vote.approvals : 0;
       const waiting = p?.statements.filter((x) => !x.vote).map((x) => x.name ?? x.member) ?? [];
+      const disputed = p?.statements.filter((x) => x.vote === "dispute").map((x) => x.name ?? x.member) ?? [];
+      if (disputed.length) return { yours: true, title: `${names(disputed)} said ${disputed.length === 1 ? "her" : "their"} pay is wrong.`, why: `Nothing is paid until this is settled. Go through the numbers together, then open ${disputed.length === 1 ? "her" : "each"} name and record how it was settled.` };
       return { yours: false, title: left === 1 ? "One more yes and your group's pay goes out." : left > 1 ? `${left} more yes votes and your group's pay goes out.` : "The vote has passed.",
         why: waiting.length ? `Waiting for ${names(waiting)}. Each hears her pay after her PIN and votes on her call.` : "" };
     }

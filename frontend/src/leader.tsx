@@ -427,7 +427,7 @@ function MemberDrawer({ v, m, a, close }: { v: LeaderView; m: LeaderMember; a: A
       {offer && <><h3>Extra work offered</h3><p>Can she make {n(offer.pieces)} extra pieces{offer.giver ? `, taken over from ${offer.giver}` : ""}? Her current number stays the same until she agrees.</p></>}
       {as && <><h3>Her number</h3><Facts rows={[["Asked", n(as.proposed)], ["Agreed", as.accepted != null ? n(as.accepted) : "Not yet"], ["Could make by the due date", as.accepted == null ? n(as.capacity) : null]]} /></>}
       {(as?.accepted ?? 0) > 0 && o.started_on && <><h3>Progress</h3><Facts rows={[
-        ["Made", `${n(m.made)} of ${n(as!.accepted)}`], ["Should be at by now", m.expected != null ? n(m.expected) : null],
+        ["Made", `${n(m.made)} of ${n(as!.accepted)}`], ["Should be at by now", m.expected != null && running ? n(m.expected) : null],
         ["Behind", m.short > 0 ? <span className="bad">{n(m.short)} pieces at her pace</span> : null],
         [shortDate(v.day), m.made_today != null ? n(m.made_today) : null],
         ["Away", m.away ? `${m.away.reason}, ${plural(m.away.days, "day")} from ${shortDate(m.away.start)}` : null],

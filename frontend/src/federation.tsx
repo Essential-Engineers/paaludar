@@ -46,7 +46,11 @@ function useActions(v: FederationView) {
       });
     },
     release: (g: FedGroup) => ui.act(() => post(`${base}/groups/${g.id}/payout/release`), `Released ${g.name}'s pay`),
-    retry: (line: number, name: string) => ui.act(() => post(`/payout-lines/${line}/retry`), `Tried ${name} again`),
+    retry: (line: number, name: string) => ui.act(async () => {
+      const r = await post<{ payment: { status: string; reason?: string | null } | null }>(`/payout-lines/${line}/retry`);
+      if (r.payment?.status !== "failed") return ui.toast(`${name} has been paid`);
+      ui.toast(`The payment to ${name} failed again${r.payment.reason ? `: ${r.payment.reason}` : ""}`, true);
+    }),
     fund: (g: FedGroup) => ui.act(() => post(`${base}/groups/${g.id}/payout/retry-fund`), "Tried the group fund again"),
     advretry: (g: FedGroup) => ui.act(() => post(`${base}/groups/${g.id}/advance/retry`), "Tried the advance again"),
     advance: (g: FedGroup) => ui.ask({
@@ -99,7 +103,7 @@ function useActions(v: FederationView) {
         <Field label="Reason"><textarea name="reason" rows={2} maxLength={300} required /></Field>
         <Field label={<>Already spent on material and work, beyond accepted pieces (₹)<span className="note">Only if the buyer ends it: the terms let you keep this from the deposit.</span></>}><input name="kept" {...RUPEES} defaultValue="0" /></Field>
       </>,
-      submit: o.status === "partial" ? "End the order" : "Cancel the order", done: "Cancelled",
+      submit: o.status === "partial" ? "End the order" : "Cancel the order", dismiss: "Keep the order", done: "Cancelled",
       onSubmit: (x) => post(`${base}/cancel`, { by: x.by, reason: x.reason, kept: toPaise(x.kept) }),
       after: () => void app.refresh(),
     }),
@@ -222,9 +226,9 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
   return (
     <div className="home">
       <OrderHead day={v.day} title={`${capital(o.product)} for ${o.buyer}${o.round > 1 ? `, ${roundName(o.round)}` : ""}`} line={dueLine(o)} picker={picker} />
-      {gone ? <p className="cost-line low"><b>{gone.by === "buyer" ? "Cancelled by the buyer" : "Cancelled by the federation"} on {shortDate(gone.at)}.</b> {gone.reason}{gone.settled ? "" : " Finished pieces are still being received and paid for."}</p>
+      {gone ? <p className="cost-line low"><b>{gone.by === "buyer" ? "Cancelled by the buyer" : "Cancelled by the federation"} on {shortDate(gone.at)}.</b> Reason: {gone.reason.replace(/[.\s]+$/, "")}.{gone.settled ? "" : " Finished pieces are still being received and paid for."}</p>
         : <Steps steps={v.steps} at={v.stage ? [v.stage.step] : v.groups.map((g) => g.stage.step)} count={!v.stage} />}
-      {fam.rounds.length > 1 && <p className="soft">Rounds of this order: {fam.rounds.map((r, i) => <span key={r.id}>{i > 0 && ", "}{r.id === o.id ? <b>#{r.id}</b> : <button className="as-link" onClick={() => app.showOrder(r.id)}>#{r.id}</button>} ({plural(r.quantity, "piece")})</span>)}. {fam.missing ? `${n(fam.missing)} still missing in all.` : "The buyer has every piece."}</p>}
+      {fam.rounds.length > 1 && <p className="soft">Rounds of this order: {fam.rounds.map((r, i) => <span key={r.id}>{i > 0 && ", "}{r.id === o.id ? <b>#{r.id}</b> : <button className="as-link" onClick={() => app.showOrder(r.id)}>#{r.id}</button>} ({plural(r.quantity, "piece")})</span>)}. {gone ? "" : fam.missing ? `${n(fam.missing)} still missing in all.` : fam.rounds.some((r) => r.status === "cancelled") ? "The rest was cancelled." : "The buyer has every piece."}</p>}
 
       <div className="cols">
         <div className="col-main">
@@ -244,7 +248,7 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
               <h2 id="now-h">{gone ? (gone.settled ? "This order is over." : "Leaders are collecting the finished pieces.") : o.status === "partial" ? `The groups are done, ${plural(f.outstanding, "piece")} short.`
                 : !f.outstanding ? "The buyer has accepted the whole order." : "The groups are at work."}</h2>
               <p className="why">{ro ? "You can see everything here; the federation's office bearers make the changes."
-                : gone ? "Work that the buyer accepted is still voted on and paid." : o.status === "partial" ? "The missing pieces are in a later round. Group payouts go ahead for accepted work." : "Open a group for its details."}</p>
+                : gone ? (v.buyer.for_accepted ? "Work that the buyer accepted is still voted on and paid." : "Nothing more to do; the record stays here.") : o.status === "partial" ? `${fam.rounds[fam.rounds.length - 1].id === o.id ? "The federation agrees with the buyer how to handle the rest." : fam.missing ? "The missing pieces are in a later round." : "The later round is over."} Group payouts go ahead for accepted work.` : "Open a group for its details."}</p>
             </section>
           ))}
 
@@ -293,12 +297,13 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
       {!v.stage && v.groups.length > 0 && (
         <section aria-labelledby="groups-h">
           <h2 id="groups-h" className="section-h">Where each group stands</h2>
-          {planShown && <p className="soft">{n(f.assigned)} pieces are with groups, waiting for a receipt. {f.uncovered ? `${n(f.uncovered)} still need a group.` : "Every piece has a group."}
+          {planShown && <p className="soft">{f.assigned > 0 && `${n(f.assigned)} pieces are with groups, waiting for a receipt. `}{f.uncovered ? `${n(f.uncovered)} still need a group.` : "Every piece has a group."}
             {v.reserve_plan.pending ? ` Members are considering offers for ${n(v.reserve_plan.pending)} reserve pieces.` : ""}
             {!v.reserve_plan.offers.length && !v.reserve_plan.pending && f.reserve ? " Offers need members ahead of schedule, with time left to make and check the pieces." : ""}</p>}
           <ul className="lanes">
             {groupsByNeed(v.groups).map((g) => {
               const p = groupProgress(g);
+              if (gone && g.stage.stage === "making") Object.assign(p, { part: g.made, whole: g.made, mark: undefined, text: `${plural(g.made, "piece")} finished`, status: "Handing in", tone: undefined });
               return (
                 <li key={g.id}>
                   <button onClick={() => setOpen(g.id)} aria-haspopup="dialog">

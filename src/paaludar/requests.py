@@ -409,7 +409,7 @@ def buyer_out(s: Session, r: BuyerRequest) -> dict:
                        "simulated": settings.paaludar_demo}
     if r.order_id:
         order = s.get(Order, r.order_id)
-        out["stage"], out["cancelled"] = buyer_view.stage(s, order), buyer_view.cancelled(order)
+        out["stage"], out["cancelled"] = buyer_view.stage(s, order), buyer_view.cancelled(s, order)
         if order.status == OrderStatus.SPLIT_APPROVED:
             out["extra_ask"], out["samples_allowed"] = order.extra_ask, briefing.allowed(s, order)
         out["samples"] = [{"round": x.round, "by_hand": x.by_hand, "note": x.note, "sent_at": x.sent_at,
