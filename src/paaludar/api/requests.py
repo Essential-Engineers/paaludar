@@ -133,8 +133,10 @@ class RequestIn(BaseModel):
 
 @router.post("/request/send")
 def request_send(body: RequestIn, req: Request, s: DB):
-    if body.website or body.seconds < 3:
+    if body.website:
         return _private({"ok": True})  # a bot learns nothing; nothing is kept
+    if body.seconds < 3:  # the page waits this long by itself; a person must never think a dropped form was sent
+        raise HTTPException(409, "That was very quick. Check the form and press Send again.")
     limit(req, "send", 10, 86_400)
     requests.tidy(s)
     r = _run(s, requests.submit, body.model_dump(exclude={"consent", "website", "seconds"}), _today())
@@ -184,7 +186,7 @@ def request_add_photo(req: Request, s: DB, token: Annotated[str, Form(max_length
     limit(req, "photo", 20, 3600)
     if r.called_at is None or r.status not in requests.OPEN or len(r.photos or []) >= requests.MAX_PHOTOS:
         raise HTTPException(409, f"You can add up to {requests.MAX_PHOTOS} photos after the federation has phoned you.")
-    path = save_upload(f"request-{r.id}", photo, check_content=True)
+    path = save_upload(f"request-{r.id}", photo)
     try:
         _run(s, requests.add_photo, r, path)
     except HTTPException:
@@ -227,6 +229,15 @@ def request_sample(body: SampleIn, req: Request, s: DB):
     if r.order_id is None:
         raise HTTPException(409, "there is no sample yet")
     _run(s, briefing.answer_sample, s.get(Order, r.order_id), body.round, body.ok, body.change)
+    return _private(requests.buyer_out(s, r))
+
+
+@router.post("/request/extra-sample")
+def request_extra_sample(body: TokenIn, req: Request, s: DB):
+    r = _mine(s, req, body.token)
+    if r.order_id is None:
+        raise HTTPException(409, "there is no sample yet")
+    _run(s, briefing.agree_extra, s.get(Order, r.order_id))
     return _private(requests.buyer_out(s, r))
 
 
@@ -465,6 +476,26 @@ def send_sample(order_id: int, p: Me, s: DB, by_hand: Annotated[bool, Form()], p
         Path(path).unlink(missing_ok=True)
         raise
     return {"round": r.round}
+
+
+class ExtraIn(BaseModel):
+    text: str = Field(max_length=500, description="the buyer reads it before agreeing")
+
+
+@router.post("/orders/{order_id}/extra-sample")
+def ask_extra_sample(order_id: int, body: ExtraIn, p: Me, s: DB):
+    """The samples in the terms are used up: ask the buyer to agree to one more."""
+    _run(s, briefing.ask_extra, _order(s, order_id), body.text, act(p))
+    return {"ok": True}
+
+
+@router.get("/orders/{order_id}/buyer-photos/{index}", include_in_schema=False)
+def buyer_photo(order_id: int, index: int, s: DB):
+    """What the buyer wants, for the leaders who make it."""
+    r = briefing.buyers_request(s, _order(s, order_id))
+    if r is None:
+        raise HTTPException(404, "photo not found")
+    return _own_photo(r, index)
 
 
 @router.get("/orders/{order_id}/rounds/{round_}/photo", include_in_schema=False)

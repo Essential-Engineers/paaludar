@@ -188,13 +188,13 @@ POLICY: dict[str, Rule] = {
     # a buyer's request: the public form and the buyer's private page (its token is the key), then the federation's side
     "request_page": PUBLIC, "request_form": PUBLIC, "request_find": PUBLIC, "request_send": PUBLIC, "request_view": PUBLIC,
     "request_agree": PUBLIC, "request_cancel": PUBLIC, "request_add_photo": PUBLIC, "request_see_photo": PUBLIC,
-    "request_sample": PUBLIC, "request_share": PUBLIC,
+    "request_sample": PUBLIC, "request_extra_sample": PUBLIC, "request_share": PUBLIC,
     "list_requests": roles(A, OB), "read_request": roles(A, OB), "call_request": roles(OB), "decline_request": roles(A, OB),
     "spam_request": roles(A, OB), "assign_request": roles(A), "offer_request": roles(OB), "confirm_request": roles(OB),
     "relink_request": roles(OB), "request_photo": roles(A, OB), "request_switch": roles(A),
     "add_federation": roles(A), "list_federation": roles(A), "federation_rows": roles(A, OB), "pause_federation": roles(OB),
     # the buyer's sample and each group's copy, before bulk work starts
-    "order_sheet": READ_FED, "group_sheet": ANYONE, "send_sample": roles(OB), "send_copy": roles(OB), "answer_question": roles(OB),
+    "order_sheet": READ_FED, "group_sheet": ANYONE, "send_sample": roles(OB), "ask_extra_sample": roles(OB), "buyer_photo": ANYONE, "send_copy": roles(OB), "answer_question": roles(OB),
     "copy_received": roles(L), "sheet_understood": roles(L), "ask_question": roles(L), "round_photo": READ_FED,
     # onboarding: the federation adds an SHG with its leader; the leader adds her members
     "add_group": roles(OB), "add_member": roles(L),
@@ -204,6 +204,7 @@ POLICY: dict[str, Rule] = {
     "upload_sample": roles(OB), "receipt": roles(OB), "close_delivery": roles(OB),
     "release_payout": roles(OB), "retry_payment": roles(OB), "buyer_deduction": roles(OB),
     "allow_shared_account": roles(OB), "set_group_account": roles(OB), "record_buyer_payment": roles(OB),
+    "next_round": roles(OB), "cancel_order": roles(OB), "record_refund": roles(OB),
     "draft_buyer_update": roles(OB), "create_buyer_link": roles(OB), "list_buyer_links": roles(OB),
     "revoke_buyer_link": roles(OB), "track_page": PUBLIC, "track_view": PUBLIC, "retry_fund": roles(OB), "offer_advance": roles(OB),
     "retry_advance": roles(OB),
@@ -215,6 +216,8 @@ POLICY: dict[str, Rule] = {
     # screen is /dashboard/leader, scoped to her group)
     # either: answers a member gave in person, her PIN and account
     "respond": roles(OB, L), "respond_transfer": roles(OB, L), "propose_moves": roles(OB),
+    "move_options": roles(OB, L), "offer_moves": roles(OB, L), "withdraw_move": roles(OB, L), "give_back": roles(OB, L),
+    "free_pieces": roles(OB, L),
     "release_reserve": roles(OB), "withdraw_reserve": roles(OB),
     "set_pin": roles(OB, L), "set_payout_account": roles(OB, L),
     # demo only: the on-screen call player answers as the member; dial-out rings a test phone

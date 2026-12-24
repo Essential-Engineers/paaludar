@@ -87,7 +87,7 @@ def test_release_once_and_fulfil_in_full(order):
     ob.post(url + "/moves", json={"today": DAY}).raise_for_status()
     view = lead.get("/dashboard/leader", params={"order_id": oid, "group_id": G, "day": DAY}).json()
     calls = next(x for x in view["members"] if x["id"] == M)["calls"]
-    assert {"flow": "offer", "ref": t["id"], "pieces": 42} in calls
+    assert {"flow": "offer", "ref": t["id"], "pieces": 42, "giver": None} in calls
     call = lead.post("/calls", json={"order_id": oid, "member_id": M, "day": DAY, "flow": "offer",
                                     "ref_id": t["id"], "language": "en"}).json()
     assert "42 extra" in call["say"]

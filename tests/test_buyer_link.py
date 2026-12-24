@@ -47,7 +47,7 @@ def test_the_buyer_opens_their_order_with_only_the_agreed_fields(oid):
     assert set(v["progress"]) == {"made", "delivered", "accepted", "outstanding", "forecast", "short"}
     assert v["receipts"] and set(v["receipts"][0]) == {"day", "sent", "accepted", "ref"}
     assert v["receipts"][0]["ref"] == "GRN-DEMO-1"
-    assert set(v["payments"]) == {"for_accepted", "deducted", "paid", "balance", "received"}
+    assert set(v["payments"]) == {"for_accepted", "deducted", "kept", "paid", "balance", "owed_back", "received"}
     assert set(v["makers"]) == {"groups", "women", "paid_to_women_bp"}
     assert v["makers"]["groups"] >= 1 and v["makers"]["women"] >= v["makers"]["groups"]
     assert v["progress"]["accepted"] == v["receipts"][0]["accepted"]

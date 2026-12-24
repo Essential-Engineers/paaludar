@@ -111,7 +111,7 @@ def _facts(s: Session, o: Order, day: date) -> tuple[dict, list[str], int]:
     return out, sorted(s.get(Group, g).name for g in quiet), behind
 
 
-def template(f: dict) -> str:
+def template(f: dict, room: str = "") -> str:
     t = "Progress on your order of {quantity} pieces of {product}, as of {as_of}: {made} pieces are made."
     if "delivered" in f:
         t += " {delivered} pieces have been delivered and you have accepted {accepted}."
@@ -121,6 +121,8 @@ def template(f: dict) -> str:
         t += " {outstanding} pieces remain outstanding."
     if "short" in f:
         t += " At the current pace about {short} pieces would not be ready by {due}. We will share our plan to close the gap."
+    elif room:
+        t += room
     else:
         t += " We are on track to deliver by {due}."
     return t
@@ -171,10 +173,11 @@ def fill(text: str, f: dict, lang: str) -> tuple[str | None, str | None]:
     return (out, None) if ok else (None, why)
 
 
-def _ask(f: dict, lang: str, agent: lyzr.Lyzr | None) -> str:
+def _ask(f: dict, lang: str, agent: lyzr.Lyzr | None, room: str = "") -> str:
     places = "\n".join(f"{{{k}}}: {FACTS[k]}" for k in f if k not in OPTIONAL)
     names = "\n".join(f"{{{k}}}: {FACTS[k]}" + (f" <<<{f[k]}>>>" if k in NAMES else "") for k in OPTIONAL)
-    situation = "behind: some pieces would not be ready by the due date" if "short" in f else "on track"
+    situation = "behind: some pieces would not be ready by the due date" if "short" in f else \
+        "not behind: some pieces are not promised yet and there is time to make them by the due date" if room else "on track"
     out = (agent or lyzr.client()).ask(settings.lyzr_update_agent_id,
                                        f"Language: {LANGUAGES[lang]}\nThe order is {situation}.\n\n"
                                        f"Placeholders to use, every one:\n{places}\n\nMay also use:\n{names}")
@@ -184,7 +187,15 @@ def _ask(f: dict, lang: str, agent: lyzr.Lyzr | None) -> str:
 def draft(s: Session, o: Order, day: date, language: str = "en", agent: lyzr.Lyzr | None = None) -> dict:
     if language not in LANGUAGES:
         raise WorkflowError(f"language must be one of {', '.join(LANGUAGES)}")
+    from . import buyer_view, family
+
     f, quiet, behind = _facts(s, o, day)
+    room = ""  # pieces not promised yet, with time to make them: said as such, and not as late
+    if o.status == OrderStatus.IN_PRODUCTION and "short" in f and buyer_view._forecast(s, o, day)[1] != "late":
+        del f["short"]
+        room = " There is still time to make the rest by {due}."
+    if (k := family.number(s, o)) > 1:
+        f["product"] = f"{f['product']} ({family.word(k)} round)"
     model_text, refused, writer = None, None, "template"
     message = None
     if o.status == OrderStatus.PARTIAL:
@@ -199,7 +210,7 @@ def draft(s: Session, o: Order, day: date, language: str = "en", agent: lyzr.Lyz
         refused = f"machine-written {LANGUAGES[language]} isn't good enough to send yet"
     elif settings.lyzr_update_agent_id and settings.lyzr_api_key:
         try:
-            model_text = _ask(f, language, agent)
+            model_text = _ask(f, language, agent, room)
             message, refused = fill(model_text, f, language)
         except lyzr.LyzrError as e:
             refused = f"the writer could not be reached ({e})"
@@ -207,7 +218,7 @@ def draft(s: Session, o: Order, day: date, language: str = "en", agent: lyzr.Lyz
             writer = f"lyzr:{AGENT.model}"
     lang = language if writer != "template" else "en"
     if message is None:
-        message, why = fill(template(f), f, "en")
+        message, why = fill(template(f, room), f, "en")
         if message is None:  # the template is ours; a failure here is a bug, never sent
             raise WorkflowError(f"the update template failed its own check: {why}")
     notes = ["Made counts every group, including any that have delivered."]

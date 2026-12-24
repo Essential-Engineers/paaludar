@@ -31,7 +31,9 @@ from .. import (
     dashboard,
     delivery,
     disbursements,
+    family,
     fulfilment,
+    moves,
     onboarding,
     payers,
     payouts,
@@ -92,6 +94,18 @@ def _order(s: Session, order_id: int) -> Order:
     if o is None:
         raise HTTPException(404, "order not found")
     return o
+
+
+def _day(p: Me, day: date | None) -> date:
+    """Today in India. Only the demo (its Day bar) and tests may name another day."""
+    return day if (settings.paaludar_demo or p.trusted) and day else datetime.now(IST).date()
+
+
+def _member(s: Session, member_id: str) -> Member:
+    m = s.get(Member, member_id)
+    if m is None:
+        raise HTTPException(404, "member not found")
+    return m
 
 
 def _run(s: Session, fn, *args):
@@ -177,6 +191,7 @@ def member_split(order_id: int, group_id: str, body: LeaderSplit, p: Me, s: DB):
 
 class Response(BaseModel):
     accept: int = Field(ge=0)
+    day: date | None = None  # tests and the demo's Day bar only
 
 
 class SplitAdjustIn(BaseModel):
@@ -193,11 +208,28 @@ def adjust_member_split(order_id: int, group_id: str, body: SplitAdjustIn, p: Me
 
 
 @app.post("/assignments/{assignment_id}/respond")
-def respond(assignment_id: int, body: Response, s: DB):
+def respond(assignment_id: int, body: Response, p: Me, s: DB):
+    """Her number, as she told her leader in person. On a call she answers for herself (calls.py)."""
+    day = body.day if p.trusted else _day(p, body.day)
+    return {"offers": _run(s, services.respond, _assignment(s, assignment_id), body.accept, day, act(p))}
+
+
+def _assignment(s: Session, assignment_id: int) -> Assignment:
     a = s.get(Assignment, assignment_id)
     if a is None:
         raise HTTPException(404, "assignment not found")
-    return {"offers": _run(s, services.respond, a, body.accept)}
+    return a
+
+
+class FreeIn(BaseModel):
+    why: str  # moves.SILENT
+    day: date | None = None
+
+
+@app.post("/assignments/{assignment_id}/free")
+def free_pieces(assignment_id: int, body: FreeIn, p: Me, s: DB):
+    """She can't be reached: her unanswered pieces go to the others."""
+    return {"offers": _run(s, moves.free, _assignment(s, assignment_id), body.why, act(p), _day(p, body.day))}
 
 
 @app.get("/orders/{order_id}")
@@ -416,6 +448,45 @@ def withdraw_reserve(order_id: int, ids: list[int], p: Me, s: DB):
     return {"withdrawn": _run(s, fulfilment.withdraw, _order(s, order_id), ids, act(p))}
 
 
+@app.get("/orders/{order_id}/members/{member_id}/moves")
+def move_options(order_id: int, member_id: str, day: date, s: DB):
+    """What she has left to make, who in her group could be asked for it, and a suggestion."""
+    return moves.options(s, _order(s, order_id), _member(s, member_id), day)
+
+
+class MoveIn(BaseModel):
+    offers: dict[str, Annotated[int, Field(ge=0, le=1_000_000)]] = Field(description="member -> pieces to ask her for")
+    day: date | None = None  # tests and the demo's Day bar only
+    actor: str | None = None
+
+
+@app.post("/orders/{order_id}/members/{member_id}/moves")
+def offer_moves(order_id: int, member_id: str, body: MoveIn, p: Me, s: DB):
+    rows = _run(s, moves.offer, _order(s, order_id), _member(s, member_id), body.offers, _day(p, body.day), act(p, body.actor))
+    return [_transfer_out(t) for t in rows]
+
+
+class GiveBackIn(BaseModel):
+    member_id: str | None = None  # one member's unmade pieces; without it, the part of the share no member has
+    pieces: int | None = Field(None, gt=0)
+    actor: str | None = None
+
+
+@app.post("/orders/{order_id}/groups/{group_id}/give-back")
+def give_back(order_id: int, group_id: str, body: GiveBackIn, p: Me, s: DB):
+    m = member_in_scope(s, p, body.member_id) if body.member_id else None
+    return {"pieces": _run(s, moves.give_back, _order(s, order_id), group_id, act(p, body.actor), m, body.pieces)}
+
+
+@app.post("/transfers/{transfer_id}/withdraw")
+def withdraw_move(transfer_id: int, p: Me, s: DB):
+    t = s.get(Transfer, transfer_id)
+    if t is None:
+        raise HTTPException(404, "transfer not found")
+    _run(s, moves.withdraw, t, act(p))
+    return _transfer_out(t)
+
+
 @app.post("/orders/{order_id}/moves")
 def propose_moves(order_id: int, body: Today, s: DB):
     return [_transfer_out(t) for t in _run(s, production.propose_moves, _order(s, order_id), body.today or date.today())]
@@ -431,8 +502,7 @@ def respond_transfer(transfer_id: int, body: TransferResponse, p: Me, s: DB):
     t = s.get(Transfer, transfer_id)
     if t is None:
         raise HTTPException(404, "transfer not found")
-    day = body.day if (settings.paaludar_demo or p.trusted) and body.day else datetime.now(IST).date()
-    return _transfer_out(_run(s, production.respond_transfer, t, body.accept, day))
+    return _transfer_out(_run(s, production.respond_transfer, t, body.accept, _day(p, body.day)))
 
 
 def _turn_out(call: Call, turn) -> dict:
@@ -724,6 +794,38 @@ def record_buyer_payment(order_id: int, body: BuyerPaymentIn, p: Me, s: DB):
     paid = disbursements.buyer_paid(s, o.id)
     return {"order": o.id, "payment": bp.id, "amount": bp.amount, "ref": bp.ref, "paid_total": paid,
             "paid_total_inr": format_inr(paid)}
+
+
+class NextRoundIn(BaseModel):
+    due: date
+    day: date | None = None  # tests and the demo's Day bar only
+
+
+@app.post("/orders/{order_id}/next-round")
+def next_round(order_id: int, body: NextRoundIn, p: Me, s: DB):
+    """A linked order for the pieces the buyer still hasn't got."""
+    o = _run(s, family.next_round, _order(s, order_id), body.due, _day(p, body.day), act(p))
+    return {"order": o.id, "quantity": o.quantity}
+
+
+class CancelIn(BaseModel):
+    by: Literal["buyer", "federation"]
+    reason: str = Field(min_length=1, max_length=300, description="the buyer reads it")
+    kept: int = Field(0, ge=0, description="paise already spent beyond the accepted pieces, when the buyer cancels")
+
+
+@app.post("/orders/{order_id}/cancel")
+def cancel_order(order_id: int, body: CancelIn, p: Me, s: DB):
+    o = _run(s, family.cancel, _order(s, order_id), body.by, body.reason, body.kept, act(p))
+    return family.view(s, o)
+
+
+@app.post("/orders/{order_id}/refunds")
+def record_refund(order_id: int, body: BuyerPaymentIn, p: Me, s: DB):
+    """The federation has paid the buyer back from its own bank account. Nothing is paid from here."""
+    o = _order(s, order_id)
+    _run(s, family.refund, o, body.amount, body.ref, body.day or date.today(), act(p))
+    return family.view(s, o)["money"]
 
 
 class BuyerUpdateIn(BaseModel):

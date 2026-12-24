@@ -58,11 +58,11 @@ def set_account(s: Session, member: Member, actor: str, upi_id: str | None = Non
     it, whoever asks: the actor here is not proven, and her PIN on a call is the only proof she has.
     Nothing is paid there until she confirms it on that call (confirm_account). Returns the
     destination and whether it is still pending."""
-    if actor not in (member.id, member.group.leader_id):
-        raise WorkflowError("only the member or her group leader can change where she is paid")
+    if actor not in (member.id, member.group.leader_id) and not actor.startswith(f"{member.group.federation_id}:"):
+        raise WorkflowError("only the member, her group leader or the federation can change where she is paid")
     if actor != member.id and member.pin_set_by == actor:
-        raise WorkflowError("you set her current PIN, so you cannot propose her account; "
-                            "she or the federation must set her PIN first")
+        other = "the federation" if actor == member.group.leader_id else "her group leader"
+        raise WorkflowError(f"you set her current PIN, so you can't also change her account; ask {other} to enter it")
     d = _destination(upi_id, bank_account, ifsc)
     if destination(member) is not None:
         member.pending_upi_id, member.pending_bank_account, member.pending_bank_ifsc = d.upi_id, d.account, d.ifsc
@@ -108,15 +108,26 @@ def set_group_account(s: Session, group: Group, actor: str, bank_account: str, i
     return d
 
 
+def check_ref(s: Session, order: Order, ref: str) -> str:
+    """The same bank reference twice is one payment, in whichever round it was recorded."""
+    if not (ref := ref.strip()):
+        raise WorkflowError("give the bank reference (UTR or cheque number)")
+    if s.scalars(select(BuyerPayment).where(BuyerPayment.order_id.in_(_rounds(s, order.id)), BuyerPayment.ref == ref)).first():
+        raise WorkflowError(f"payment {ref} is already recorded")
+    return ref
+
+
+def _rounds(s: Session, order_id: int) -> list[int]:
+    from .family import ids
+    return ids(s, order_id)
+
+
 def record_buyer_payment(s: Session, order: Order, actor: str, amount: int, ref: str, day: date) -> BuyerPayment:
     if not actor.startswith(f"{order.federation_id}:"):
         raise WorkflowError("only an office bearer of the order's federation can record the buyer's payment")
     if amount <= 0:
         raise WorkflowError("amount must be positive")
-    if not (ref := ref.strip()):
-        raise WorkflowError("give the bank reference (UTR or cheque number)")
-    if s.scalars(select(BuyerPayment).where(BuyerPayment.order_id == order.id, BuyerPayment.ref == ref)).first():
-        raise WorkflowError(f"payment {ref} is already recorded")
+    ref = check_ref(s, order, ref)
     bp = BuyerPayment(order_id=order.id, amount=amount, ref=ref, day=day, recorded_by=actor)
     s.add(bp)
     record(s, "order.buyer_payment", actor, {"order": order.id, "amount": amount, "ref": ref, "day": day.isoformat()})
@@ -125,13 +136,14 @@ def record_buyer_payment(s: Session, order: Order, actor: str, amount: int, ref:
 
 
 def buyer_paid(s: Session, order_id: int) -> int:
-    return s.scalar(select(func.coalesce(func.sum(BuyerPayment.amount), 0)).where(BuyerPayment.order_id == order_id))
+    return s.scalar(select(func.coalesce(func.sum(BuyerPayment.amount), 0)).where(
+        BuyerPayment.order_id.in_(_rounds(s, order_id))))
 
 
 def released_except(s: Session, order_id: int, but: Payout) -> int:
-    """What the buyer's money already covers: payouts of this order that have been released."""
+    """What the buyer's money already covers: payouts of this order, in any round, that have been released."""
     return s.scalar(select(func.coalesce(func.sum(Payout.received), 0)).where(
-        Payout.order_id == order_id, Payout.id != but.id, Payout.disbursements.any()))
+        Payout.order_id.in_(_rounds(s, order_id)), Payout.id != but.id, Payout.disbursements.any()))
 
 
 def _check_funds(s: Session, order: Order, p: Payout) -> None:

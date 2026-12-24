@@ -32,6 +32,7 @@ PROMPTS: dict[str, dict[str, str]] = {
         "fewer_reask": "How many can you make? Just say the number.",
         "fewer_limit": "Your share is {n}, so tell me a smaller number.",
         "accept_saved": "Great, {n} pieces are in your name. Thank you!",
+        "accept_none": "All right, no pieces are in your name this time. Thank you for telling us.",
         "reserve_ask": "Namaste {name}, this is Paaludar. Can you make {n} extra pieces for the {product} order? Say yes or no.",
         "offer_ask": "Namaste {name}, this is Paaludar. {giver} cannot finish {n} pieces of the {product} order. "
                      "Could you make them?",
@@ -100,6 +101,7 @@ PROMPTS: dict[str, dict[str, str]] = {
         "fewer_ask": "ಪರವಾಗಿಲ್ಲ. ಎಷ್ಟು ಮಾಡೋಕೆ ಆಗುತ್ತೆ?",
         "fewer_reask": "ಎಷ್ಟು ಮಾಡೋಕೆ ಆಗುತ್ತೆ? ಸಂಖ್ಯೆ ಹೇಳಿ.",
         "fewer_limit": "ನಿಮ್ಮ ಪಾಲು {n}, ಅದಕ್ಕಿಂತ ಕಡಿಮೆ ಹೇಳಿ.",
+        "accept_none": "ಪರವಾಗಿಲ್ಲ, ಈ ಸಲ ನಿಮ್ಮ ಹೆಸರಲ್ಲಿ ಕೆಲಸ ಬರೆದಿಲ್ಲ. ತಿಳಿಸಿದ್ದಕ್ಕೆ ಧನ್ಯವಾದಗಳು.",
         "accept_saved": "ಚೆನ್ನಾಗಿದೆ, {n} ನಿಮ್ಮ ಹೆಸರಲ್ಲಿ ಬರೆದುಕೊಂಡೆ. ಧನ್ಯವಾದಗಳು!",
         "reserve_ask": "ನಮಸ್ಕಾರ {name} ಅವರೇ, ಪಾಲುದಾರ್ ಇಂದ ಮಾತಾಡ್ತಿದ್ದೀನಿ. {product} ಆರ್ಡರ್‌ಗೆ ಇನ್ನೂ {n} ಮಾಡ್ತೀರಾ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಅಂತ ಹೇಳಿ.",
         "offer_ask": "ನಮಸ್ಕಾರ {name} ಅವರೇ, ಪಾಲುದಾರ್ ಇಂದ ಮಾತಾಡ್ತಿದ್ದೀನಿ. {giver} ಅವರಿಗೆ {product} ಆರ್ಡರ್‌ನ {n} "
@@ -169,6 +171,7 @@ PROMPTS: dict[str, dict[str, str]] = {
         "fewer_ask": "कोई बात नहीं. आप कितने बना पाएँगी?",
         "fewer_reask": "कितने बना पाएँगी? बस संख्या बोल दीजिए.",
         "fewer_limit": "आपका हिस्सा {n} है, उससे कम बताइए.",
+        "accept_none": "कोई बात नहीं, इस बार आपके नाम कोई काम नहीं लिखा. बताने के लिए धन्यवाद.",
         "accept_saved": "बढ़िया, {n} आपके नाम लिख दिए. धन्यवाद!",
         "reserve_ask": "नमस्ते {name} जी, पालुदार से बोल रही हूँ। क्या आप {product} के ऑर्डर के लिए {n} और बना पाएँगी? हाँ या ना बोलिए।",
         "offer_ask": "नमस्ते {name} जी, पालुदार से बोल रही हूँ. {giver} जी {product} के {n} पूरे नहीं कर पा रही हैं. "
@@ -244,6 +247,7 @@ ABSENT_WORDS = {"छुट्टी", "छुट्टियां", "ರಜೆ"
 ABSENCE_REASONS = {"1": "illness", "2": "farm work", "3": "family event", "4": "other"}
 
 
+FEDERATION = {"en": "Your federation", "kn": "ನಿಮ್ಮ ಒಕ್ಕೂಟ", "hi": "आपके महासंघ"}  # who asked, when it was not her leader
 AND = {"en": "and", "kn": "ಮತ್ತು", "hi": "और"}  # joins names in a list; not a prompt, so never cached alone
 
 

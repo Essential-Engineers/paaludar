@@ -87,7 +87,7 @@ def plan(s: Session, order: Order, day: date, report: list[dict], deliveries: li
            "pending": held, "pending_ids": [t.id for t in waiting if t.reserve_pieces], "offers": []}
     available = totals(order, deliveries)["reserve"]
     available -= held
-    if (available <= 0 or order.status != OrderStatus.IN_PRODUCTION
+    if (available <= 0 or order.cancelled_at is not None or order.status != OrderStatus.IN_PRODUCTION
             or not order.started_on or day < order.started_on):
         return out
     excluded = {t.to_member for t in history if t.reserve_pieces and t.status == TransferStatus.DECLINED}

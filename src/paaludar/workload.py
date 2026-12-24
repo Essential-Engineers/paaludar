@@ -29,7 +29,8 @@ def busy(s: Session, federation_id: str, today: date | None = None, besides: int
     from .services import days_free
 
     out = Busy()
-    q = select(Order).where(Order.federation_id == federation_id, Order.status.in_(OPEN)).order_by(Order.id)
+    q = select(Order).where(Order.federation_id == federation_id, Order.status.in_(OPEN),
+                            Order.cancelled_at.is_(None)).order_by(Order.id)
     for o in s.scalars(q if besides is None else q.where(Order.id != besides)):
         days = days_free(o, today)
         received = set(s.scalars(select(Delivery.group_id).where(Delivery.order_id == o.id)))

@@ -10,12 +10,12 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import fulfilment
+from . import family, moves
 from .core import delivery as core
 from .core.capacity import update_rate
-from .models import Absence, Assignment, CheckIn, Delivery, Group, GroupShare, Handover, Member, Order, OrderStatus, TransferStatus
+from .models import Absence, Assignment, CheckIn, Delivery, Group, GroupShare, Handover, Member, Order, OrderStatus
 from .production import _made, last_work_day
-from .services import WorkflowError, lock_order, member_rate, record
+from .services import WorkflowError, lock_order, member_rate, record, unanswered
 
 
 def _members(s: Session, order: Order, group_id: str) -> list[tuple[Assignment, Member]]:
@@ -62,14 +62,16 @@ def record_handover(s: Session, order: Order, member_id: str, handed_in: int, pa
         raise WorkflowError("member has no accepted pieces in this order")
     if not 0 <= passed <= handed_in:
         raise WorkflowError("passed must be between 0 and handed in")
+    a = moves.assignment(s, order, member_id)
+    if handed_in > a.accepted:
+        raise WorkflowError(f"she agreed to {a.accepted} pieces, so she can't hand in {handed_in}")
     d = _delivery(s, order, member.group_id)
     if d is not None and d.closed_by:
         raise WorkflowError("group's delivery is closed")
     h = s.scalars(select(Handover).where(Handover.order_id == order.id, Handover.member_id == member_id)).first()
-    for offer in fulfilment.pending(s, order.id):
-        if offer.to_member == member_id:
-            offer.status = TransferStatus.LAPSED
-            record(s, "reserve.lapsed", leader, {"order": order.id, "transfer": offer.id, "reason": "handed in"})
+    for t in moves.open_moves(s, order.id, member_id) + moves.open_moves(s, order.id, giver=member_id):
+        moves.lapse(s, t, "handed in", leader)
+    moves.settle_extra(a)
     previous = None if h is None else {"handed_in": h.handed_in, "passed": h.passed}
     if h is None:
         h = Handover(order_id=order.id, member_id=member_id, handed_in=handed_in, passed=passed, recorded_by=leader)
@@ -98,6 +100,9 @@ def record_delivery(s: Session, order: Order, group_id: str, day: date, sent: in
     members = _members(s, order, group_id)
     if not members:
         raise WorkflowError("group has no pieces in this order")
+    if n := sum(1 for a in s.scalars(select(Assignment).join(Member).where(
+            Assignment.order_id == order.id, Member.group_id == group_id)) if unanswered(a)):
+        raise WorkflowError(f"{n} of the group's members have not answered about their number yet")
     handovers = _handovers(s, order, group_id)
     missing = [m.id for _, m in members if m.id not in handovers]
     if missing:
@@ -131,13 +136,16 @@ def _absent_days(absences: list[Absence], start: date, end: date) -> int:
 
 def _record(s: Session, order: Order, a: Assignment, m: Member, h: Handover) -> core.MemberRecord:
     start, end = order.started_on, last_work_day(order)
+    committed = a.accepted
+    if order.cancelled_at is not None:  # she was stopped: what she didn't make is not held against her
+        committed, end = min(committed, h.handed_in), max(start, min(end, order.cancelled_at.date()))
     worked = s.scalars(select(CheckIn.day).where(CheckIn.order_id == order.id, CheckIn.member_id == m.id,
                                                  CheckIn.made > 0)).all()
     last = min(max(worked), end) if worked else end  # she may have finished early
     absences = s.scalars(select(Absence).where(Absence.order_id == order.id, Absence.member_id == m.id)).all()
     span = (last - start).days + 1
     return core.MemberRecord(
-        member_id=m.id, committed=a.accepted, handed_in=h.handed_in,
+        member_id=m.id, committed=committed, handed_in=h.handed_in,
         work_days=max(span - _absent_days(absences, start, last), 0),
         absent_days=_absent_days(absences, start, end), rate=member_rate(m),
         measured=m.measured_rate is not None, reliability_bp=m.reliability_bp,
@@ -157,6 +165,8 @@ def close_delivery(s: Session, order: Order, group_id: str, actor: str) -> list[
     handovers = _handovers(s, order, group_id)
     updates = []
     for a, m in _members(s, order, group_id):
+        if order.cancelled_at is not None and not handovers[m.id].handed_in:
+            continue
         u = core.update_member(_record(s, order, a, m, handovers[m.id]))
         m.measured_rate, m.reliability_bp = u.rate, u.reliability_bp
         updates.append(u)
@@ -175,9 +185,20 @@ def close_delivery(s: Session, order: Order, group_id: str, actor: str) -> list[
                                   "order_reliability_bp": u.order_reliability_bp, "reliability_bp": u.reliability_bp}
                     for u in updates},
     })
+    s.flush()
+    finish(s, order, actor)
+    return updates
+
+
+def finish(s: Session, order: Order, actor: str) -> None:
+    """Every group that still has pieces has closed its delivery: reconcile the order."""
     groups = s.scalars(select(GroupShare.group_id).where(GroupShare.order_id == order.id, GroupShare.proposed > 0)).all()
+    if order.cancelled_at is not None:
+        groups = family.still_open(s, order)
     closed = s.scalars(select(Delivery.group_id).where(Delivery.order_id == order.id, Delivery.closed_by.is_not(None))).all()
-    if set(groups) <= set(closed) | {group_id}:
+    if set(groups) <= set(closed) and order.cancelled_at is not None:
+        family._end(s, order, actor)
+    elif set(groups) <= set(closed):
         accepted = sum(s.scalars(select(Delivery.accepted).where(Delivery.order_id == order.id)))
         outstanding = order.quantity - accepted
         order.status = OrderStatus.PARTIAL if outstanding else OrderStatus.DELIVERED
@@ -185,7 +206,6 @@ def close_delivery(s: Session, order: Order, group_id: str, actor: str) -> list[
         record(s, f"order.{order.status}", actor, {"order": order.id, "accepted": accepted,
                                                    "outstanding": outstanding, "reserve": order.reserve})
     s.flush()
-    return updates
 
 
 def delivery_report(s: Session, order: Order, group_id: str) -> dict:
