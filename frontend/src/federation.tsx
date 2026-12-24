@@ -4,7 +4,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, post, send } from "./api";
 import { useApp } from "./appContext";
-import { capital, inr, n, names, plural, RUPEES, rs, rupeeValue, shortDate, toPaise } from "./format";
+import { capital, inr, n, names, plural, roundName, RUPEES, rs, rupeeValue, shortDate, toPaise, todayIndia } from "./format";
 import { Meter, OrderHead, Steps, Today } from "./layout";
 import { federationJobs, groupLine, groupProgress, groupsByNeed, sharedSets, type Job } from "./tasks";
 import type { FedGroup, FederationView, Quote, SharedAccount, TodayItem } from "./types";
@@ -12,6 +12,7 @@ import { FederationBrief, SheetOnly } from "./requests";
 import { Chip, Drawer, Facts, Field, useUi } from "./ui";
 
 function dueLine(o: FederationView["order"]) {
+  if (o.cancelled) return `${plural(o.quantity, "piece")} at ${rs(o.price_inr)}. Cancelled.`;
   const left = o.days_left;
   const when = left == null ? "" : left > 1 ? `, ${left} working days left` : left === 1 ? ", one working day left" : ", no working days left";
   return `${plural(o.quantity, "piece")} at ${rs(o.price_inr)}, due ${shortDate(o.due)}${when}.`;
@@ -19,7 +20,7 @@ function dueLine(o: FederationView["order"]) {
 
 /** Every change the office bearer can make on this screen. */
 function useActions(v: FederationView) {
-  const ui = useUi(), o = v.order;
+  const ui = useUi(), app = useApp(), o = v.order;
   const base = `/orders/${o.id}`;
   return {
     receipt: (g: FedGroup) => ui.ask({
@@ -62,8 +63,54 @@ function useActions(v: FederationView) {
         <Field label="Amount held back (₹)"><input name="amount" {...RUPEES} /></Field>
         <Field label="Why"><textarea name="reason" rows={2} required placeholder="Late delivery penalty, per the buyer's note" /></Field>
       </>,
-      submit: "Record deduction", done: "Recorded; the group votes again",
+      submit: "Record deduction", done: "Recorded. The leader starts the vote again on the new numbers",
       onSubmit: (x) => post(`${base}/groups/${g.id}/buyer-deduction`, { amount: toPaise(x.amount), reason: x.reason }),
+    }),
+    account: (member: string, name: string) => ui.ask({
+      title: `Correct ${name}'s account`,
+      sub: "Read it back to her before you save. Nothing is paid there until she says yes on a call, with her PIN. Then try the payment again.",
+      fields: <>
+        <Field label="Her UPI ID"><input name="upi_id" autoComplete="off" placeholder="name@bank" /></Field>
+        <Field label="Or her bank account number"><input name="bank_account" inputMode="numeric" autoComplete="off" /></Field>
+        <Field label="Bank IFSC, with the account"><input name="ifsc" autoComplete="off" maxLength={11} /></Field>
+      </>,
+      submit: "Save", done: "Saved. She confirms it on her next call",
+      onSubmit: (x) => api(`/members/${encodeURIComponent(member)}/payout-account`, { method: "PUT",
+        body: { upi_id: x.upi_id.trim() || null, bank_account: x.bank_account.trim() || null, ifsc: x.ifsc.trim() || null } }),
+    }),
+    giveback: (g: FedGroup) => ui.act(() => post(`${base}/groups/${g.id}/give-back`, {}), "The pieces are in the reserve"),
+    nextround: () => {
+      let made = 0;
+      ui.ask({
+        title: `Open a ${roundName(v.family.round + 1)} for ${plural(v.family.missing, "piece")}`,
+        sub: "Same product, price and approved sample, with its own split across the groups. The buyer keeps one page and one account of money. A group that was not in the first round needs a copy of the sample from you.",
+        fields: <Field label="New date, agreed with the buyer"><input name="due" type="date" required min={v.day} /></Field>,
+        submit: "Open the round", done: "Round opened. Split it across the groups next",
+        onSubmit: async (x) => { made = (await post<{ order: number }>(`${base}/next-round`, { due: x.due, day: v.day })).order; await app.refresh(); },
+        after: () => app.showOrder(made),
+      });
+    },
+    cancel: () => ui.ask({
+      title: o.status === "partial" ? "End this order without the missing pieces" : "Cancel this order",
+      sub: <>{o.status === "in_production" && "Ask the leaders first, and have them enter tonight's counts: a group with no pieces reported stops at once. Finished pieces are still handed in, received by the buyer and paid for. "}
+        This can't be undone. The buyer reads the reason on their page. They have paid {inr(v.buyer.paid)}{v.buyer.for_accepted ? `, and accepted pieces worth ${inr(v.buyer.for_accepted - v.buyer.deducted)}` : ""}.</>,
+      fields: <>
+        <Field label="Who is ending it?"><select name="by" required defaultValue=""><option value="" disabled>Choose one</option><option value="buyer">The buyer</option><option value="federation">We can't deliver</option></select></Field>
+        <Field label="Reason"><textarea name="reason" rows={2} maxLength={300} required /></Field>
+        <Field label={<>Already spent on material and work, beyond accepted pieces (₹)<span className="note">Only if the buyer ends it: the terms let you keep this from the deposit.</span></>}><input name="kept" {...RUPEES} defaultValue="0" /></Field>
+      </>,
+      submit: o.status === "partial" ? "End the order" : "Cancel the order", done: "Cancelled",
+      onSubmit: (x) => post(`${base}/cancel`, { by: x.by, reason: x.reason, kept: toPaise(x.kept) }),
+      after: () => void app.refresh(),
+    }),
+    refund: () => ui.ask({
+      title: "Record the refund", sub: `${inr(v.family.money.owed_back)} is due back to the buyer. Paaludar moves no money: pay it from the federation's bank account, then write the reference here.`,
+      fields: <>
+        <Field label="Amount (₹)"><input name="amount" {...RUPEES} defaultValue={rupeeValue(v.family.money.owed_back)} /></Field>
+        <Field label="Bank reference"><input name="ref" required placeholder="UTR number" /></Field>
+      </>,
+      submit: "Record refund",
+      onSubmit: (x) => post(`${base}/refunds`, { amount: toPaise(x.amount), ref: x.ref, day: v.day > todayIndia() ? todayIndia() : v.day }),
     }),
     allow: (a: SharedAccount) => ui.ask({
       title: `Clear ${a.name}'s account`,
@@ -75,7 +122,7 @@ function useActions(v: FederationView) {
     pay: () => ui.ask({
       title: "Buyer's payments",
       sub: v.buyer.payments.length
-        ? `Recorded: ${v.buyer.payments.map((x) => `${rs(x.amount_inr)} (${x.ref}, ${shortDate(x.day)})`).join("; ")}.`
+        ? `Recorded: ${v.buyer.payments.map((x) => `${x.refund ? "refund of " : ""}${rs(x.amount_inr.replace("-", ""))} (${x.ref}, ${shortDate(x.day)})`).join("; ")}.`
         : "Nothing recorded yet. No pay is released before the buyer pays.",
       fields: <>
         <Field label="Amount (₹)"><input name="amount" {...RUPEES} /></Field>
@@ -151,6 +198,10 @@ function runJob(a: Actions, j: Job) {
     case "allow": return a.allow(j.account!);
     case "offers": return a.offers();
     case "sample": return a.sample();
+    case "account": return a.account(j.member!, j.name!);
+    case "giveback": return a.giveback(j.group!);
+    case "nextround": return a.nextround();
+    case "refund": return a.refund();
   }
 }
 
@@ -159,19 +210,21 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
   const [open, setOpen] = useState<string | null>(null);
   const jobs = ro || v.stage ? [] : federationJobs(v);
   const [first, ...rest] = jobs;
-  const owed = Math.max(f.accepted * o.price - v.buyer.paid, 0);
+  const owed = v.buyer.balance, fam = v.family, gone = fam.cancelled;
   const accepted = o.quantity ? Math.min(100, (f.accepted / o.quantity) * 100) : 0;
   const group = v.groups.find((g) => g.id === open);
   const calls = Object.values(v.calls_tonight).reduce((x, y) => x + y, 0);
   const ob = app.me.user.role === "office_bearer";
   const marks = [v.groups.some((g) => g.stage.stage === "making" && g.short > 0) && "where the group should be by now",
     v.groups.some((g) => ["voting", "release"].includes(g.stage.stage)) && "votes needed"].filter(Boolean) as string[];
-  const planShown = !v.stage && f.outstanding > 0 && o.status !== "partial";
+  const planShown = !v.stage && f.outstanding > 0 && o.status === "in_production" && !gone;
 
   return (
     <div className="home">
-      <OrderHead day={v.day} title={`${capital(o.product)} for ${o.buyer}`} line={dueLine(o)} picker={picker} />
-      <Steps steps={v.steps} at={v.stage ? [v.stage.step] : v.groups.map((g) => g.stage.step)} count={!v.stage} />
+      <OrderHead day={v.day} title={`${capital(o.product)} for ${o.buyer}${o.round > 1 ? `, ${roundName(o.round)}` : ""}`} line={dueLine(o)} picker={picker} />
+      {gone ? <p className="cost-line low"><b>{gone.by === "buyer" ? "Cancelled by the buyer" : "Cancelled by the federation"} on {shortDate(gone.at)}.</b> {gone.reason}{gone.settled ? "" : " Finished pieces are still being received and paid for."}</p>
+        : <Steps steps={v.steps} at={v.stage ? [v.stage.step] : v.groups.map((g) => g.stage.step)} count={!v.stage} />}
+      {fam.rounds.length > 1 && <p className="soft">Rounds of this order: {fam.rounds.map((r, i) => <span key={r.id}>{i > 0 && ", "}{r.id === o.id ? <b>#{r.id}</b> : <button className="as-link" onClick={() => app.showOrder(r.id)}>#{r.id}</button>} ({plural(r.quantity, "piece")})</span>)}. {fam.missing ? `${n(fam.missing)} still missing in all.` : "The buyer has every piece."}</p>}
 
       <div className="cols">
         <div className="col-main">
@@ -182,19 +235,20 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
               <p className="kick">Waiting on you</p>
               <h2 id="now-h">{first.what}</h2>
               {first.why && <p className="why">{first.why}</p>}
-              <div className="btns"><button className="btn" onClick={() => runJob(a, first)}>{first.label}</button></div>
+              <div className="btns"><button className="btn" onClick={() => runJob(a, first)}>{first.label}</button>
+                {first.second && <button className="btn ghost" onClick={() => runJob(a, { ...first, act: first.second!.act })}>{first.second.label}</button>}</div>
             </section>
-          ) : !v.groups.every((g) => g.stage.stage === "brief") && (
+          ) : (gone?.settled || !v.groups.every((g) => g.stage.stage === "brief")) && (
             <section className="now theirs" aria-labelledby="now-h">
               <p className="kick">{ro ? "Read only" : "Nothing is waiting on you"}</p>
-              <h2 id="now-h">{o.status === "partial" ? `The groups are done, ${plural(f.outstanding, "piece")} short.`
+              <h2 id="now-h">{gone ? (gone.settled ? "This order is over." : "Leaders are collecting the finished pieces.") : o.status === "partial" ? `The groups are done, ${plural(f.outstanding, "piece")} short.`
                 : !f.outstanding ? "The buyer has accepted the whole order." : "The groups are at work."}</h2>
               <p className="why">{ro ? "You can see everything here; the federation's office bearers make the changes."
-                : o.status === "partial" ? "Agree with the buyer how to handle the rest. Group payouts go ahead for accepted work." : "Open a group for its details."}</p>
+                : gone ? "Work that the buyer accepted is still voted on and paid." : o.status === "partial" ? "The missing pieces are in a later round. Group payouts go ahead for accepted work." : "Open a group for its details."}</p>
             </section>
           ))}
 
-          {v.groups.some((g) => g.stage.stage === "brief") && <FederationBrief orderId={o.id} ro={ro} />}
+          {!gone && v.groups.some((g) => g.stage.stage === "brief") && <FederationBrief orderId={o.id} ro={ro} />}
 
           {rest.length > 0 && (
             <section className="jobs" aria-labelledby="also-h">
@@ -202,6 +256,7 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
               {rest.map((j, i) => (
                 <div className="job" key={i}>
                   <span className="what"><b>{j.what}</b>{j.why && <span>{j.why}</span>}</span>
+                  {j.second && <button className="btn small" onClick={() => runJob(a, { ...j, act: j.second!.act })}>{j.second.label}</button>}
                   <button className="btn small" onClick={() => runJob(a, j)}>{j.label}</button>
                 </div>
               ))}
@@ -214,9 +269,9 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
           <p className="big"><b>{n(f.accepted)}</b><span className="soft">of {plural(o.quantity, "piece")} accepted by the buyer</span></p>
           <Meter part={f.accepted} whole={o.quantity} label={`${Math.round(accepted)} percent accepted`} />
           <ul className="facts">
-            {f.assigned > 0 && <li><span>With groups, being made</span><span>{n(f.assigned)}</span></li>}
-            {f.uncovered > 0 && !v.stage && <li><span>Without a group yet</span><span>{n(f.uncovered)}</span></li>}
-            {owed > 0 ? <li><span>Buyer owes for accepted pieces</span><span>{inr(owed)}</span></li> : <li><span>Buyer has paid</span><span>{inr(v.buyer.paid)}</span></li>}
+            {f.assigned > 0 && !gone && <li><span>With groups, being made</span><span>{n(f.assigned)}</span></li>}
+            {f.uncovered > 0 && !v.stage && !gone && o.status === "in_production" && <li><span>Without a group yet</span><span>{n(f.uncovered)}</span></li>}
+            {owed > 0 ? <li><span>Buyer owes{gone?.kept ? "" : " for accepted pieces"}</span><span>{inr(owed)}</span></li> : <li><span>Buyer has paid</span><span>{inr(v.buyer.paid)}</span></li>}
           </ul>
           <details className="more">
             <summary>All figures</summary>
@@ -224,6 +279,9 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
               {f.sent > 0 && <li><span>Sent to the buyer</span><span>{n(f.sent)}</span></li>}
               {f.rejected > 0 && <li><span>Rejected by the buyer</span><span>{n(f.rejected)}</span></li>}
               {o.reserve > 0 && <li><span>Held in reserve</span><span>{n(f.reserve)}</span></li>}
+              {v.buyer.deducted > 0 && <li><span>Held back by the buyer</span><span>{inr(v.buyer.deducted)}</span></li>}
+              {v.buyer.kept > 0 && <li><span>Kept from the deposit</span><span>{inr(v.buyer.kept)}</span></li>}
+              {v.buyer.owed_back > 0 && <li><span>To pay back to the buyer</span><span>{inr(v.buyer.owed_back)}</span></li>}
               {owed > 0 && <li><span>Buyer has paid</span><span>{inr(v.buyer.paid)}</span></li>}
               <li><span>Order value</span><span>{inr(o.value)}</span></li>
               {o.trade_label && <li><span>Made by members in</span><span>{o.trade_label}</span></li>}
@@ -266,7 +324,8 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
             <li><button onClick={a.sample} disabled={ro}><b>Buyer's sample</b><span>{o.has_sample ? "Uploaded" : "Not uploaded yet"}</span></button></li>
             <li><button onClick={() => ui.sheet("Order sheet", "What the buyer wants, word for word. Leaders see it without the price and terms.", <SheetOnly orderId={o.id} />)}><b>Order sheet</b><span>What the buyer asked for</span></button></li>
             {ob && <li><button onClick={a.track}><b>Buyer's tracking link</b><span>A private page for the buyer</span></button></li>}
-            {o.started_on && !ro && <li><button onClick={a.update}><b>Update for the buyer</b><span>Draft a progress message</span></button></li>}
+            {ob && fam.can_cancel && <li><button onClick={a.cancel}><b>{o.status === "partial" ? "End the order here" : "Cancel the order"}</b><span>{o.status === "partial" ? "The buyer doesn't want the missing pieces" : "The buyer changed plans, or you can't deliver"}</span></button></li>}
+            {o.started_on && !gone && !ro && <li><button onClick={a.update}><b>Update for the buyer</b><span>Draft a progress message</span></button></li>}
             {o.started_on && <li><button onClick={a.calls}><b>Calls on {shortDate(v.day)}</b><span>{calls} scheduled{v.unreached.length ? `, ${v.unreached.length} not reached` : ""}</span></button></li>}
           </ul>
         </section>
@@ -350,11 +409,12 @@ function GroupDrawer({ g, a, ro, close }: { g: FedGroup; a: Actions; ro: boolean
   const p = g.payout, adv = g.advance.advance, d = g.delivery, short = p?.short_inr && p.short_inr !== "0";
   const acts: [string, () => void, boolean?][] = [];
   if (!ro) {
+    if (g.stage.stage === "nobody") acts.push(["Take the pieces back", () => a.giveback(g), true]);
     if (g.stage.stage === "receipt") acts.push(["Record the buyer's receipt", () => a.receipt(g), true]);
     if (g.stage.stage === "close") acts.push(["Close the delivery", () => a.closedel(g), true]);
     if (g.stage.stage === "release" && !short) acts.push(["Release the pay", () => a.release(g), true]);
     if (g.stage.stage === "release" && short) acts.push(["Record the buyer's payment", a.pay, true]);
-    for (const f of p?.failed ?? []) acts.push([`Try paying ${f.name || f.member} again`, () => a.retry(f.line, f.name || f.member)]);
+    for (const f of p?.failed ?? []) acts.push([`Try paying ${f.name || f.member} again`, () => a.retry(f.line, f.name || f.member)], [`Correct ${f.name || f.member}'s account`, () => a.account(f.member, f.name || f.member)]);
     if (p?.fund_payment?.status === "failed") acts.push(["Try the group fund again", () => a.fund(g)]);
     if (g.advance.can_offer) acts.push([`Offer an advance for material, up to ${rs(g.advance.cap_inr)}`, () => a.advance(g)]);
     if (adv?.paid === "failed") acts.push(["Try the advance again", () => a.advretry(g)]);

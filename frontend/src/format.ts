@@ -42,6 +42,10 @@ export function names(xs: string[]) {
 
 export const plural = (count: number, one: string, many = one + "s") => `${n(count)} ${count === 1 ? one : many}`;
 
+/** "" for the order itself, "second round" and so on for a later round. */
+const NTH = ["", "", "second", "third", "fourth", "fifth", "sixth"];
+export const roundName = (k: number) => (k > 1 ? `${NTH[k] ?? `${k}th`} round` : "");
+
 export const LANG: Record<string, string> = { kn: "Kannada", hi: "Hindi", en: "English" };
 
 export const ROLE: Record<string, string> = {

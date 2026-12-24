@@ -249,6 +249,7 @@ input[type="file"]::file-selector-button { min-height: 32px; margin-right: 12px;
 /* ---------- buyers' requests ---------- */
 .yours-box { border: 2px solid var(--rani); border-radius: 24px; padding: 26px; display: flex; flex-direction: column; gap: 14px; }
 .cost-line { padding: 14px 16px; border-radius: 14px; background: var(--well); }
+.as-link { background: none; border: 0; padding: 4px 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
 .cost-line.low { background: var(--turmeric); }
 .langs { display: flex; gap: 6px; }
 .langs button { min-height: 44px; padding: 0 14px; border: 2px solid var(--line); border-radius: 12px; background: none; cursor: pointer; }

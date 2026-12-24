@@ -230,7 +230,8 @@ def federation_view(s: Session, o: Order, day: date) -> dict:
         p = s.scalars(select(Payout).where(Payout.order_id == o.id, Payout.group_id == g.id)).first()
         paid_members = sum(1 for ln in p.lines if (v := disbursements.paid_view(ln)) and v["status"] == "processed") \
             if p else 0
-        failed = [{"line": ln.id, "member": ln.member_id, "name": s.get(Member, ln.member_id).name, "reason": v["reason"]}
+        failed = [{"line": ln.id, "member": ln.member_id, "name": (m := s.get(Member, ln.member_id)).name, "reason": v["reason"],
+                   "proposed": d2.masked if (d2 := disbursements.pending(m)) else None}
                   for ln in (p.lines if p else [])
                   if (v := disbursements.paid_view(ln)) and v["status"] == "failed"]
         hs = s.scalars(select(Handover).join(Member).where(Handover.order_id == o.id, Member.group_id == g.id)).all()

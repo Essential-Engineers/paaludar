@@ -200,7 +200,7 @@ function RequestPage({ id, back, simulated }: { id: number; back: () => void; si
         btns: ob && <><button className="btn" onClick={() => ui.act(async () => { await post(`${url}/confirm`, { amount: 0 }); await app.refresh(); again(); }, "The order is confirmed")}>Confirm the order</button><button className="btn ghost" onClick={terms}>Change the terms</button></> }
     : s === "agreed" ? { title: `The buyer agreed. Check for their deposit of ${inr(offer.sheet.deposit!)}.`, why: "The order starts once the money is in the federation's own account.", yours: true,
         btns: ob && <><button className="btn" onClick={deposit}>Record the deposit</button><button className="btn ghost" onClick={terms}>Change the terms</button></> }
-    : s === "ordered" ? { title: `This is now order #${r.order_id}`, why: "Split it across the groups, then send the buyer a sample.", btns: <button className="btn" onClick={openOrder}>Open the order</button> }
+    : s === "ordered" ? { title: `This is now order #${r.order_id}`, why: "Everything from here happens on the order's own page.", btns: <button className="btn" onClick={openOrder}>Open the order</button> }
     : s === "declined" ? { title: "Declined", why: r.reason ?? "" } : { title: "The buyer cancelled", why: "Nothing more to do." };
   const mine = !!now.yours && (ob || !r.federation_id);
 
@@ -275,9 +275,18 @@ function SheetView({ s, lang = "en" }: { s: Sheet; lang?: Lang }) {
   );
 }
 
+/** The photos the buyer sent with the request, large when tapped. */
+function BuyerPhotos({ orderId, count }: { orderId: number; count: number }) {
+  if (!count) return null;
+  return <><h3>Photos from the buyer</h3><div className="buyer-pics">{Array.from({ length: count }, (_, i) => {
+    const src = `/orders/${orderId}/buyer-photos/${i}`;
+    return <a key={i} href={src} target="_blank" rel="noreferrer"><img src={src} alt={`Buyer's photo ${i + 1}`} loading="lazy" /></a>;
+  })}</div></>;
+}
+
 export function SheetOnly({ orderId }: { orderId: number }) {
   const [b] = useLoaded<Brief>(`/orders/${orderId}/sheet`);
-  return b ? <SheetView s={b.sheet} /> : <p className="soft">Loading</p>;
+  return b ? <><SheetView s={b.sheet} /><BuyerPhotos orderId={orderId} count={b.photos} /></> : <p className="soft">Loading</p>;
 }
 
 /** The federation's side of the sample: the buyer's approval, then a copy for each group. */
@@ -298,6 +307,13 @@ export function FederationBrief({ orderId, ro }: { orderId: number; ro: boolean 
     submit: "Send sample", done: "The buyer can answer on their page", after: again,
     onSubmit: (_x, fd) => send(`${url}/rounds`, fd),
   });
+  const usedUp = !!last && last.approved === false && b.rounds.length >= b.allowed;
+  const extra = () => ui.ask({
+    title: "Ask the buyer for another sample round",
+    sub: `The terms allow ${b.allowed} samples and they are used up. The buyer must agree on their page before you send another.`,
+    fields: <Field label="What the buyer should know"><textarea name="text" rows={3} maxLength={500} required placeholder="We can send one more. You pay the courier, and delivery moves by a week." /></Field>,
+    submit: "Ask the buyer", done: "The buyer can answer on their page", after: again, onSubmit: (x) => post(`${url}/extra-sample`, { text: x.text }),
+  });
   const answer = (g: Brief["groups"][number]) => ui.ask({
     title: `${g.name} asks`, sub: g.question, fields: <Field label="Your answer"><textarea name="text" rows={3} maxLength={500} required /></Field>,
     submit: "Send answer", done: "Answered", after: again, onSubmit: (x) => post(`${url}/groups/${encodeURIComponent(g.id)}/answer`, { text: x.text }),
@@ -308,7 +324,10 @@ export function FederationBrief({ orderId, ro }: { orderId: number; ro: boolean 
       {last && <div className="cols" style={{ gap: 18 }}><img className="sample" style={{ maxHeight: 180 }} src={`${url}/rounds/${last.round}/photo`} alt={`Sample ${last.round}`} />
         <p style={{ flex: "1 1 220px" }}>Sample {last.round}, sent on {shortDate(last.sent_at)}{last.by_hand ? "" : " by photo"}. {ok ? "Approved by the buyer. Check each copy against it, and keep one safe for later." : last.answer ? <b>{last.answer}</b> : "Work starts once they approve it."}</p></div>}
       {!last && <p>One group makes it before any bulk work, so everyone sees what the buyer really wants.</p>}
-      {!ro && !ok && (!last || last.approved === false) && <div className="btns"><button className="btn ink" onClick={sample}>Send a sample</button></div>}
+      {!ro && !ok && (!last || last.approved === false) && (usedUp
+        ? b.extra_ask ? <p className="cost-line">You asked the buyer to agree to another sample: {b.extra_ask} <b>No answer yet.</b></p>
+          : <><p>The {b.allowed} samples in the terms are used up.</p><div className="btns"><button className="btn ink" onClick={extra}>Ask for another round</button></div></>
+        : <div className="btns"><button className="btn ink" onClick={sample}>Send a sample</button></div>)}
       {ok && <ul className="rows">{b.groups.map((g) => (
         <li key={g.id}><span><b>{g.name}</b> <span className="soft">{g.question && !g.answer ? `asks: ${g.question}` : g.understood_at ? "has understood the order" : g.received_at ? "has the sample" : g.sent_at ? "sample on its way" : "no copy yet"}</span></span>
           {!ro && !g.sent_at && <button className="btn small" onClick={() => post(`${url}/groups/${encodeURIComponent(g.id)}/copy-sent`).then(reload, (e: Error) => ui.toast(e.message, true))}>Copy sent</button>}
@@ -335,6 +354,7 @@ export function LeaderBrief({ orderId, groupId, waiting }: { orderId: number; gr
   const body = <>
     <div className="langs" role="group" aria-label="Language of the headings">{([["en", "English"], ["kn", "ಕನ್ನಡ"], ["hi", "हिन्दी"]] as [Lang, string][]).map(([k, t]) => <button key={k} lang={k} aria-pressed={lang === k} onClick={() => setLang(k)}>{t}</button>)}</div>
     <SheetView s={s} lang={lang} />
+    <BuyerPhotos orderId={orderId} count={b.photos} />
     {ok && <figure style={{ margin: 0 }}><img className="sample" src={`/orders/${orderId}/sample/photo`} alt={WORDS.en.sample} /><figcaption className="soft" lang={lang}>{WORDS[lang].sample}</figcaption></figure>}
     {g?.question && <p className="cost-line">You asked: {g.question} <b>{g.answer ? `Answer: ${g.answer}` : "Waiting for the federation."}</b></p>}
   </>;
