@@ -17,9 +17,10 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import buyer_update
-from .models import (Assignment, BuyerDeduction, BuyerLink, BuyerPayment, Delivery, Disbursement,
-                     DisbursementStatus, Federation, GroupShare, Order, OrderStatus, Payout)
+from . import buyer_update, services, workload
+from .core.money import BP
+from .models import (Assignment, AssignmentStatus, BuyerDeduction, BuyerLink, BuyerPayment, Delivery, Disbursement,
+                     DisbursementStatus, Federation, Group, GroupShare, Member, Order, OrderStatus, Payout)
 from .services import WorkflowError, record
 
 DEFAULT_DAYS = 90
@@ -94,6 +95,35 @@ def _paid_to_members_bp(s: Session, order: Order) -> int | None:
     return paid * 10_000 // value if value else None
 
 
+def _forecast(s: Session, order: Order, day: date) -> tuple[dict, str]:
+    """The facts, and what the buyer may be told about the date:
+    on_track: members have agreed to all of it and their pace covers it;
+    agreeing, time_left: nobody is behind, but some pieces aren't agreed yet (members still answering, or
+      pieces held back for now), and the groups at work have the days to make them;
+    late: a member is behind, or the days left no longer cover what is missing."""
+    f, _, behind = buyer_update._facts(s, order, day)
+    if "short" not in f:
+        return f, "on_track"
+    delivered = set(s.scalars(select(Delivery.group_id).where(Delivery.order_id == order.id)))
+    working = [gs for gs in order.shares if gs.proposed and gs.group_id not in delivered]
+    made: dict[str, int] = {}
+    for r in buyer_update.progress_report(s, order, day):
+        made[r["group"]] = made.get(r["group"], 0) + r["made"]
+    days = max(services.days_free(order, day) - 1, 0)  # today's pieces are already counted
+    busy = workload.busy(s, order.federation_id, day, besides=order.id)
+    can = 0
+    for gs in working:
+        g = s.get(Group, gs.group_id)
+        can += made.get(g.id, 0) * g.pass_rate_bp // BP + services.group_cap(g, days, order.trade, busy)
+    if behind or can < f.get("outstanding", order.quantity):
+        return f, "late"
+    answers: dict[str, set] = {}
+    for gid, status in s.execute(select(Member.group_id, Assignment.status).join(Assignment).where(Assignment.order_id == order.id)):
+        answers.setdefault(gid, set()).add(status)
+    waiting = any(gs.group_id not in answers or AssignmentStatus.PROPOSED in answers[gs.group_id] for gs in working)
+    return f, "agreeing" if waiting else "time_left"
+
+
 def view(s: Session, order: Order, day: date) -> dict:
     fed = s.get(Federation, order.federation_id)
     out = {
@@ -104,10 +134,10 @@ def view(s: Session, order: Order, day: date) -> dict:
         "progress": None, "receipts": [], "payments": None, "makers": None,
     }
     if order.started_on is not None and day >= order.started_on:
-        f = buyer_update.facts(s, order, day)
+        f, forecast = _forecast(s, order, day)
         out["progress"] = {"made": f["made"], "delivered": f.get("delivered", 0), "accepted": f.get("accepted", 0),
-                           "outstanding": f.get("outstanding", order.quantity), "on_track": "short" not in f,
-                           "short": f.get("short")}
+                           "outstanding": f.get("outstanding", order.quantity), "forecast": forecast,
+                           "short": f["short"] if forecast == "late" else None}
     deliveries = list(s.scalars(select(Delivery).where(Delivery.order_id == order.id).order_by(Delivery.day, Delivery.id)))
     out["receipts"] = [{"day": d.day, "sent": d.sent, "accepted": d.accepted, "ref": d.buyer_ref} for d in deliveries]
     accepted = sum(d.accepted for d in deliveries)

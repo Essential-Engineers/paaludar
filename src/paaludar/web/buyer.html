@@ -60,7 +60,7 @@ footer { border-top: 1px solid var(--line); color: var(--soft); font-size: 15px;
   <small>Order tracking</small>
 </div></header>
 <main class="wrap" id="main" aria-live="polite"><p class="empty soft">Loading your order</p></main>
-<footer><div class="wrap">This link is private to your company and shows this order only. Please do not forward it.
+<footer><div class="wrap">This page shows one order, with its price and payments, and can't change anything. Share the link only with people who may see that.
   The federation can switch it off at any time.</div></footer>
 <script>
 const $ = s => document.querySelector(s);
@@ -86,8 +86,11 @@ function render(v) {
         <i class="made" style="width:${pct(made - sent, o.quantity)}%"></i></div>
       <ul class="legend"><li style="--c:var(--c-ok)">Accepted ${n(g.accepted)}</li><li style="--c:var(--c-sent)">Delivered, not accepted ${n(sent - g.accepted)}</li>
         <li style="--c:var(--c-made)">Made, not yet delivered ${n(made - sent)}</li><li style="--c:var(--c-left)">Still to make or deliver ${n(Math.max(o.quantity - made, 0))}</li></ul>`;
-    h += g.on_track
+    const left = `There is time to make the remaining ${n(g.outstanding)} pieces by ${longDate(o.due)}.`;
+    h += g.forecast === "on_track"
       ? `<p class="note">On track: at the current pace the remaining ${n(g.outstanding)} pieces will be ready by ${longDate(o.due)}.</p>`
+      : g.forecast === "agreeing" ? `<p class="note">The groups are still agreeing who makes what. ${left}</p>`
+      : g.forecast === "time_left" ? `<p class="note">${left}</p>`
       : `<p class="note warn">${n(g.short)} pieces may not be ready by ${longDate(o.due)} at the current pace. The federation will contact you about them.</p>`;
   }
   h += `</section>`;
@@ -106,10 +109,11 @@ function render(v) {
       : `<p class="soft">No payment recorded yet.</p>`}
     <p class="soft" style="margin-top:.75rem">You pay the federation's own account. Your money for accepted pieces is what releases the women's pay.</p></section>`;
 
-  if (mk) h += `<section aria-labelledby="w-h"><h2 id="w-h">Who made it</h2>
-    <p class="makers">${mk.women ? `${n(mk.women)} women` : "Women"} in ${n(mk.groups)} self-help group${mk.groups === 1 ? "" : "s"}${o.made_by ? ` of ${esc(o.made_by)}` : ""}.</p>
+  if (mk) h += `<section aria-labelledby="w-h"><h2 id="w-h">${v.stage.startsWith("Delivered") ? "Who made it" : "Who is making it"}</h2>
+    <p class="makers">${mk.women ? `${n(mk.women)} ${mk.women === 1 ? "woman" : "women"}` : "Women"} in ${n(mk.groups)} self-help group${mk.groups === 1 ? "" : "s"}${o.made_by ? ` of ${esc(o.made_by)}` : ""}.</p>
     ${mk.paid_to_women_bp != null ? `<p style="margin-top:.6rem">${(mk.paid_to_women_bp / 100).toFixed(1)}% of the value of the pieces paid out so far went straight to the women's own accounts.</p>` : ""}
-    <p class="soft" style="margin-top:.6rem">Each woman agreed her share of the work on a phone call, and her group voted on the pay before it was released.</p></section>`;
+    <p class="soft" style="margin-top:.6rem">${mk.paid_to_women_bp != null ? "Each woman agreed her share of the work on a phone call, and her group voted on the pay before it was released."
+      : "Each woman agrees her share of the work on a phone call. Her group votes on the pay before it is released."}</p></section>`;
 
   $("#main").innerHTML = h + `<p class="soft" style="margin-top:1rem">As of ${longDate(v.as_of)}.</p>`;
   document.title = `${o.product}: order tracking · Paaludar`;
