@@ -330,7 +330,7 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
             <li><button onClick={() => ui.sheet("Order sheet", "What the buyer wants, word for word. Leaders see it without the price and terms.", <SheetOnly orderId={o.id} />)}><b>Order sheet</b><span>What the buyer asked for</span></button></li>
             {ob && <li><button onClick={a.track}><b>Buyer's tracking link</b><span>A private page for the buyer</span></button></li>}
             {ob && fam.can_cancel && <li><button onClick={a.cancel}><b>{o.status === "partial" ? "End the order here" : "Cancel the order"}</b><span>{o.status === "partial" ? "The buyer doesn't want the missing pieces" : "The buyer changed plans, or you can't deliver"}</span></button></li>}
-            {o.started_on && !gone && !ro && <li><button onClick={a.update}><b>Update for the buyer</b><span>Draft a progress message</span></button></li>}
+            {o.started_on && !gone && !ro && fam.rounds[fam.rounds.length - 1].id === o.id && <li><button onClick={a.update}><b>Update for the buyer</b><span>Draft a progress message</span></button></li>}
             {o.started_on && <li><button onClick={a.calls}><b>Calls on {shortDate(v.day)}</b><span>{calls} scheduled{v.unreached.length ? `, ${v.unreached.length} not reached` : ""}</span></button></li>}
           </ul>
         </section>
@@ -388,7 +388,7 @@ function Planning({ v, a, ro }: { v: FederationView; a: Actions; ro: boolean }) 
       <section className={`now ${ro ? "theirs" : "yours"}`} aria-labelledby="now-h">
         <p className="kick">{ro ? "Being planned" : "Waiting on you"}</p>
         <h2 id="now-h">Check the split, then approve it</h2>
-        <p className="why">Paaludar split the order by what each group can make in {v.split?.days} working days, keeping a reserve for groups that fall behind. Each leader then splits her group's share.</p>
+        <p className="why">Paaludar split the order by what each group can make in {v.split?.days} working days{v.split?.reserve ? ", keeping a reserve for groups that fall behind" : ""}. Each leader then splits her group's share.</p>
         {!ro && <div className="btns"><button className="btn" onClick={a.approve}>Approve split</button><button className="btn ghost" onClick={a.split}>Split again</button></div>}
       </section>
       <section aria-labelledby="split-h">

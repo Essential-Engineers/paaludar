@@ -123,7 +123,7 @@ function useActions(v: LeaderView) {
       ui.ask({
         title: `Give ${m.name}'s pieces to others`, wide: true,
         sub: `She has ${n(o.left)} left to make. Each one you ask says yes or no; until then the pieces stay with ${m.name}.`,
-        fields: <MoveFields o={o} />, submit: "Ask them", done: "Asked; they answer on their calls or to you",
+        fields: <MoveFields o={o} />, submit: "Go ahead", done: "Saved. Anyone you asked answers on her call, or to you",
         onSubmit: async (x) => {
           const offers: Record<string, number> = Object.fromEntries(o.people.map((p) => [p.id, +(x[`to:${p.id}`] || 0)]).filter(([, k]) => k)), back = +(x.back || 0);
           const total = Object.values(offers).reduce((a, b) => a + b, 0);

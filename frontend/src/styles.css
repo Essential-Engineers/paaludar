@@ -255,7 +255,8 @@ input[type="file"]::file-selector-button { min-height: 32px; margin-right: 12px;
 .langs button { min-height: 44px; padding: 0 14px; border: 2px solid var(--line); border-radius: 12px; background: none; cursor: pointer; }
 .langs button[aria-pressed="true"] { border-color: var(--ink); font-weight: 700; }
 .sheet h3 { font-size: 18px; font-weight: 800; margin: 14px 0 6px; }
-.buyer-pics { display: flex; flex-wrap: wrap; gap: 10px; }
+.buyer-pics { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.sheet + h3 { margin: 18px 0 8px; }
 .buyer-pics img { width: 140px; height: 140px; object-fit: cover; border-radius: 12px; background: var(--well); }
 
 /* ---------- sign in ---------- */

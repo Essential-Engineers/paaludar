@@ -143,7 +143,8 @@ def propose_group_split(s: Session, order: Order, today: date | None = None) -> 
     busy = workload.busy(s, order.federation_id, today, besides=order.id)
     inputs = [allocation.GroupInput(g.id, group_cap(g, days, order.trade, busy), g.delivered_orders < NEW_GROUP_ORDERS)
               for g in groups]
-    split = allocation.split_order(order.quantity, inputs)
+    # A later round makes only what is still missing: a reserve there would leave a few pieces over every time.
+    split = allocation.split_order(order.quantity, inputs, **({"reserve_bp": 0} if order.parent_id else {}))
     split.notes += [f"{g.name} left out: no active member does {trades.label(order.trade).lower()}" for g in left_out]
     split.notes += [f"{g.name} is also working on order {', '.join(map(str, sorted(busy.orders[g.id])))}: that work is counted first"
                     for g in groups if g.id in busy.orders]

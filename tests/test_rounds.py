@@ -95,9 +95,9 @@ def test_a_second_round_makes_the_missing_pieces(demo):
     leads = start(ob, lead, two)
     draft = ob.post(f"/orders/{two}/buyer-update", json={"day": DAY}).json()
     assert "second round" in draft["message"] and "would not be ready" not in draft["message"]
-    deliver(ob, leads, two)
-    rest = fed(ob, two)["family"]["missing"]
-    assert rest == 1  # a tenth of 15 is held back again: the next round finishes it
+    assert fed(ob, two)["fulfilment"]["reserve"] == 0  # only the first round holds a tenth back
+    deliver(ob, leads, two, short=1)
+    assert fed(ob, two)["family"]["missing"] == 1
     three = ob.post(f"/orders/{two}/next-round", json={"due": "2027-01-20", "day": DAY}).json()["order"]
     leads = start(ob, lead, three)
     deliver(ob, leads, three)
@@ -130,6 +130,18 @@ def test_cancelled_before_work_starts(demo):
     assert lead.post(f"/orders/{oid}/refunds", json=pay).status_code == 403
     assert ob.post(f"/orders/{oid}/refunds", json=pay | {"amount": 170_000}).json()["owed_back"] == 0
     assert track(ob, oid)["payments"]["received"][-1]["amount"] == -170_000
+
+
+def test_ending_an_order_never_asks_the_buyer_for_more_than_they_paid(demo):
+    ob, lead = demo
+    oid = new_order(ob)
+    leads = start(ob, lead, oid)
+    deliver(ob, leads, oid, short=5)
+    ob.post(f"/orders/{oid}/buyer-payments", json={"amount": 85 * 5000, "ref": "UTR1", "day": DAY}).raise_for_status()
+    f = ob.post(f"/orders/{oid}/cancel", json={"by": "buyer", "reason": "Enough", "kept": 10_000}).json()
+    assert (f["money"]["kept"], f["money"]["balance"], f["money"]["owed_back"], f["missing"]) == (0, 0, 0, 0)
+    c = track(ob, oid)["cancelled"]
+    assert c["part"] and c["settled"]
 
 
 def test_cancelled_during_work_pays_for_finished_pieces(demo):

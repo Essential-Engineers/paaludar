@@ -20,7 +20,7 @@ test("a leader gives a member's pieces to another, who agrees in person", async 
   await expect(inputs.first()).toBeVisible();
   for (const x of await inputs.all()) await x.fill("0");
   await dialog(page).getByLabel("Pieces to ask Kavya for").fill("5");
-  await button(page, "Ask them").click();
+  await button(page, "Go ahead").click();
   const panel = page.getByRole("complementary", { name: "Savitha" });
   await expect(panel).toContainText("5 to Kavya, no answer yet");
   await button(page, "Close").click();

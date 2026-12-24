@@ -42,6 +42,10 @@ def _members(k: int) -> str:
     return "one member" if k == 1 else f"{k} members"
 
 
+def _groups(k: int) -> str:
+    return "1 group" if k == 1 else f"{k} groups"
+
+
 @dataclass
 class _Ctx:
     order: Order
@@ -113,7 +117,7 @@ SENTENCES = {
     "order.created": lambda c, e, p: f"The order was entered: {_n(p['quantity'])} pieces of {p['product']} for {p['buyer']}.",
     "order.costed": lambda c, e, p: (f"The order was costed at {_rs(p['cost_per_piece'])} a piece; "
                                      f"the buyer pays {_rs(p['buyer_price_per_piece'])}."),
-    "order.split_proposed": lambda c, e, p: f"Paaludar split the order across {len(p['shares'])} group{'' if len(p['shares']) == 1 else 's'}.",
+    "order.split_proposed": lambda c, e, p: "Paaludar split the order across " + _groups(sum(1 for n in p["shares"].values() if n)) + ".",
     "order.split_approved": lambda c, e, p: "The federation approved the split across groups.",
     "order.buyer_payment": lambda c, e, p: f"The buyer's payment of {_rs(p['amount'])} was recorded.",
     "order.next_round": lambda c, e, p: f"Another round was opened for the {_n(p['quantity'])} missing pieces.",
