@@ -92,12 +92,28 @@ export async function buyerJourney(buyer: Page, browser: Browser, context: Param
   await button(office, "Copy sent").click();
   await expect(office.getByText("sample on its way")).toBeVisible();
 
+  // The federation buys the cloth, now that the sample is approved, and sends the group its part.
+  await button(office, "Add a material").first().click();
+  await office.getByRole("textbox", { name: "Material", exact: true }).fill("Cotton canvas");
+  await office.getByRole("spinbutton", { name: "For one piece" }).fill("0.6");
+  await office.getByRole("dialog").getByRole("button", { name: "Add material" }).click();
+  await button(office, "Record a purchase").first().click();
+  await office.getByLabel("Paid in all (₹)").fill("9000");
+  await office.getByLabel("From", { exact: true }).fill("Simulated Textile Mill");
+  await office.getByRole("dialog").getByRole("button", { name: "Record purchase" }).click();
+  await button(office, "Record what you send").first().click();
+  await button(office, "Record as sent").click();
+  await expect(office.getByText(/on the way/)).toBeVisible();
+
   // The leader confirms she has understood before she can split the work.
   await signIn(leader, "9000000125");
   await expect(leader.getByText("Double-stitched handles")).toBeVisible();
   await expect(button(leader, "Split among members")).toHaveCount(0);
   await button(leader, "Our sample has arrived").click();
   await button(leader, "We have understood").click();
+  await expect(leader.getByRole("heading", { name: "Your group's material is on its way." })).toBeVisible();
+  await button(leader, "It has arrived").first().click();
+  await button(leader, "Record count").click();
   await expect(button(leader, "Split among members")).toBeVisible();
 
   // The admin sees who buyers can find.

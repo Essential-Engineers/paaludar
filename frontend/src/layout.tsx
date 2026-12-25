@@ -17,7 +17,7 @@ export function OrderHead({ day, title, line, picker }: { day: string; title: st
   );
 }
 
-const STEP: Record<string, string> = { cost: "Cost", split: "Split", members: "Members agree", making: "Making", delivery: "Delivery", vote: "Vote", paid: "Paid" };
+const STEP: Record<string, string> = { cost: "Cost", split: "Split", ready: "Sample and material", members: "Members agree", making: "Making", delivery: "Delivery", vote: "Vote", paid: "Paid" };
 
 /** The order's life as a line of steps. Groups move on their own, so several steps can be current:
  *  `at` is the step each group is on (one entry while the whole order is being planned). */

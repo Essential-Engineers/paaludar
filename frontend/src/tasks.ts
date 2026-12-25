@@ -1,9 +1,9 @@
 // What is waiting on whom, from the view payloads, as plain sentences.
 
 import { inr, n, names, plural, roundName, rs } from "./format";
-import type { FedGroup, FederationView, LeaderView, SharedAccount } from "./types";
+import type { BuyerReport, FedGroup, FederationView, LeaderView, SharedAccount } from "./types";
 
-export type JobAct = "sample" | "receipt" | "closedel" | "pay" | "release" | "retry" | "fund" | "advretry" | "allow" | "offers" | "account" | "nextround" | "refund" | "giveback";
+export type JobAct = "sample" | "receipt" | "closedel" | "pay" | "release" | "retry" | "fund" | "advretry" | "allow" | "offers" | "account" | "nextround" | "refund" | "giveback" | "matlist" | "matbuy" | "matsend" | "inspect" | "report";
 
 export interface Job {
   act: JobAct;
@@ -15,6 +15,7 @@ export interface Job {
   name?: string;
   member?: string;
   account?: SharedAccount;
+  report?: BuyerReport;
   second?: { act: JobAct; label: string };
 }
 
@@ -31,8 +32,19 @@ export function sharedSets(g: FedGroup) {
 /** The office bearer's jobs once the order is in production, most pressing first. */
 export function federationJobs(v: FederationView): Job[] {
   const o = v.order, jobs: Job[] = [];
+  const m = v.material;
+  for (const r of v.reports.filter((x) => !x.answer)) jobs.push({ act: "report", report: r, what: `The buyer reports a problem with ${plural(r.pieces, "piece")}`, why: r.reason, label: "Read and answer" });
+  if (m?.list_it) jobs.push({ act: "matlist", what: "List the material for one piece", why: "You buy it for every group, so that all of them work from the same material. Nobody can start without it.", label: "Add a material" });
+  if (m?.buy) jobs.push({ act: "matbuy", what: `Buy the ${names(m.items.filter((x) => x.short).map((x) => x.name.toLowerCase()))}`,
+    why: `Still to buy: ${names(m.items.filter((x) => x.short).map((x) => `${plural(x.to_buy, x.unit)} of ${x.name.toLowerCase()}`))}. Check it against the approved sample when it comes.`, label: "Record a purchase" });
+  for (const gid of m?.send ?? []) {
+    const g = v.groups.find((x) => x.id === gid), trouble = m!.items.flatMap((x) => x.groups).find((x) => x.id === gid && x.short && x.problem)?.problem;
+    if (g) jobs.push({ act: "matsend", group: g, what: `Send ${g.name} its material`, why: trouble ? `The leader wrote: ${trouble}` : "Its leader counts it, and then her members can be asked.", label: "Record what you send" });
+  }
   for (const g of v.groups) {
     const s = g.stage.stage, p = g.payout;
+    if (s === "inspect" && g.dispatch) jobs.push({ act: "inspect", group: g, what: `Check ${g.name}'s pieces before they are sent`,
+      why: `${g.dispatch.last && !g.dispatch.last.ok ? "They went back once and have been gone through again. " : ""}Look at ${n(g.dispatch.look_at)} of ${n(g.dispatch.lot)}.`, label: "Record the check" });
     if (s === "receipt") jobs.push({ act: "receipt", group: g, what: `Record the buyer's receipt for ${g.name}`, why: `${n(g.passed)} pieces passed the group's own check.`, label: "Record receipt" });
     if (s === "close" && g.delivery) jobs.push({ act: "closedel", group: g, what: `Close ${g.name}'s delivery`, why: `The buyer accepted ${n(g.delivery.accepted)} of ${n(g.delivery.sent)}. Closing locks the numbers.`, label: "Close delivery" });
     if (s === "release" && p) {
@@ -65,8 +77,11 @@ export function groupLine(g: FedGroup): string {
     case "brief": return s.who === "leader" ? "The leader is checking her copy of the sample and the order sheet." : "Work waits for the buyer's sample.";
     case "share": return `The leader is splitting its ${n(g.share)} pieces among members.`;
     case "asking": return `Members are answering their calls: ${s.answered} of ${s.asked} so far.`;
+    case "material": return s.who === "leader" ? "The material is on its way. The leader counts it when it arrives." : "The group can't start until it has its material.";
+    case "inspect": return "Everyone has handed in. Check some of the pieces before they are sent.";
+    case "fixing": return `Too many faults${g.dispatch?.last?.note ? ` (${g.dispatch.last.note.replace(/[.\s]+$/, "")})` : ""}: the leader is going through the pieces again.`;
     case "making": return g.committed ? `Made ${n(g.made)} of ${n(g.committed)}${g.short ? `, ${n(g.short)} behind at today's pace` : ""}.` : `Making ${n(g.share)} pieces.`;
-    case "receipt": return "Everyone has handed in. Waiting for your record of the buyer's receipt.";
+    case "receipt": return "The pieces are ready to go. Waiting for your record of the buyer's receipt.";
     case "close": return g.delivery ? `The buyer accepted ${n(g.delivery.accepted)} of ${n(g.delivery.sent)}. Waiting for you to close the delivery.` : "Waiting for you to close the delivery.";
     case "prepare": return "The leader is working out each member's pay.";
     case "open_vote": return "The leader is about to start the pay vote.";
@@ -92,6 +107,9 @@ export function groupProgress(g: FedGroup): GroupProgress {
     case "brief": return { part: 0, whole: g.share, text: plural(g.share, "piece"), status: s.who === "leader" ? "Leader is checking the sample" : "Waiting for the sample" };
     case "share": return { part: 0, whole: g.share, text: plural(g.share, "piece"), status: "Leader is sharing it out" };
     case "asking": return { part: s.answered ?? 0, whole: s.asked ?? 0, text: `${s.answered} of ${s.asked} members answered`, status: "Members are answering" };
+    case "material": return { part: 0, whole: g.share, text: plural(g.share, "piece"), status: s.who === "leader" ? "Material on its way" : "Needs its material", ...(s.who === "leader" ? {} : { tone: "yours" as const }) };
+    case "inspect": return { part: g.passed, whole: g.share, text: `${n(g.passed)} passed the group's check`, status: "Check the pieces", tone: "yours" };
+    case "fixing": return { part: g.passed, whole: g.share, text: `${n(g.passed)} good so far`, status: "Leader is fixing pieces", tone: "bad" };
     case "making": {
       const whole = g.committed || g.share;
       return { part: g.made, whole, mark: g.short > 0 ? g.expected : undefined, text: `${n(g.made)} of ${n(whole)} made`,
@@ -119,7 +137,7 @@ export function groupsByNeed(groups: FedGroup[]) {
   return [...groups].sort((a, b) => rank(a) - rank(b));
 }
 
-export type LeaderAct = "share" | "adjust" | "handover" | "prepare" | "startvote" | "giveback";
+export type LeaderAct = "share" | "adjust" | "handover" | "prepare" | "startvote" | "giveback" | "receive" | "look" | "fixed";
 
 export interface LeaderNow {
   yours: boolean;
@@ -140,6 +158,17 @@ export function leaderNow(v: LeaderView): LeaderNow {
       return st.who === "leader"
         ? { yours: true, title: "Check the sample and the order sheet with your members.", why: "Below: say when the sample arrives, ask about anything unclear, then confirm. You can split the work after that." }
         : { yours: false, title: "The buyer is settling the sample.", why: "Your group gets its own copy once the buyer approves it. Work starts after that." };
+    case "material":
+      return st.who === "leader"
+        ? { yours: true, title: "Your group's material is on its way.", why: "When it arrives, count it and hold it against the sample. You can split the work once there is enough good material.", act: "receive", label: "It has arrived" }
+        : { yours: false, title: "The federation is getting your group's material.", why: "It buys the same material for every group. You count it when it arrives, and work starts after that." };
+    case "inspect":
+      return { yours: false, title: "The federation looks at some of your pieces.", why: "It checks a few from each group before they go to the buyer. Label each member's bundle, so that a fault can be traced." };
+    case "fixing": {
+      const d = v.dispatch?.last;
+      return { yours: true, title: "The federation sent your group's pieces back.", why: `It looked at ${n(d?.looked_at)} and ${n(d?.faulty)} had faults: ${(d?.note ?? "").replace(/[.\s]+$/, "")}. ${d?.whose.length ? `They are ${names(d.whose.map((x) => `${x.name}'s (${x.pieces})`))}. ` : ""}Go through all the pieces, mend what you can, then open each member's name and count her pieces again.`,
+        act: "fixed", label: "We have gone through them all" };
+    }
     case "share":
       return { yours: true, title: `Split your group's ${n(g.share)} pieces among members.`, why: "Paaludar suggests numbers from what each one really makes, with a little extra to cover rejects.", act: "share", label: "Split among members" };
     case "asking":
@@ -155,6 +184,10 @@ export function leaderNow(v: LeaderView): LeaderNow {
       return { yours: false, title: "The order was cancelled.", why: "Nobody in your group had finished a piece, so there is nothing more to do." };
     case "making":
       if (v.order.cancelled) return { yours: true, title: "The order was cancelled. Collect the finished pieces.", why: `Nobody needs to make more. Count and check what is finished; it is delivered and paid for as usual. ${st.handovers_missing?.length ? `Still to hand in: ${names(st.handovers_missing)}.` : ""}`, act: "handover", label: "Record a handover" };
+      {
+        const wait = v.members.filter((m) => m.pieces && !m.handed_in && (m.pieces.first === null || m.pieces.first === "rework"));
+        if (wait.length) return { yours: true, title: "Check each member's first piece before she makes more.", why: `Still to check: ${names(wait.map((m) => m.name))}. She can hand in once it matches the sample.`, act: "look", label: "Record a first piece", second: { act: "handover", label: "Record a handover" } };
+      }
       return { yours: true, title: "When a member brings her pieces, count and check them.", why: st.handovers_missing?.length ? `Still to hand in: ${names(st.handovers_missing)}.` : "Members report what they made on their evening calls.", act: "handover", label: "Record a handover" };
     case "receipt":
       return { yours: false, title: "Everyone has handed in.", why: "The federation sends the pieces and records what the buyer accepted." };

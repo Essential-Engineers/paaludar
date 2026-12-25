@@ -100,6 +100,11 @@ function render(v) {
   }
   h += `</section>`;
 
+  const ck = v.checks;
+  if (ck && (ck.first_pieces || ck.looked_at)) h += `<section aria-labelledby="k-h"><h2 id="k-h">Checks on the work</h2>
+    <ul class="checks">${ck.first_pieces ? `<li>${n(ck.first_pieces)} ${ck.first_pieces === 1 ? "woman's first piece was" : "women's first pieces were"} checked against your approved sample.</li>` : ""}
+    ${ck.looked_at ? `<li>The federation looked at ${n(ck.looked_at)} finished ${ck.looked_at === 1 ? "piece" : "pieces"} before sending${ck.set_aside ? ` and set ${n(ck.set_aside)} aside` : ". None had a fault"}.</li>` : ""}</ul></section>`;
+
   if (v.receipts.length) h += `<section aria-labelledby="r-h"><h2 id="r-h">Your receipts</h2>
     <table><thead><tr><th>Received</th><th class="n">Sent</th><th class="n">Accepted</th><th>Your receipt note</th></tr></thead><tbody>
     ${v.receipts.map(r => `<tr><td>${longDate(r.day)}</td><td class="n">${n(r.sent)}</td><td class="n">${n(r.accepted)}</td><td>${esc(r.ref || "")}</td></tr>`).join("")}

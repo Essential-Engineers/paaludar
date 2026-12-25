@@ -8,6 +8,7 @@ import { capital, LANG, n, names, plural, roundName, rs, shortDate } from "./for
 import { Meter, OrderHead, Steps, Today } from "./layout";
 import { leaderNow, type LeaderAct } from "./tasks";
 import type { LeaderMember, LeaderView, MoveOptions, Notice, Statement, TodayItem } from "./types";
+import { LeaderMaterial, useLeaderChecks } from "./materials";
 import { LeaderBrief } from "./requests";
 import { Chip, Drawer, Facts, Field, useUi } from "./ui";
 
@@ -48,15 +49,16 @@ function useActions(v: LeaderView) {
     handover: (m?: LeaderMember) => {
       if (!m && !open.length) return ui.toast("Everyone has handed in.");
       ui.ask({
-        title: m ? `${m.name} hands in her pieces` : "Record a handover",
+        title: m?.handed_in ? `Count ${m.name}'s pieces again` : m ? `${m.name} hands in her pieces` : "Record a handover",
         sub: "Count what she brings and check each piece against the sample. You can count again until the delivery is closed.",
         fields: <>
           {!m && <Field label="Member"><select name="member">{open.map((x) => <option key={x.id} value={x.id}>{x.name}, agreed {n(x.assignment!.accepted)}, reported {n(x.made)}</option>)}</select></Field>}
-          <Field label="Pieces handed in"><input name="handed_in" type="number" min={0} max={m?.assignment?.accepted ?? undefined} required defaultValue={m ? m.made : undefined} /></Field>
-          <Field label="Passed your check"><input name="passed" type="number" min={0} required defaultValue={m ? m.made : undefined} /></Field>
+          <Field label="Pieces handed in"><input name="handed_in" type="number" min={0} max={m?.assignment?.accepted ?? undefined} required defaultValue={m ? m.handed_in?.handed_in ?? m.made : undefined} /></Field>
+          <Field label="Passed your check"><input name="passed" type="number" min={0} required defaultValue={m ? m.handed_in?.passed ?? m.made : undefined} /></Field>
+          {v.order.checked && <Field label={<>Of the rest, spoiled by faulty material<span className="note">Not by her work: your group isn't charged for that material.</span></>}><input name="material" type="number" min={0} required defaultValue={m?.handed_in?.material_faults ?? 0} /></Field>}
         </>,
         submit: "Record handover", done: "Handover recorded",
-        onSubmit: (x) => post(`/orders/${v.order.id}/handovers`, { member_id: m ? m.id : x.member, handed_in: +x.handed_in, passed: +x.passed }),
+        onSubmit: (x) => post(`/orders/${v.order.id}/handovers`, { member_id: m ? m.id : x.member, handed_in: +x.handed_in, passed: +x.passed, material_faults: +(x.material || 0) }),
       });
     },
     count: (m: LeaderMember) => ui.ask({
@@ -229,6 +231,13 @@ function memberFlags(v: LeaderView, m: LeaderMember): Flag[] {
   else if (st?.vote === "approve") out.push({ text: "Approved", tone: "good", rank: 2 });
   else if (st && v.payout!.status !== "draft") out.push({ text: st.heard ? "Heard it, not voted" : "Not heard yet", rank: 1 });
   if (!st && m.assignment?.status === "proposed") out.push({ text: m.assignment.accepted == null ? "Waiting for her yes" : `Asked for ${n(m.assignment.proposed - m.assignment.accepted)} more`, rank: 1 });
+  if (m.pieces && !m.handed_in && !v.order.cancelled) {
+    const q = m.pieces;
+    if (q.first === "waiting" || (q.open && !q.note)) out.push({ text: "Photo to check", rank: 0 });
+    else if (q.open) out.push({ text: "Sent back to fix", tone: "bad", rank: 0 });
+    else if (q.first === null) out.push({ text: "First piece to check", rank: m.made ? 0 : 1 });
+    else if (q.midway_due) out.push({ text: "Look at a few pieces", rank: 0 });
+  }
   if (!m.handed_in && m.short > 0) out.push({ text: `${n(m.short)} behind`, tone: "bad", rank: 0 });
   const offer = m.calls.find((c) => c.flow === "offer");
   if (offer) out.push({ text: `Offered ${n(offer.pieces)} extra`, rank: 1 });
@@ -245,14 +254,14 @@ const noticeLine = (x: Notice) => x.kind === "away" ? `${x.name} will be away ${
   : x.kind === "caught_up" ? `${x.name} has caught up.` : `${x.name} was not reached on ${shortDate(x.day!)}: enter her answer or count for her.`;
 
 export function LeaderHome({ v, today, picker }: { v: LeaderView; today: TodayItem[] | null; picker: ReactNode }) {
-  const app = useApp(), a = useActions(v), now = leaderNow(v), p = v.payout, g = v.group, o = v.order;
+  const app = useApp(), a = useActions(v), checks = useLeaderChecks(v), now = leaderNow(v), p = v.payout, g = v.group, o = v.order;
   const [open, setOpen] = useState<string | null>(null);
   const member = v.members.find((m) => m.id === open);
   const mine = p?.statements.find((x) => x.member === app.me.user.member_id);
   const agreed = v.members.filter((m) => (m.assignment?.accepted ?? 0) > 0);
   const committed = agreed.reduce((x, m) => x + (m.assignment!.accepted ?? 0), 0), made = agreed.reduce((x, m) => x + m.made, 0);
   const adv = v.advance.advance;
-  const run = (act: LeaderAct) => ({ share: a.share, adjust: a.adjust, handover: () => a.handover(), prepare: a.prepare, startvote: a.startvote, giveback: a.giveback })[act]();
+  const run = (act: LeaderAct) => ({ share: a.share, adjust: a.adjust, handover: () => a.handover(), prepare: a.prepare, startvote: a.startvote, giveback: a.giveback, receive: () => checks.receive(), look: () => checks.look(), fixed: checks.fixed })[act]();
   const left = o.days_left != null ? `, ${plural(o.days_left, "working day")} left` : "";
   const rows = v.members.map((m) => ({ m, flags: memberFlags(v, m) }))
     .map((r) => ({ ...r, rank: Math.min(2, ...r.flags.map((f) => f.rank)) })).sort((x, y) => x.rank - y.rank);
@@ -285,6 +294,8 @@ export function LeaderHome({ v, today, picker }: { v: LeaderView; today: TodayIt
           </section>
 
         <LeaderBrief orderId={o.id} groupId={g.id} waiting={v.stage.stage === "brief"} />
+
+        <LeaderMaterial v={v} a={checks} />
 
         {v.not_told.length > 0 && (
           <section className="jobs" aria-labelledby="news-h">
@@ -359,6 +370,7 @@ export function LeaderHome({ v, today, picker }: { v: LeaderView; today: TodayIt
         <p className="soft">{["vote", "paid"].includes(v.stage.step) ? "Open a member to see her statement, her vote and her payment."
           : v.stage.step === "making" ? "Open a member to enter her count, record an absence or log a handover." : "Open a member to see her number."}
           {sorted && " Members who still need something come first."}</p>
+        {o.checked && !v.delivery && v.members.some((m) => m.pieces) && <div className="btns"><button className="btn small" onClick={checks.labels}>Labels for the bundles</button></div>}
         <ul className="lanes people">{rows.map(({ m, flags }) => (
           <li key={m.id}>
             <button onClick={() => setOpen(m.id)} aria-haspopup="dialog">
@@ -372,14 +384,14 @@ export function LeaderHome({ v, today, picker }: { v: LeaderView; today: TodayIt
 
       <Today items={today} day={v.day} />
 
-      {member && <MemberDrawer v={v} m={member} a={a} close={() => setOpen(null)} />}
+      {member && <MemberDrawer v={v} m={member} a={a} checks={checks} close={() => setOpen(null)} />}
     </div>
   );
 }
 
 const CALL: Record<string, string> = { placing: "Calling", placed: "Calling now", answered: "Answered", missed: "Missed", skipped: "Not needed" };
 
-function MemberDrawer({ v, m, a, close }: { v: LeaderView; m: LeaderMember; a: Actions; close: () => void }) {
+function MemberDrawer({ v, m, a, checks, close }: { v: LeaderView; m: LeaderMember; a: Actions; checks: ReturnType<typeof useLeaderChecks>; close: () => void }) {
   const app = useApp(), ui = useUi();
   const as = m.assignment, o = v.order, p = v.payout, st = p?.statements.find((x) => x.member === m.id);
   const canWork = (as?.accepted ?? 0) > 0 && !m.handed_in && o.status === "in_production", running = canWork && !o.cancelled;
@@ -412,6 +424,9 @@ function MemberDrawer({ v, m, a, close }: { v: LeaderView; m: LeaderMember; a: A
           <button className="btn" onClick={() => a.free(m)}>She can't be reached: free her pieces</button>
         </>}
         {offer && mine && <button className="btn" onClick={() => a.offer(m)}>Record her answer to the extra work, in person</button>}
+        {running && mine && m.pieces && m.pieces.first !== "waiting" && <button className={`btn${m.pieces.first !== "passed" || m.pieces.open || m.pieces.midway_due ? " ink" : ""}`} onClick={() => checks.look(m)}>
+          {m.pieces.first === "passed" ? (m.pieces.open ? "Check the mended pieces" : "Look at a few of her pieces") : m.pieces.first === "rework" ? "Check her first piece again" : "Check her first piece"}</button>}
+        {mine && m.handed_in && !v.delivery && ["making", "inspect", "fixing", "receipt"].includes(v.stage.stage) && <button className="btn" onClick={() => a.handover(m)}>Count her pieces again</button>}
         {canWork && <>
           <button className="btn" onClick={() => a.handover(m)}>Record her handover</button>
           {running && <button className="btn" onClick={() => a.count(m)}>Enter her count for {shortDate(v.day)}</button>}
@@ -432,7 +447,10 @@ function MemberDrawer({ v, m, a, close }: { v: LeaderView; m: LeaderMember; a: A
         [shortDate(v.day), m.made_today != null ? n(m.made_today) : null],
         ["Away", m.away ? `${m.away.reason}, ${plural(m.away.days, "day")} from ${shortDate(m.away.start)}` : null],
         ["Tonight's call", canWork ? tonight : null],
-        ["Handed in", m.handed_in ? `${n(m.handed_in.handed_in)}, ${n(m.handed_in.passed)} passed` : null]]} /></>}
+        ["Handed in", m.handed_in ? `${n(m.handed_in.handed_in)}, ${n(m.handed_in.passed)} passed` : null],
+        ["Spoiled by the material", m.handed_in?.material_faults ? n(m.handed_in.material_faults) : null],
+        ["First piece", m.pieces && !m.handed_in ? ({ passed: "Passed", rework: "Sent back", waiting: "Photo waits for you" } as Record<string, string>)[m.pieces.first ?? ""] ?? "Not checked yet" : null],
+        ["To fix", m.pieces?.open ? m.pieces.note : null], ["Label for her bundle", m.pieces?.label]]} /></>}
       {st && <><h3>Her pay</h3><Facts rows={[["Made", n(st.made)], ["Paid for", n(st.paid_pieces)], ["Share", rs(st.share_inr)],
         ["Vote", st.vote === "approve" ? <Chip tone="good">Approved</Chip> : st.vote === "dispute" ? <Chip tone="bad">Disputed</Chip> : st.heard ? "Heard it, not voted" : "Not heard yet"],
         ["Payment", st.payment ? <>{st.payment.status === "processed" ? "Paid" : st.payment.status === "failed" ? <span className="bad">Failed</span> : st.payment.status} to {st.payment.to}{st.payment.reason ? `: ${st.payment.reason}` : ""}</> : null]]} /></>}

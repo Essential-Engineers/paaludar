@@ -51,7 +51,26 @@ export interface Order {
   price_inr: string;
   round: number;
   cancelled: boolean;
+  checked: boolean; // the federation buys the material, and work is checked at each step
 }
+
+/** Material as the office sees it (materials.federation_view). Amounts are whole units; per_piece is in thousandths. */
+export interface FedMaterial {
+  id: number; name: string; unit: string; per_piece: number; waste_bp: number; need: number; stock: number; to_buy: number; short: boolean;
+  bought: { amount: number; good: number; cost: number; supplier: string; at: string }[];
+  groups: { id: string; name: string; need: number; short: number; suggest: number; sent: number; good: number; coming: number; returned: number; problem: string | null }[];
+}
+export interface LeaderMaterialItem {
+  id: number; name: string; unit: string; need: number; good: number; left: number; handed: number; faulty: number; returned: number;
+  members: Record<string, number>; suggest: Record<string, number>; expect_left: number | null; arriving: { id: number; amount: number; at: string }[];
+}
+
+/** The federation's look at a group's pieces before they are sent (inspection.dispatch_view). */
+export interface Dispatch {
+  state: "check" | "fixing" | "ok"; lot: number; look_at: number;
+  last: { looked_at: number; faulty: number; ok: boolean; note: string | null; whose: { name: string; pieces: number }[] } | null;
+}
+export interface BuyerReport { id: number; pieces: number; reason: string; label: string | null; whose: string | null; photo: boolean; at: string; answer: string | null }
 
 /** The buyer's money over every round, in paise (family.money). */
 export interface Money { for_accepted: number; deducted: number; kept: number; paid: number; balance: number; owed_back: number }
@@ -124,6 +143,8 @@ export interface FedGroup {
   delivery: { sent: number; accepted: number; closed: boolean } | null;
   advance: Advance;
   deducted_inr: string;
+  dispatch: Dispatch | null;
+  bundles: { member: string; name: string; label: string; passed: number }[];
   payout: {
     status: string;
     received_inr: string;
@@ -165,6 +186,11 @@ export interface FederationView {
   quote: Quote | null;
   split: { unplaced: number; reserve: number; days: number; notes: string[]; left_out: { id: string; name: string }[] } | null;
   family: Family;
+  material: {
+    items: FedMaterial[]; units: string[]; pieces: number; spent: number; planned: number; can_buy: boolean; waits: boolean;
+    list_it: boolean; buy: boolean; send: string[]; // what the office has to do next
+  } | null;
+  reports: BuyerReport[];
   buyer: Money & { paid_inr: string; payments: { amount_inr: string; ref: string; day: string; refund: boolean }[] };
   calls_tonight: Record<string, number>;
   unreached: { member: string; flow: string }[];
@@ -205,7 +231,8 @@ export interface LeaderMember {
   away: { reason: string; days: number; start: string } | null;
   call_tonight: { status: string; attempt: number; note: string | null } | null;
   unreached: boolean;
-  handed_in: { handed_in: number; passed: number } | null;
+  handed_in: { handed_in: number; passed: number; material_faults: number } | null;
+  pieces: { first: "passed" | "rework" | "waiting" | null; open: boolean; note: string | null; midway_due: boolean; label: string } | null;
   pin_locked: boolean;
   account: { to: string | null; proposed: string | null; shared_with: string[]; shared_allowed: boolean; proposed_shared_with?: string[] };
   calls: Call[];
@@ -242,6 +269,8 @@ export interface LeaderView {
   stage: Stage;
   steps: string[];
   delivery: { sent: number; accepted: number; day: string; closed: boolean } | null;
+  material: { items: LeaderMaterialItem[]; enough: boolean } | null;
+  dispatch: Dispatch | null;
 }
 
 export interface GroupRow {
