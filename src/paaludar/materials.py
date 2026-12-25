@@ -304,11 +304,13 @@ def federation_view(s: Session, order: Order) -> dict | None:
             groups.append({"id": gid, "name": name, "need": need(m, pieces), "short": short, "suggest": suggest,
                            "problem": problem and problem.note} | {k: h[k] for k in ("sent", "good", "coming", "returned")})
         bought = [r for r in rows if r.kind == "bought"]
-        have, total = stock(rows), need(m, cut)
+        # each group gets whole units, so together they can take more than the pieces alone work out to
+        have, total = stock(rows), max(need(m, cut), sum(need(m, k) for k in want.values()))
+        must = max(least(m, cut), sum(least(m, k) for k in want.values()))
         got = sum(r.good for r in bought)
         lost = sum(r.amount - (r.good or 0) for r in rows if r.kind == "sent" and r.answered_at) + sum(r.amount for r in rows if r.kind == "faulty")
         out.append({"id": m.id, "name": m.name, "unit": m.unit, "per_piece": m.per_piece, "waste_bp": m.waste_bp, "need": total, "stock": have,
-                    "to_buy": max(total - got + lost, 0) if going_on else 0, "short": got - lost < least(m, cut), "groups": groups,
+                    "to_buy": max(total - got + lost, 0) if going_on else 0, "short": got - lost < must, "groups": groups,
                     "bought": [{"amount": r.amount, "good": r.good, "cost": r.cost, "supplier": r.note, "at": r.at} for r in bought]})
     waits = briefing.request_of(s, order) is not None and briefing.approved(s, order) is None
     ready = going_on and not waits

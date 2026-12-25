@@ -357,3 +357,11 @@ def test_the_buyer_reports_a_fault_with_its_label(web, monkeypatch):  # noqa: F8
     for _ in range(inspection.OPEN_REPORTS):
         web.post("/request/report", data=bad).raise_for_status()
     assert web.post("/request/report", data=bad).status_code == 409
+
+
+def test_whole_reels_are_enough_for_every_group(demo):
+    ob, _ = demo
+    oid = order(ob)
+    ob.post(f"/orders/{oid}/materials", json={"name": "Thread", "unit": "reel", "per_piece": 20}).raise_for_status()
+    item = fed(ob, oid)["material"]["items"][0]
+    assert item["to_buy"] >= sum(g["suggest"] for g in item["groups"]) > 0

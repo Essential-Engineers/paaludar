@@ -28,5 +28,8 @@ test("a leader sends a first piece back, and can't take the pieces in until it i
   await expect(button(page, "Look at a few of her pieces")).toBeVisible();
   await button(page, "Close").click();
   await button(page, "Labels for the bundles").click();
-  await expect(page.getByText("1-01-M10")).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("1-01-M10")).toBeVisible();
+  await page.emulateMedia({ media: "print" }); // the sheet that comes out of the printer
+  await expect(page.locator(".print-sheet").getByText("1-01-M10")).toBeVisible();
+  await expect(page.getByRole("dialog")).toBeHidden();
 });

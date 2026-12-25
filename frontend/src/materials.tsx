@@ -2,6 +2,7 @@
 // out, the pieces each of them looks at, and the buyer's reports. The rules are materials.py and inspection.py.
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { api, post } from "./api";
 import { useApp } from "./appContext";
 import { inr, n, names, plural, RUPEES, shortDate, toPaise } from "./format";
@@ -108,9 +109,15 @@ export function FederationMaterial({ v, a, ro }: { v: FederationView; a: Materia
   const m = v.material;
   if (!m) return null;
   const open = m.can_buy || m.waits;
+  const settled = m.items.length > 0 && m.items.every((x) => !x.short && x.groups.every((g) => !g.short && !g.coming));
+  if (settled) return <details className="more"><summary>Material: every group has what it needs</summary><Material v={v} a={a} ro={ro} open={open} /></details>;
+  return <section aria-labelledby="mat-h"><h2 id="mat-h" className="section-h">Material</h2><Material v={v} a={a} ro={ro} open={open} /></section>;
+}
+
+function Material({ v, a, ro, open }: { v: FederationView; a: MaterialActions; ro: boolean; open: boolean }) {
+  const m = v.material!;
   return (
-    <section aria-labelledby="mat-h">
-      <h2 id="mat-h" className="section-h">Material</h2>
+    <>
       <p className="soft">You buy it for every group, so all the pieces are made from the same material as the approved sample.{m.waits && " Buy it once the buyer has approved the sample."}</p>
       {!m.items.length && <p style={{ marginTop: 10 }}>Nothing listed yet.</p>}
       {m.items.map((x) => {
@@ -118,7 +125,7 @@ export function FederationMaterial({ v, a, ro }: { v: FederationView; a: Materia
         return (
           <article key={x.id} className="material">
             <h3>{x.name}</h3>
-            <p>{(x.per_piece / 1000).toLocaleString("en-IN", { maximumFractionDigits: 3 })} {x.unit} a piece, with {x.waste_bp / 100}% for waste. {open && <>The order needs <b>{units(x.need, x.unit)}</b>. </>}
+            <p>{(x.per_piece / 1000).toLocaleString("en-IN", { maximumFractionDigits: 3 })} {x.unit} for each piece, with {x.waste_bp / 100}% for waste. {open && <>The order needs <b>{units(x.need, x.unit)}</b>. </>}
               {got > 0 && <>Bought {n(got)} good; {n(x.stock)} in store.</>}</p>
             {x.bought.length > 0 && <ul className="rows">{x.groups.map((g) => (
               <li key={g.id}><span><b>{g.name}</b> <span className="soft">{!g.sent ? "nothing sent yet" : `sent ${n(g.sent)}${g.coming ? `, ${n(g.coming)} on the way` : ""}, ${n(g.good)} good`}{g.returned ? `, ${n(g.returned)} sent back` : ""}{g.problem ? `. "${g.problem}"` : ""}</span></span>
@@ -134,7 +141,7 @@ export function FederationMaterial({ v, a, ro }: { v: FederationView; a: Materia
       })}
       {m.spent > 0 && <p style={{ marginTop: 12 }}>Spent so far: <b>{inr(m.spent)}</b>. The terms were costed at {inr(m.planned)} for {plural(m.pieces, "piece")}.{m.spent > m.planned && <span className="bad"> That is {inr(m.spent - m.planned)} over.</span>}</p>}
       {!ro && open && <div className="btns"><button className="btn small" onClick={a.list}>Add a material</button></div>}
-    </section>
+    </>
   );
 }
 
@@ -223,8 +230,7 @@ export function useLeaderChecks(v: LeaderView) {
 }
 
 function HandOut({ x, members }: { x: LeaderMaterialItem; members: LeaderMember[] }) {
-  const some = Object.values(x.members).some(Boolean);
-  const [vals, setVals] = useState<Record<string, number>>(() => Object.fromEntries(members.map((m) => [m.id, some ? x.members[m.id] ?? 0 : x.suggest[m.id] ?? 0])));
+  const [vals, setVals] = useState<Record<string, number>>(() => Object.fromEntries(members.map((m) => [m.id, x.members[m.id] ?? x.suggest[m.id] ?? 0])));
   const sum = Object.values(vals).reduce((a, b) => a + (b || 0), 0);
   return (
     <div className="full">
@@ -241,10 +247,10 @@ function HandOut({ x, members }: { x: LeaderMaterialItem; members: LeaderMember[
 }
 
 function Labels({ v }: { v: LeaderView }) {
+  const all = v.members.filter((m) => m.pieces).map((m) => <div key={m.id}><b>{m.pieces!.label}</b><span>{v.order.product}</span></div>);
   return <>
-    <div className="labels">{v.members.filter((m) => m.pieces).map((m) => (
-      <div key={m.id}><b>{m.pieces!.label}</b><span>{v.order.product}</span></div>
-    ))}</div>
+    <div className="labels">{all}</div>
+    {createPortal(<div className="labels print-sheet" aria-hidden="true">{all}</div>, document.body)}
     <div className="btns"><button className="btn ink" type="button" onClick={() => window.print()}>Print</button></div>
   </>;
 }
@@ -264,7 +270,7 @@ export function LeaderMaterial({ v, a }: { v: LeaderView; a: Checks }) {
           <h3>{x.name}</h3>
           {x.arriving.map((r) => <div className="job" key={r.id}><span className="what"><b>{units(r.amount, x.unit)} on the way</b><span>Sent on {shortDate(r.at)}. Count and check it when it arrives.</span></span>
             {mine && <button className="btn small" onClick={() => a.receive(x, r)}>It has arrived</button>}</div>)}
-          <p>{x.good ? <>Your group has <b>{units(x.left, x.unit)}</b>{x.need && !over ? ` and needs ${n(x.need)}` : ""}. {x.handed ? `${n(x.handed)} handed out to members.` : ""}</> : "None in the group yet."}{x.faulty > 0 && ` ${n(x.faulty)} faulty.`}{x.returned > 0 && ` ${n(x.returned)} sent back.`}</p>
+          <p>{x.good ? <>Your group has <b>{units(x.left, x.unit)}</b>{x.need && !over ? `; its pieces need ${n(x.need)}, with the extra for waste` : ""}. {x.handed ? `${n(x.handed)} handed out to members.` : ""}</> : "None in the group yet."}{x.faulty > 0 && ` ${n(x.faulty)} faulty.`}{x.returned > 0 && ` ${n(x.returned)} sent back.`}</p>
           {mine && x.left > 0 && <div className="btns">
             {working && !over && <button className="btn small" onClick={() => a.handOut(x)}>{x.handed ? "Change what members have" : "Hand it out"}</button>}
             {!over && <button className="btn small" onClick={() => a.faulty(x)}>Report a fault</button>}

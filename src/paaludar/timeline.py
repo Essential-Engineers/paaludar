@@ -168,8 +168,8 @@ SENTENCES = {
         ("passed the check." if p["kind"] == "first" else "passed.") if p["decision"] == "pass" else
         "was sent back for rework." if p["kind"] == "first" else f"{_n(p['faulty'])} went back for rework."),
     "material.listed": lambda c, e, p: f"{p['name']} was put on the material list.",
-    "material.bought": lambda c, e, p: f"{_stuff(p)} was bought" + ("." if p["good"] == p["amount"] else f"; {_n(p['good'])} matched the sample."),
-    "material.sent": lambda c, e, p: f"{_stuff(p)} was sent to {c.group_name(p['group'])}.",
+    "material.bought": lambda c, e, p: f"The federation bought {_stuff(p)}" + ("." if p["good"] == p["amount"] else f"; {_n(p['good'])} matched the sample."),
+    "material.sent": lambda c, e, p: f"The federation sent {c.group_name(p['group'])} {_stuff(p)}.",
     "material.received": lambda c, e, p: f"{c.group_name(p['group'])} received {_n(p['good'])} good of {_stuff(p)}.",
     "material.faulty": lambda c, e, p: f"{c.group_name(p['group'])} found a fault in {_stuff(p)}.",
     "material.returned": lambda c, e, p: f"{c.group_name(p['group'])} sent back {_stuff(p)}.",

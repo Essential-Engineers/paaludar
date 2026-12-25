@@ -308,8 +308,8 @@ input[type="file"]::file-selector-button { min-height: 32px; margin-right: 12px;
 .labels { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .labels div { border: 2px dashed var(--ink); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; break-inside: avoid; }
 .labels b { font-size: 22px; }
+.print-sheet { display: none; }
 @media print {
-  body:has(.labels) * { visibility: hidden; }
-  body:has(.labels) .labels, body:has(.labels) .labels * { visibility: visible; }
-  body:has(.labels) dialog { position: absolute; inset: 0; max-width: none; max-height: none; width: 100%; border: 0; overflow: visible; }
+  body:has(> .print-sheet) > :not(.print-sheet) { display: none !important; }
+  body > .print-sheet { display: grid; }
 }
