@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import advances, alerts, briefing, disbursements, family, fulfilment, moves, payouts, scheduler, trades
+from . import advances, alerts, briefing, disbursements, family, fulfilment, inspection, materials, moves, payouts, scheduler, trades
 from .core.money import format_inr
 from .models import (
     Absence,
@@ -57,16 +57,22 @@ def _order_head(o: Order, day: date) -> dict:
             "status": o.status, "started_on": o.started_on, "last_work_day": end, "has_sample": o.sample_photo is not None,
             "reserve": o.reserve, "price": o.price_per_piece, "value": o.price_per_piece * o.quantity,
             "days_left": max((end - day).days, 0) if o.started_on and o.cancelled_at is None else None,
-            "round": 1, "cancelled": o.cancelled_at is not None,
+            "checked": o.checked, "round": 1, "cancelled": o.cancelled_at is not None,
             "price_inr": format_inr(o.price_per_piece), "material_inr": format_inr(o.material_per_piece)}
 
 
 # The order's life, as both screens show it. Each group moves through these on its own.
 STEPS = ("cost", "split", "members", "making", "delivery", "vote", "paid")
+# With the federation buying the material: the sample and the material come before the members are asked.
+CHECKED_STEPS = ("cost", "split", "ready", "members", "making", "delivery", "vote", "paid")
 STEP_OF = {"cost": "cost", "split": "split", "approve": "split", "brief": "members", "share": "members", "asking": "members", "nobody": "members",
            "returned": "members",
-           "making": "making", "receipt": "delivery", "close": "delivery", "prepare": "vote", "open_vote": "vote",
+           "material": "ready", "inspect": "delivery", "fixing": "delivery", "making": "making", "receipt": "delivery", "close": "delivery", "prepare": "vote", "open_vote": "vote",
            "voting": "vote", "release": "vote", "paying": "paid", "paid": "paid", "loss": "vote", "stopped": "paid"}
+
+
+def _steps(o: Order) -> tuple[str, ...]:
+    return CHECKED_STEPS if o.checked else STEPS
 
 
 def _last(s: Session, kind: str, order_id: int) -> dict | None:
@@ -95,6 +101,9 @@ def group_stage(s: Session, o: Order, group_id: str) -> dict:
         sent = briefing.copy_sent(s, o, group_id)
         stage, who = "brief", "leader" if sent else "federation"
         out["waits_for"] = why
+    elif not rows and (why := materials.holds(s, o, group_id)):
+        stage, who = "material", "leader" if materials.coming(s, o, group_id) else "federation"
+        out["waits_for"] = why
     elif not rows:
         stage, who = "share", "leader"
     elif out["answered"] < out["asked"]:
@@ -104,7 +113,8 @@ def group_stage(s: Session, o: Order, group_id: str) -> dict:
     elif not working and d is None:
         stage, who = "nobody", "leader"  # every member said no: the share goes back to the federation
     elif d is None:
-        stage, who = ("making", "leader") if out["handovers_missing"] else ("receipt", "federation")
+        stage, who = ("making", "leader") if out["handovers_missing"] else {
+            "check": ("inspect", "federation"), "fixing": ("fixing", "leader"), "ok": ("receipt", "federation")}[inspection.dispatch(s, o, group_id)]
     elif not d.closed_by:
         stage, who = "close", "federation"
     elif p is None and (lost := payouts.uncovered_costs(s, o, group_id)):
@@ -120,7 +130,7 @@ def group_stage(s: Session, o: Order, group_id: str) -> dict:
         stage, who = ("paying", "federation") if p.disbursements else ("release", "federation")
     else:
         stage, who = "paid", None
-    return out | {"stage": stage, "step": STEP_OF[stage], "who": who}
+    return out | {"stage": stage, "step": "ready" if stage == "brief" and o.checked else STEP_OF[stage], "who": who}
 
 
 def _quote(s: Session, o: Order) -> dict | None:
@@ -172,6 +182,7 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
     pay = s.scalars(select(Payout).where(Payout.order_id == o.id, Payout.group_id == group_id)).first()
     lines = {ln.member_id: ln for ln in pay.lines} if pay is not None and pay.status == "voting" else {}
     offers = {t.to_member: t for t in moves.open_moves(s, o.id)}
+    looked = inspection.checks(s, o) if o.checked else {}
     members = []
     for m in g.members:
         a, p = assignments.get(m.id), progress.get(m.id, {})
@@ -192,6 +203,10 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
             can_call.append({"flow": "statement", "ref": ln.id})
         if disbursements.pending(m) is not None and m.pin_hash and not payouts.pin_locked(m):
             can_call.append({"flow": "account", "ref": None})
+        pieces = None
+        if o.checked and a is not None and a.accepted:
+            st = inspection.status(looked.get(m.id, []))
+            pieces = st | {"midway_due": h is None and inspection.midway_due(st, a.accepted, p.get("made", 0)), "label": inspection.label(o, m.id)}
         members.append({
             "id": m.id, "name": m.name, "language": m.language, "is_leader": m.id == g.leader_id,
             "assignment": None if a is None else {"id": a.id, "proposed": a.proposed, "accepted": a.accepted,
@@ -201,7 +216,8 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
                                                                                "start": away.start},
             "call_tonight": None if j is None else {"status": j.status, "attempt": j.attempt, "note": j.note},
             "unreached": m.id in unreached,
-            "handed_in": None if h is None else {"handed_in": h.handed_in, "passed": h.passed},
+            "handed_in": None if h is None else {"handed_in": h.handed_in, "passed": h.passed, "material_faults": h.material_faults},
+            "pieces": pieces,
             "pin_locked": payouts.pin_locked(m), "account": _account(s, m), "calls": can_call,
         })
     return {"order": _order_head(o, day) | {"round": family.number(s, o)}, "day": day,
@@ -211,7 +227,8 @@ def leader_view(s: Session, o: Order, group_id: str, day: date) -> dict:
             "photos": [{"id": q.id, "member": q.member_id, "name": names.get(q.member_id), "checker": q.checker,
                         "flags": q.flags, "at": q.created_at} for q in pending_photos],
             "payout": _payout(s, o, group_id), "not_told": alerts.pending(s, o, group_id, day),
-            "advance": advances.view(s, o, group_id), "stage": group_stage(s, o, group_id), "steps": STEPS,
+            "advance": advances.view(s, o, group_id), "stage": group_stage(s, o, group_id), "steps": _steps(o),
+            "material": materials.leader_view(s, o, group_id), "dispatch": inspection.dispatch_view(s, o, group_id),
             "delivery": _delivery(s, o, group_id)}
 
 
@@ -248,7 +265,8 @@ def federation_view(s: Session, o: Order, day: date) -> dict:
             "shared_accounts": [{"member": m.id, "name": m.name, **v} for m in g.members
                                 if (v := disbursements.shared_view(s, m))["shared_with"]],
             "delivery": None if d is None else {"sent": d.sent, "accepted": d.accepted, "closed": d.closed_by is not None},
-            "advance": advances.view(s, o, g.id),
+            "advance": advances.view(s, o, g.id), "dispatch": inspection.dispatch_view(s, o, g.id),
+            "bundles": inspection.bundles(s, o, g.id) if d is not None or hs else [],
             "payout": None if p is None else {
                 "status": p.status, "received": p.received, "received_inr": format_inr(p.received),
                 "labour_pool_inr": format_inr(p.labour_pool), "group_fund_inr": format_inr(p.group_fund),
@@ -273,7 +291,9 @@ def federation_view(s: Session, o: Order, day: date) -> dict:
             tally[c["status"]] = tally.get(c["status"], 0) + 1
     split = _last(s, "order.split_proposed", o.id) if o.shares else None
     receipts = list(deliveries.values())
-    return {"order": _order_head(o, day) | {"round": fam["round"]}, "day": day, "groups": groups, "steps": STEPS,
+    return {"order": _order_head(o, day) | {"round": fam["round"]}, "day": day, "groups": groups, "steps": _steps(o),
+            "material": materials.federation_view(s, o),
+            "reports": [r | {"whose": inspection.whose(s, o, r["label"])} for r in inspection.reports_out(s, o)],
             "fulfilment": fulfilment.totals(o, receipts),
             "reserve_plan": fulfilment.plan(s, o, day, progress, receipts),
             "family": fam,

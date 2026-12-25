@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from . import moves, services
 from .core.money import format_inr
-from .models import (Assignment, AssignmentStatus, BuyerDeduction, BuyerPayment, CheckIn, Delivery, Event, Handover, Member,
+from .models import (Assignment, AssignmentStatus, BuyerDeduction, BuyerPayment, CheckIn, Delivery, Event, Handover, Material, Member,
                      Order, OrderStatus)
 from .services import WorkflowError, lock_order, record
 
@@ -89,9 +89,11 @@ def next_round(s: Session, order: Order, due: date, today: date, actor: str) -> 
                      .order_by(Event.seq.desc()).limit(1)).first()
     o = Order(federation_id=first.federation_id, buyer=first.buyer, product=first.product, trade=first.trade, spec=first.spec,
               quantity=left, price_per_piece=first.price_per_piece, material_per_piece=first.material_per_piece,
-              overhead_total=0, due=due, sample_photo=first.sample_photo, parent_id=first.id)
+              overhead_total=0, due=due, sample_photo=first.sample_photo, parent_id=first.id, checked=first.checked)
     s.add(o)
     s.flush()
+    for m in s.scalars(select(Material).where(Material.order_id == first.id).order_by(Material.id)):  # the same list; amounts follow the split
+        s.add(Material(order_id=o.id, name=m.name, unit=m.unit, per_piece=m.per_piece, waste_bp=m.waste_bp, added_by=actor))
     record(s, "order.next_round", actor, {"order": o.id, "of": first.id, "round": len(fam) + 1, "quantity": left, "due": due.isoformat()})
     services.quote(s, o, wage["daily_wage"], 1000)
     return o

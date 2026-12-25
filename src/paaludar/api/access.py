@@ -195,6 +195,10 @@ POLICY: dict[str, Rule] = {
     "add_federation": roles(A), "list_federation": roles(A), "federation_rows": roles(A, OB), "pause_federation": roles(OB),
     # the buyer's sample and each group's copy, before bulk work starts
     "order_sheet": READ_FED, "group_sheet": ANYONE, "send_sample": roles(OB), "ask_extra_sample": roles(OB), "buyer_photo": ANYONE, "send_copy": roles(OB), "answer_question": roles(OB),
+    "add_material": roles(OB), "remove_material": roles(OB), "buy_material": roles(OB), "send_material": roles(OB),
+    "receive_material": roles(L), "faulty_material": roles(L), "hand_out_material": roles(L), "return_material": roles(L),
+    "check_pieces": roles(L), "check_dispatch": roles(OB), "dispatch_fixed": roles(L),
+    "request_report": PUBLIC, "answer_report": roles(OB), "report_photo": READ_FED,
     "copy_received": roles(L), "sheet_understood": roles(L), "ask_question": roles(L), "round_photo": READ_FED,
     # onboarding: the federation adds an SHG with its leader; the leader adds her members
     "add_group": roles(OB), "add_member": roles(L),

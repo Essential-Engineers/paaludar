@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import briefing, onboarding, requests, trades
+from .. import briefing, inspection, onboarding, requests, trades
 from ..core import password
 from ..core.schedule import IST
 from ..db import get_session, settings
@@ -198,6 +198,7 @@ def request_add_photo(req: Request, s: DB, token: Annotated[str, Form(max_length
 class PhotoIn(TokenIn):
     photo: int | None = None  # one of the buyer's own
     round: int | None = None  # or a sample's
+    report: int | None = None  # or the one sent with a report
 
 
 @router.post("/request/see-photo")
@@ -205,6 +206,8 @@ def request_see_photo(body: PhotoIn, req: Request, s: DB):
     r = _mine(s, req, body.token)
     if body.round is not None and r.order_id:
         return _round_photo(s, s.get(Order, r.order_id), body.round)
+    if body.report is not None and r.order_id:
+        return _report_photo(s, s.get(Order, r.order_id), body.report)
     return _own_photo(r, body.photo)
 
 
@@ -215,6 +218,32 @@ def _own_photo(r: BuyerRequest, i: int | None):
 
 def _round_photo(s: Session, o: Order, round_: int):
     return serve_photo(next((x.photo for x in briefing.rounds(s, o) if x.round == round_), None))
+
+
+def _report_photo(s: Session, o: Order, report_id: int):
+    return serve_photo(next((x.photo for x in inspection.reports(s, o) if x.id == report_id), None))
+
+
+@router.post("/request/report")
+def request_report(req: Request, s: DB, token: Annotated[str, Form(max_length=300)], pieces: Annotated[int, Form(ge=1, le=1_000_000)],
+                   reason: Annotated[str, Form(max_length=300)], label: Annotated[str | None, Form(max_length=60)] = None,
+                   photo: UploadFile | None = File(None)):
+    """The buyer reports a fault, with a photo if they have one. It changes no count and no money."""
+    r = _mine(s, req, token)
+    limit(req, "report", 20, 3600)
+    if r.order_id is None:
+        raise HTTPException(409, "there is no order yet")
+    o = s.get(Order, r.order_id)
+    if not inspection.can_report(s, o, _today()):
+        raise HTTPException(409, "Problems can be reported once pieces have been sent, for the days agreed in your terms. After that, call the federation.")
+    path = save_upload(f"report-{o.id}", photo) if photo is not None and photo.filename else None
+    try:
+        _run(s, inspection.report, o, pieces, reason, label, path, _today())
+    except HTTPException:
+        if path:
+            Path(path).unlink(missing_ok=True)
+        raise
+    return _private(requests.buyer_out(s, r))
 
 
 class SampleIn(TokenIn):

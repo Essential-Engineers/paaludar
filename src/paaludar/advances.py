@@ -59,6 +59,8 @@ def offer(s: Session, o: Order, group_id: str, amount: int, actor: str) -> Advan
     if o.status not in OPEN:
         raise WorkflowError(f"order is {o.status}; an advance is for starting work")
     going(o)
+    if o.checked:
+        raise WorkflowError("the federation buys the material for this order, so the group needs no advance for it")
     if _delivered(s, o, group_id):
         raise WorkflowError("the group has delivered; an advance is for starting work")
     limit = cap(s, o, group_id)
@@ -133,7 +135,7 @@ def view(s: Session, o: Order, group_id: str) -> dict:
     a = get(s, o, group_id)
     p = s.scalars(select(Payout).where(Payout.order_id == o.id, Payout.group_id == group_id)).first()
     out = {"cap": cap(s, o, group_id), "cap_inr": format_inr(cap(s, o, group_id)), "can_offer": False}
-    out["can_offer"] = o.status in OPEN and o.cancelled_at is None and not _delivered(s, o, group_id) and out["cap"] > 0 and (
+    out["can_offer"] = not o.checked and o.status in OPEN and o.cancelled_at is None and not _delivered(s, o, group_id) and out["cap"] > 0 and (
         a is None or a.status == AdvanceStatus.DECLINED)
     if a is None:
         return out | {"advance": None}

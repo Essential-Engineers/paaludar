@@ -16,13 +16,15 @@ from datetime import UTC, date, datetime, time, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import materials
 from .core.money import format_inr
 from .core.schedule import IST as INDIA
 from .models import Event, Group, Member, Order, Payout, QualityCheck, Transfer
 
 ORDER_WIDE = {"order.created", "order.costed", "order.split_proposed", "order.split_approved",
               "order.buyer_payment", "order.partial", "order.delivered", "reserve.offered", "reserve.withdrawn",
-              "sample.sent", "sample.changes", "sample.extra_asked", "sample.extra_agreed", "order.next_round", "order.buyer_refund"}
+              "sample.sent", "sample.changes", "sample.extra_asked", "sample.extra_agreed", "order.next_round", "order.buyer_refund",
+              "material.listed", "material.bought", "buyer.reported", "buyer.answered"}
 FOR_EVERY_GROUP = {"quality.sample_set", "sample.approved", "order.cancelled", "order.ended"}
 
 
@@ -32,6 +34,10 @@ def _n(x: int) -> str:
 
 def _rs(paise: int) -> str:
     return "₹" + format_inr(int(paise))
+
+
+def _stuff(p: dict) -> str:
+    return materials.text(p["amount"], p["unit"], p["name"])
 
 
 def _names(xs: list[str]) -> str:
@@ -157,6 +163,21 @@ SENTENCES = {
     "quality.photo": lambda c, e, p: f"A photo of {c.name(p.get('actor'))}'s piece was added for checking.",
     "quality.decided": lambda c, e, p: (f"{c.name(c.checks.get(p['check']))}'s piece "
                                         + ("passed the check." if p["decision"] == "pass" else "was sent back for rework.")),
+    "quality.checked": lambda c, e, p: (f"{c.name(p['member'])}'s first piece " if p["kind"] == "first" else
+                                        f"{_n(p['pieces'])} of {c.name(p['member'])}'s pieces were looked at midway and ") + (
+        ("passed the check." if p["kind"] == "first" else "passed.") if p["decision"] == "pass" else
+        "was sent back for rework." if p["kind"] == "first" else f"{_n(p['faulty'])} went back for rework."),
+    "material.listed": lambda c, e, p: f"{p['name']} was put on the material list.",
+    "material.bought": lambda c, e, p: f"{_stuff(p)} was bought" + ("." if p["good"] == p["amount"] else f"; {_n(p['good'])} matched the sample."),
+    "material.sent": lambda c, e, p: f"{_stuff(p)} was sent to {c.group_name(p['group'])}.",
+    "material.received": lambda c, e, p: f"{c.group_name(p['group'])} received {_n(p['good'])} good of {_stuff(p)}.",
+    "material.faulty": lambda c, e, p: f"{c.group_name(p['group'])} found a fault in {_stuff(p)}.",
+    "material.returned": lambda c, e, p: f"{c.group_name(p['group'])} sent back {_stuff(p)}.",
+    "dispatch.checked": lambda c, e, p: f"The federation looked at {_n(p['looked_at'])} of {c.group_name(p['group'])}'s pieces: " + (
+        "good to send." if p["ok"] else f"{_n(sum(p['faulty'].values()))} had faults, so the batch went back."),
+    "dispatch.fixed": lambda c, e, p: f"{c.group_name(p['group'])} went through its pieces again.",
+    "buyer.reported": lambda c, e, p: f"The buyer reported a problem with {_n(p['pieces'])} {'piece' if p['pieces'] == 1 else 'pieces'}.",
+    "buyer.answered": lambda c, e, p: "The federation answered the buyer's report.",
     "delivery.handover": lambda c, e, p: (f"{c.name(p['member'])} handed in {_n(p['handed_in'])} pieces; "
                                           f"{_n(p['passed'])} passed."),
     "delivery.received": lambda c, e, p: (f"The buyer's receipt for {c.group_name(p['group'])}: "
@@ -179,7 +200,7 @@ SENTENCES = {
                                      + ("with the morning news." if p.get("flow") == "leader" else "on her call.")),
 }
 
-# Kinds that come in many at once: one line per group, from each member's latest entry.
+# Kinds that come in many at once: one line per group, from each member's latest entry. First pieces that passed are too.
 ROLLED_UP = {"member.responded", "checkin", "statement.heard", "payout.vote"}
 
 
@@ -187,6 +208,8 @@ def _rolled_up(c: _Ctx, kind: str, group: str, latest: dict[str, dict]) -> str:
     g, k = c.group_name(group), len(latest)
     if kind == "checkin":
         return f"In {g}, {_members(k)} reported {_n(sum(p['made'] for p in latest.values()))} pieces made."
+    if kind == "quality.checked":
+        return f"In {g}, the first pieces of {_members(k)} passed the check."
     if kind == "statement.heard":
         return f"In {g}, {_members(k)} heard their pay on a call."
     if kind == "payout.vote":
@@ -232,7 +255,8 @@ def today(s: Session, order: Order, day: date, group_id: str | None = None) -> l
             continue
         if group_id is not None and e.kind in ORDER_WIDE:
             continue
-        if e.kind in ROLLED_UP and group is not None and member is not None:
+        passed_first = e.kind == "quality.checked" and e.payload["kind"] == "first" and e.payload["decision"] == "pass"
+        if (e.kind in ROLLED_UP or passed_first) and group is not None and member is not None:
             rolled[(e.kind, group)][member] = e.payload
             rolled_at[(e.kind, group)] = e.ts
             continue

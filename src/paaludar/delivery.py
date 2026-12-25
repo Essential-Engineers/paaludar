@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import family, moves
+from . import family, inspection, moves
 from .core import delivery as core
 from .core.capacity import update_rate
 from .models import Absence, Assignment, CheckIn, Delivery, Group, GroupShare, Handover, Member, Order, OrderStatus
@@ -47,7 +47,8 @@ def _set_paid(handovers: dict[str, Handover], sent: int, accepted: int, tagged: 
     return paid
 
 
-def record_handover(s: Session, order: Order, member_id: str, handed_in: int, passed: int, leader: str) -> Handover:
+def record_handover(s: Session, order: Order, member_id: str, handed_in: int, passed: int, leader: str,
+                    material_faults: int = 0) -> Handover:
     """The leader counts and checks one member's pieces. A re-count replaces the row (the log keeps
     both) and, if the buyer's receipt is already in, re-works the paid pieces. Locked once closed."""
     lock_order(s, order)
@@ -62,6 +63,8 @@ def record_handover(s: Session, order: Order, member_id: str, handed_in: int, pa
         raise WorkflowError("member has no accepted pieces in this order")
     if not 0 <= passed <= handed_in:
         raise WorkflowError("passed must be between 0 and handed in")
+    if not 0 <= material_faults <= handed_in - passed:
+        raise WorkflowError("pieces spoiled by faulty material must be among the ones that did not pass")
     a = moves.assignment(s, order, member_id)
     if handed_in > a.accepted:
         raise WorkflowError(f"she agreed to {a.accepted} pieces, so she can't hand in {handed_in}")
@@ -69,15 +72,17 @@ def record_handover(s: Session, order: Order, member_id: str, handed_in: int, pa
     if d is not None and d.closed_by:
         raise WorkflowError("group's delivery is closed")
     h = s.scalars(select(Handover).where(Handover.order_id == order.id, Handover.member_id == member_id)).first()
+    if h is None and (why := inspection.keeps_back(s, order, member_id, handed_in)):
+        raise WorkflowError(why)
     for t in moves.open_moves(s, order.id, member_id) + moves.open_moves(s, order.id, giver=member_id):
         moves.lapse(s, t, "handed in", leader)
     moves.settle_extra(a)
     previous = None if h is None else {"handed_in": h.handed_in, "passed": h.passed}
     if h is None:
-        h = Handover(order_id=order.id, member_id=member_id, handed_in=handed_in, passed=passed, recorded_by=leader)
+        h = Handover(order_id=order.id, member_id=member_id, handed_in=handed_in, passed=passed, material_faults=material_faults, recorded_by=leader)
         s.add(h)
     else:
-        h.handed_in, h.passed, h.recorded_by = handed_in, passed, leader
+        h.handed_in, h.passed, h.material_faults, h.recorded_by = handed_in, passed, material_faults, leader
     paid = None
     if d is not None:
         s.flush()
@@ -85,7 +90,7 @@ def record_handover(s: Session, order: Order, member_id: str, handed_in: int, pa
     record(s, "delivery.handover", leader, {
         "order": order.id, "member": member_id, "handed_in": handed_in, "passed": passed,
         "checked_in": _made(s, order.id, member_id), "replaces": previous, "paid": paid,
-    })
+    } | ({"material_faults": material_faults} if material_faults else {}))
     s.flush()
     return h
 
@@ -110,6 +115,9 @@ def record_delivery(s: Session, order: Order, group_id: str, day: date, sent: in
     d = _delivery(s, order, group_id)
     if d is not None and d.closed_by:
         raise WorkflowError("group's delivery is closed")
+    if d is None and (state := inspection.dispatch(s, order, group_id)) != "ok":
+        raise WorkflowError("check some of the group's pieces before they are sent" if state == "check"
+                            else "the leader is still going through the pieces you sent back")
     other = sum(x.accepted for x in s.scalars(select(Delivery).where(Delivery.order_id == order.id,
                                                                        Delivery.group_id != group_id)))
     if other + accepted > order.quantity:
@@ -173,7 +181,8 @@ def close_delivery(s: Session, order: Order, group_id: str, actor: str) -> list[
     group = s.get(Group, group_id)
     before = group.pass_rate_bp
     observed = core.group_pass_bp(sum(h.handed_in for h in handovers.values()),
-                                  sum(h.passed for h in handovers.values()), d.sent, d.accepted)
+                                  sum(h.passed for h in handovers.values()), d.sent, d.accepted,
+                                  sum(h.material_faults for h in handovers.values()))
     if observed is not None:
         group.pass_rate_bp = update_rate(group.pass_rate_bp, observed)
     group.delivered_orders += 1
