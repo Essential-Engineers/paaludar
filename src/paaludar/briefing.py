@@ -40,6 +40,42 @@ def sheet_of(req: BuyerRequest) -> dict:
     return next(o.sheet for o in reversed(req.offers) if o.agreed_at)
 
 
+def buyers_request(s: Session, order: Order) -> BuyerRequest | None:
+    """The request behind the order, or behind the order this is a later round of."""
+    return request_of(s, s.get(Order, order.parent_id) if order.parent_id else order)
+
+
+def allowed(s: Session, order: Order) -> int:
+    """How many samples may be sent: the number in the terms, and any more the buyer has agreed to."""
+    return sheet_of(request_of(s, order)).get("sample_rounds", 2) + order.extra_rounds
+
+
+def ask_extra(s: Session, order: Order, text: str, actor: str) -> None:
+    """The samples in the terms are used up. The buyer must agree before another is sent."""
+    from .services import lock_order
+
+    lock_order(s, order)
+    past = rounds(s, order) if request_of(s, order) is not None else []
+    if order.status != OrderStatus.SPLIT_APPROVED or not past or past[-1].approved is not False:
+        raise _err("another sample is offered after the buyer has asked for changes")
+    if len(past) < allowed(s, order):
+        raise _err("the terms still allow another sample; send it")
+    if order.extra_ask:
+        raise _err("the buyer has not answered yet")
+    order.extra_ask = _text(text, "what the buyer should know, such as who pays for it")
+    _record(s, "sample.extra_asked", actor, {"order": order.id, "after": len(past)})
+
+
+def agree_extra(s: Session, order: Order) -> None:
+    from .services import lock_order
+
+    lock_order(s, order)
+    if order.status != OrderStatus.SPLIT_APPROVED or not order.extra_ask:
+        raise _err("no extra sample is waiting for your answer")
+    order.extra_ask, order.extra_rounds = None, order.extra_rounds + 1
+    _record(s, "sample.extra_agreed", "buyer", {"order": order.id})
+
+
 def rounds(s: Session, order: Order) -> list[SampleRound]:
     return list(s.scalars(select(SampleRound).where(SampleRound.order_id == order.id).order_by(SampleRound.round)))
 
@@ -80,6 +116,8 @@ def send_sample(s: Session, order: Order, photo: str, by_hand: bool, note: str |
         raise _err("the buyer has not answered about the last sample")
     if past and past[-1].approved:
         raise _err("the buyer has already approved a sample")
+    if len(past) >= (most := allowed(s, order)):
+        raise _err(f"the terms allow {most} samples and they are used up; ask the buyer to agree to another first")
     r = SampleRound(order_id=order.id, round=len(past) + 1, photo=photo, by_hand=by_hand,
                     note=_text(note, "the note") if note and note.strip() else None, sent_by=actor)
     s.add(r)
@@ -99,6 +137,8 @@ def answer_sample(s: Session, order: Order, round_: int, ok: bool, change: str |
         raise _err("a newer sample has been sent; reload the page")
     if r.approved is not None:
         raise _err("you have already answered about this sample")
+    if order.cancelled_at is not None:
+        raise _err("the order has been cancelled")
     r.approved, r.answered_at = ok, datetime.now(UTC)
     if ok:
         order.sample_photo = r.photo  # what every leader's photo check compares with
@@ -109,6 +149,8 @@ def answer_sample(s: Session, order: Order, round_: int, ok: bool, change: str |
 
 
 def send_copy(s: Session, order: Order, group_id: str, actor: str) -> GroupBrief:
+    if order.cancelled_at is not None:
+        raise _err("the order has been cancelled")
     if approved(s, order) is None:
         raise _err("copies are made only after the buyer approves the sample")
     if not any(gs.group_id == group_id and gs.proposed for gs in order.shares):
@@ -175,11 +217,17 @@ def view(s: Session, order: Order, group_id: str | None = None) -> dict:
     """The order sheet and samples, for the federation (every group) or one leader (hers). An order the
     federation typed in has the details it was saved with, and no steps to wait for."""
     req = request_of(s, order)
+    if req is None and order.parent_id and (first := buyers_request(s, order)) is not None:
+        # A later round: the same sheet for fewer pieces and a new date. The sample is approved already.
+        keep = ("details", "must", "reject")
+        sheet = {k: v for k, v in sheet_of(first).items() if k in keep}
+        return {"request": None, "sheet": {"product": order.product, "quantity": order.quantity, "due": order.due.isoformat()} | sheet,
+                "sample_by": None, "photos": len(first.photos or []), "groups": [], "rounds": [], "allowed": 0, "extra_ask": None}
     if req is None:
         details = {k: ", ".join(map(str, v)) if isinstance(v, list) else str(v) for k, v in (order.spec or {}).items()}
         return {"request": None, "sheet": {"product": order.product, "quantity": order.quantity, "due": order.due.isoformat(),
                                            "details": details, "must": [], "reject": []},
-                "sample_by": None, "photos": 0, "groups": [], "rounds": []}
+                "sample_by": None, "photos": 0, "groups": [], "rounds": [], "allowed": 0, "extra_ask": None}
     briefs = {b.group_id: b for b in s.scalars(select(GroupBrief).where(GroupBrief.order_id == order.id))}
     groups = []
     for gs in order.shares:
@@ -192,6 +240,7 @@ def view(s: Session, order: Order, group_id: str | None = None) -> dict:
     if group_id is not None:  # what the buyer pays is between them and the federation
         sheet = {k: v for k, v in sheet.items() if k in ("product", "quantity", "due", "details", "must", "reject")}
     return {"request": req.id, "sheet": sheet, "sample_by": req.sample, "photos": len(req.photos or []), "groups": groups,
+            "allowed": allowed(s, order), "extra_ask": order.extra_ask,
             "rounds": [{"round": r.round, "by_hand": r.by_hand, "note": r.note, "sent_at": r.sent_at,
                         "approved": r.approved, "answer": r.answer} for r in rounds(s, order)]}
 

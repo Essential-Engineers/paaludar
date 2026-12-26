@@ -11,7 +11,7 @@ from . import alerts, disbursements, payouts, production, services
 from .core import pin
 from .core.payout import Vote
 from .ivr import dialog
-from .ivr.scripts import MONTHS, product_name
+from .ivr.scripts import FEDERATION, MONTHS, product_name
 from .models import (Assignment, AssignmentStatus, Call, Member, Order, PayoutLine, PayoutStatus, Transfer,
                      TransferStatus)
 
@@ -54,7 +54,7 @@ def _context(s: Session, flow: str, member: Member, order: Order, day: date, ref
         if payouts.pin_locked(member):
             raise services.WorkflowError("PIN is locked; her leader must reset it")
         by = s.get(Member, member.pending_by)
-        ctx |= {"by": by.name if by else member.pending_by, "method": d.method} | _spoken(d)
+        ctx |= {"by": by.name if by else FEDERATION.get(lang, FEDERATION["en"]), "method": d.method} | _spoken(d)
     elif flow == "leader":
         group = alerts.leader_of(s, member.id)
         if group is None:
@@ -120,7 +120,7 @@ def _apply(s: Session, call: Call, kind: str, data: dict) -> None:
         start = call.day + timedelta(days=1)
         production.record_absence(s, order, call.member_id, start, data["days"], data["reason"])
     elif kind == "accept":
-        services.respond(s, s.get(Assignment, call.ref_id), data["accept"])
+        services.respond(s, s.get(Assignment, call.ref_id), data["accept"], call.day)
     elif kind == "transfer":
         production.respond_transfer(s, s.get(Transfer, call.ref_id), data["accept"], call.day)
     elif kind == "pin.failed":

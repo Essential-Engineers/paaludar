@@ -25,7 +25,7 @@ from .models import (
     Payout,
 )
 from .payers import Payer
-from .services import WorkflowError, record
+from .services import WorkflowError, going, record
 
 OPEN = (OrderStatus.SPLIT_APPROVED, OrderStatus.IN_PRODUCTION)
 
@@ -58,6 +58,7 @@ def offer(s: Session, o: Order, group_id: str, amount: int, actor: str) -> Advan
         raise WorkflowError("only the order's federation can offer an advance")
     if o.status not in OPEN:
         raise WorkflowError(f"order is {o.status}; an advance is for starting work")
+    going(o)
     if _delivered(s, o, group_id):
         raise WorkflowError("the group has delivered; an advance is for starting work")
     limit = cap(s, o, group_id)
@@ -87,6 +88,7 @@ def respond(s: Session, o: Order, group_id: str, accept: bool, leader: str, paye
         raise WorkflowError("no advance is waiting for an answer")
     if _delivered(s, o, group_id):
         raise WorkflowError("the group has delivered; the offer has lapsed")
+    going(o)
     a.status, a.answered_by = (AdvanceStatus.ACCEPTED if accept else AdvanceStatus.DECLINED), leader
     record(s, "advance.accepted" if accept else "advance.declined", leader,
            {"order": o.id, "group": group_id, "amount": a.amount})
@@ -131,7 +133,7 @@ def view(s: Session, o: Order, group_id: str) -> dict:
     a = get(s, o, group_id)
     p = s.scalars(select(Payout).where(Payout.order_id == o.id, Payout.group_id == group_id)).first()
     out = {"cap": cap(s, o, group_id), "cap_inr": format_inr(cap(s, o, group_id)), "can_offer": False}
-    out["can_offer"] = o.status in OPEN and not _delivered(s, o, group_id) and out["cap"] > 0 and (
+    out["can_offer"] = o.status in OPEN and o.cancelled_at is None and not _delivered(s, o, group_id) and out["cap"] > 0 and (
         a is None or a.status == AdvanceStatus.DECLINED)
     if a is None:
         return out | {"advance": None}

@@ -248,7 +248,7 @@ def _accept(call, digits, speech) -> Turn:
             return _accept(call, digits, speech)
         if k == "1":
             n = call["data"]["n"]
-            return _finish(call, "accept_saved", ("accept", {"accept": n}), n=n)
+            return _finish(call, "accept_saved" if n else "accept_none", ("accept", {"accept": n}), n=n)
         if k == "2":
             return _ask(call, "fewer", "fewer_reask", hint="hint_number")
         return _retry(call)

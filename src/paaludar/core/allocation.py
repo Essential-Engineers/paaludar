@@ -32,6 +32,16 @@ def capped_split(total: int, capacity: dict[str, int]) -> tuple[dict[str, int], 
     return shares, max(left, 0)
 
 
+def split_among_few(total: int, capacity: dict[str, int], each: int = 10) -> dict[str, int]:
+    """capped_split, asking as few people as fit: about one for every `each` pieces, most room first.
+    A handful of pieces spread over a whole group is many calls, and rounding up for rejects wastes work."""
+    ask = sorted((k for k, c in capacity.items() if c > 0), key=lambda k: (-capacity[k], k))
+    n = -(-total // each)
+    while n < len(ask) and sum(capacity[k] for k in ask[:n]) < total:
+        n += 1
+    return capped_split(total, {k: capacity[k] for k in ask[:n]})[0]
+
+
 @dataclass(frozen=True)
 class GroupInput:
     group_id: str

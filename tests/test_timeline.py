@@ -5,6 +5,7 @@ from datetime import datetime
 
 import pytest
 
+from paaludar import timeline
 from paaludar.core.money import rupees
 from paaludar.core.schedule import IST
 from paaludar.seed import seed
@@ -85,3 +86,9 @@ def test_no_payload_leaves_the_server(oid):
 def test_another_day_is_empty(oid):
     day = TODAY.replace(year=TODAY.year - 1)
     assert signin(OB).get("/dashboard/federation/today", params={"order_id": oid, "day": day}).json() == []
+
+
+def test_only_groups_with_pieces_are_counted():
+    say = timeline.SENTENCES["order.split_proposed"]
+    assert say(None, None, {"shares": {"a": 5, "b": 0}}) == "Paaludar split the order across 1 group."
+    assert say(None, None, {"shares": {"a": 5, "b": 2}}) == "Paaludar split the order across 2 groups."

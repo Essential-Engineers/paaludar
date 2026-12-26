@@ -184,7 +184,8 @@ def test_the_form_refuses_what_it_should(web):
         assert web.post("/request/send", json=form(**x)).status_code == 422, x
     # a bot is told all is well, and nothing is kept
     assert web.post("/request/send", json=form(website="http://x")).json() == {"ok": True}
-    assert web.post("/request/send", json=form(seconds=1)).json() == {"ok": True}
+    # a person who was very quick is told, not dropped
+    assert "Send again" in web.post("/request/send", json=form(seconds=1)).json()["detail"]
     signin(ADMIN).post("/requests-form", json={"on": False}).raise_for_status()
     assert web.post("/request/send", json=form()).status_code == 409
     left = signin(OB).get("/requests").json()

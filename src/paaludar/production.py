@@ -8,11 +8,12 @@ from typing import Protocol
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import fulfilment, workload
+from . import fulfilment, moves, workload
 from .core import progress
 from .models import (
     Absence,
     Assignment,
+    AssignmentStatus,
     CheckIn,
     Handover,
     Member,
@@ -23,7 +24,7 @@ from .models import (
     Transfer,
     TransferStatus,
 )
-from .services import PACKING_DAYS, WorkflowError, lock_order, member_owed, member_rate, record
+from .services import PACKING_DAYS, WorkflowError, going, lock_order, member_owed, member_rate, record
 
 
 def last_work_day(order: Order) -> date:
@@ -49,13 +50,17 @@ def _made(s: Session, order_id: int, member_id: str, before: date | None = None)
 def record_checkin(s: Session, order: Order, member_id: str, day: date, made: int, channel: str = "ivr") -> CheckIn:
     if order.status != OrderStatus.IN_PRODUCTION:
         raise WorkflowError(f"order is {order.status}")
+    going(order)
     if made < 0:
         raise WorkflowError("count cannot be negative")
     if not order.started_on <= day <= last_work_day(order):
         raise WorkflowError("day is outside the production window")
-    _assignment(s, order.id, member_id)
+    a = _assignment(s, order.id, member_id)
     row = s.scalars(select(CheckIn).where(CheckIn.order_id == order.id, CheckIn.member_id == member_id, CheckIn.day == day)).first()
     previous = None if row is None else row.made
+    left = a.accepted - (_made(s, order.id, member_id) - (previous or 0))
+    if made > left:
+        raise WorkflowError(f"she has only {left} of her {a.accepted} pieces left to make")
     if row is None:
         row = CheckIn(order_id=order.id, member_id=member_id, day=day, made=made, channel=channel)
         s.add(row)
@@ -146,6 +151,7 @@ def propose_moves(s: Session, order: Order, today: date) -> list[Transfer]:
     lock_order(s, order)
     if order.status != OrderStatus.IN_PRODUCTION:
         raise WorkflowError(f"order is {order.status}")
+    going(order)
     reserved = {t.to_member for t in fulfilment.pending(s, order.id)}
     for t in s.scalars(select(Transfer).where(Transfer.order_id == order.id, Transfer.from_member.is_not(None),
                                               Transfer.status == TransferStatus.PROPOSED)):
@@ -183,8 +189,11 @@ def respond_transfer(s: Session, t: Transfer, accept: bool, day: date | None = N
         t.status = TransferStatus.DECLINED
         record(s, "transfer.declined", t.to_member, {"order": t.order_id, "transfer": t.id})
         return t
-    giver = _assignment(s, t.order_id, t.from_member)
-    taker = _assignment(s, t.order_id, t.to_member)
+    if gone := next((why for m, why in ((t.to_member, "she has handed in"), (t.from_member, "the giver has handed in"))
+                     if moves.handed_in(s, order, m)), None):
+        moves.lapse(s, t, gone)
+        return t
+    giver = moves.assignment(s, order, t.from_member)
     movable = giver.accepted - _made(s, t.order_id, t.from_member)
     pieces = min(t.pieces, max(movable, 0))
     if pieces == 0:
@@ -192,7 +201,16 @@ def respond_transfer(s: Session, t: Transfer, accept: bool, day: date | None = N
         record(s, "transfer.lapsed", "system", {"order": t.order_id, "transfer": t.id, "reason": "nothing left to move"})
         return t
     giver.accepted -= pieces
-    taker.accepted += pieces
+    giver.proposed = giver.accepted
+    taker = moves.assignment(s, order, t.to_member)
+    if taker is None:
+        taker = Assignment(order_id=order.id, member_id=t.to_member, capacity=pieces, proposed=0, accepted=0)
+        s.add(taker)
+    taker.accepted = (taker.accepted or 0) + pieces
+    # An open question about still more pieces stays open, on top of these.
+    more = taker.status == AssignmentStatus.PROPOSED and taker.id is not None and taker.proposed + pieces > taker.accepted
+    taker.proposed = taker.proposed + pieces if more else taker.accepted
+    taker.status = AssignmentStatus.PROPOSED if more else AssignmentStatus.ACCEPTED
     t.pieces = pieces
     t.status = TransferStatus.ACCEPTED
     record(s, "transfer.accepted", t.to_member, {"order": t.order_id, "transfer": t.id, "from": t.from_member,
@@ -216,7 +234,7 @@ class ManualChecker:
     name = "manual"
 
     def compare(self, sample: Path, photo: Path, spec: dict) -> list[dict]:
-        return [{"area": "all", "detail": "No vision model configured. Leader to compare with the sample."}]
+        return [{"area": "all", "detail": "Compare it with the sample yourself: no computer check is set up."}]
 
 
 def set_sample(s: Session, order: Order, path: str, actor: str) -> None:

@@ -137,9 +137,7 @@ def test_a_good_draft_is_used_and_a_bad_one_falls_back(c, monkeypatch):
     with SessionLocal() as s:
         from paaludar.models import Order
         o = s.get(Order, c.oid)
-        good = bu.draft(s, o, DAY, "en", Fake("As of {as_of}, {made} of {quantity} are made; we expect to deliver by {due}."
-                                              if "short" not in bu.facts(s, o, DAY) else
-                                              "As of {as_of}, {made} of {quantity} are made; {short} may miss {due}."))
+        good = bu.draft(s, o, DAY, "en", Fake("As of {as_of}, {made} of {quantity} are made; there is time to make the rest by {due}."))
         assert good["writer"] == "lyzr:gpt-4o-mini" and "As of 25 November 2026, 40 of 4,000" in good["message"]
         bad = bu.draft(s, o, DAY, "hi", Fake("{made} of {quantity}, 3 groups working, due {due} ({as_of})."))
         assert bad["writer"] == "template" and bad["language"] == "en" and "numbers itself" in bad["notes"][-1]

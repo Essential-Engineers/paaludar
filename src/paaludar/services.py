@@ -143,7 +143,8 @@ def propose_group_split(s: Session, order: Order, today: date | None = None) -> 
     busy = workload.busy(s, order.federation_id, today, besides=order.id)
     inputs = [allocation.GroupInput(g.id, group_cap(g, days, order.trade, busy), g.delivered_orders < NEW_GROUP_ORDERS)
               for g in groups]
-    split = allocation.split_order(order.quantity, inputs)
+    # A later round makes only what is still missing: a reserve there would leave a few pieces over every time.
+    split = allocation.split_order(order.quantity, inputs, **({"reserve_bp": 0} if order.parent_id else {}))
     split.notes += [f"{g.name} left out: no active member does {trades.label(order.trade).lower()}" for g in left_out]
     split.notes += [f"{g.name} is also working on order {', '.join(map(str, sorted(busy.orders[g.id])))}: that work is counted first"
                     for g in groups if g.id in busy.orders]
@@ -186,6 +187,7 @@ def approve_group_split(s: Session, order: Order, approver: str) -> None:
 def propose_member_split(s: Session, order: Order, group_id: str, leader: str, today: date | None = None) -> dict[str, int]:
     if order.status not in (OrderStatus.SPLIT_APPROVED, OrderStatus.IN_PRODUCTION):
         raise WorkflowError("group split is not approved yet")
+    going(order)
     share = next((gs for gs in order.shares if gs.group_id == group_id), None)
     if share is None or not share.proposed:
         raise WorkflowError("group has no share in this order")
@@ -243,24 +245,69 @@ def adjust_member_split(s: Session, order: Order, group_id: str, leader: str, nu
     return sorted(m for m, n in numbers.items() if n > rows[m].capacity)
 
 
-def respond(s: Session, a: Assignment, accept: int) -> dict[str, int]:
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+def going(order: Order) -> None:
+    """Refuse new work on an order that has been cancelled."""
+    if order.cancelled_at is not None:
+        raise WorkflowError("the order is cancelled; only finished pieces are handed in now")
+
+
+def unanswered(a: Assignment) -> bool:
+    """She has never said a number. Someone asked for more on top of a yes is not unanswered."""
+    return a.status == AssignmentStatus.PROPOSED and a.accepted is None
+
+
+def _can_take(s: Session, order: Order, p: Assignment, day: date | None) -> int:
+    """The most pieces this member could have in her name now. Never someone who has handed in, said no,
+    reported days off, gave some of hers to others, or whose number is waiting on another offer. `day` None: no check against the calendar."""
+    from . import moves
+    from .production import _made
+
+    has = p.accepted if p.accepted is not None else p.proposed
+    if (p.status == AssignmentStatus.DECLINED or moves.handed_in(s, order, p.member_id)
+            or moves.open_moves(s, order.id, p.member_id) or moves.open_moves(s, order.id, giver=p.member_id)
+            or moves.gave_away(s, order, p.member_id)):
+        return has
+    if day is None:
+        return p.capacity
+    m = s.get(Member, p.member_id)
+    if moves.away(s, order, p.member_id, day) or m.status != "active":
+        return has
+    busy = workload.busy(s, order.federation_id, day, besides=order.id)
+    return min(p.capacity, _made(s, order.id, p.member_id) + member_room(m, days_free(order, day), busy))
+
+
+def respond(s: Session, a: Assignment, accept: int, day: date | None = None, via: str | None = None) -> dict[str, int]:
     """Member accepts her number, or a smaller one. The difference is offered to members with
-    spare capacity; their assignments go back to PROPOSED until they accept."""
+    spare capacity; their assignments go back to PROPOSED until they accept. `via`: who entered it,
+    when she told someone in person."""
+    from . import moves
+    from .production import _made
+
+    order, group_id = s.get(Order, a.order_id), s.get(Member, a.member_id).group_id
+    lock_order(s, order)
+    s.refresh(a)
     if a.status != AssignmentStatus.PROPOSED:
         raise WorkflowError(f"assignment is {a.status}")
     if not 0 <= accept <= a.proposed:
         raise WorkflowError(f"can accept 0 to {a.proposed}")
+    going(order)
+    if moves.delivered(s, order, group_id):
+        raise WorkflowError("the group has delivered; its numbers are final")
+    accept = max(accept, _made(s, order.id, a.member_id))  # asked for more, she can't give up what she has made
     a.accepted = accept
     a.status = AssignmentStatus.ACCEPTED if accept else AssignmentStatus.DECLINED
     offers: dict[str, int] = {}
     if accept < a.proposed:
-        group_id = s.get(Member, a.member_id).group_id
         peers = s.scalars(
             select(Assignment).join(Member).where(Assignment.order_id == a.order_id, Member.group_id == group_id)
         ).all()
         shares = {p.member_id: (p.accepted if p.accepted is not None else p.proposed) for p in peers}
         shares[a.member_id] = a.proposed
-        caps = {p.member_id: p.capacity for p in peers}
+        caps = {p.member_id: _can_take(s, order, p, day) for p in peers}
         _, offers, unplaced = allocation.rebalance(shares, caps, a.member_id, accept)
         a.capacity = accept  # she said this is what she can do; don't offer pieces back to her
         for p in peers:
@@ -268,7 +315,8 @@ def respond(s: Session, a: Assignment, accept: int) -> dict[str, int]:
                 p.proposed = shares[p.member_id] + offers[p.member_id]
                 p.status = AssignmentStatus.PROPOSED
         record(s, "member.offers", "system", {"order": a.order_id, "from": a.member_id, "offers": offers, "unplaced": unplaced})
-    record(s, "member.responded", a.member_id, {"order": a.order_id, "proposed": a.proposed, "accepted": accept})
+    record(s, "member.responded", a.member_id, {"order": a.order_id, "proposed": a.proposed, "accepted": accept}
+           | ({"entered_by": via} if via else {}))
     return offers
 
 

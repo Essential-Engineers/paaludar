@@ -27,6 +27,7 @@ export interface OrderSummary {
   quantity: number;
   due: string;
   status: string;
+  round: number; // 1, or 2 and up for a later round of the same buyer's order
   groups: string[];
 }
 
@@ -48,6 +49,23 @@ export interface Order {
   value: number; // paise
   days_left: number | null; // working days
   price_inr: string;
+  round: number;
+  cancelled: boolean;
+}
+
+/** The buyer's money over every round, in paise (family.money). */
+export interface Money { for_accepted: number; deducted: number; kept: number; paid: number; balance: number; owed_back: number }
+
+/** An order among its rounds, and how it was cancelled (family.view). */
+export interface Family {
+  round: number;
+  of: number;
+  rounds: { id: number; quantity: number; due: string; status: string }[];
+  missing: number;
+  can_open: boolean;
+  can_cancel: boolean;
+  cancelled: { at: string; by: "buyer" | "federation"; reason: string; kept: number; settled: boolean } | null;
+  money: Money;
 }
 
 export interface Stage {
@@ -57,6 +75,7 @@ export interface Stage {
   asked?: number;
   answered?: number;
   handovers_missing?: string[];
+  lost_inr?: string;
 }
 
 export interface Vote {
@@ -112,7 +131,7 @@ export interface FedGroup {
     group_fund_inr: string;
     members: number;
     paid_members: number;
-    failed: { line: number; member: string; name?: string; reason: string }[];
+    failed: { line: number; member: string; name?: string; reason: string; proposed?: string | null }[];
     fund_payment: { status: string; reason?: string } | null;
     vote: Vote;
     short_inr: string | null;
@@ -145,7 +164,8 @@ export interface FederationView {
   stage: { stage: string; step: string } | null;
   quote: Quote | null;
   split: { unplaced: number; reserve: number; days: number; notes: string[]; left_out: { id: string; name: string }[] } | null;
-  buyer: { paid: number; paid_inr: string; payments: { amount_inr: string; ref: string; day: string }[] };
+  family: Family;
+  buyer: Money & { paid_inr: string; payments: { amount_inr: string; ref: string; day: string; refund: boolean }[] };
   calls_tonight: Record<string, number>;
   unreached: { member: string; flow: string }[];
   leaders_unreached: { member: string; group: string }[];
@@ -163,7 +183,14 @@ export interface Statement {
   payment: { status: string; to: string; reason?: string | null } | null;
 }
 
-export interface Call { flow: string; ref: number | null; pieces?: number }
+export interface Call { flow: string; ref: number | null; pieces?: number; giver?: string | null }
+
+/** What can be moved off a member, and who could be asked (moves.options). */
+export interface MoveOptions {
+  member: string; name: string; left: number;
+  offers: { id: number; to: string; name: string; pieces: number }[];
+  people: { id: string; name: string; has: number; room: number; declined: boolean; suggest: number }[];
+}
 
 export interface LeaderMember {
   id: string;
@@ -200,6 +227,7 @@ export interface LeaderView {
   order: Order;
   day: string;
   group: { id: string; name: string; village: string; leader: string; leader_name: string | null; share: number };
+  uncovered: number; // good pieces of the share that no member has
   members: LeaderMember[];
   photos: { id: number; member: string; name: string | null; flags: { area?: string; detail: string }[] }[];
   payout: {
@@ -252,6 +280,8 @@ export interface Brief {
   sheet: Sheet;
   sample_by: string | null;
   photos: number;
+  allowed: number; // samples the buyer has agreed to
+  extra_ask: string | null; // one more has been asked for; the buyer hasn't answered
   rounds: { round: number; by_hand: boolean; note: string | null; sent_at: string; approved: boolean | null; answer: string | null }[];
   groups: { id: string; name: string; holds: string | null; sent_at: string | null; received_at: string | null; understood_at: string | null;
     question: string | null; answer: string | null }[];

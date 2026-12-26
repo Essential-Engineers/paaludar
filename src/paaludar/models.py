@@ -76,6 +76,7 @@ class OrderStatus(StrEnum):
     PARTIAL = "partial"  # all groups closed, but the buyer accepted fewer than ordered
     DELIVERED = "delivered"
     PAID = "paid"
+    CANCELLED = "cancelled"  # ended early (family.py); finished pieces have been received and closed
 
 
 class Order(Base):
@@ -95,6 +96,14 @@ class Order(Base):
     reserve: Mapped[int] = mapped_column(default=0)
     started_on: Mapped[date | None] = mapped_column(Date)
     sample_photo: Mapped[str | None]  # buyer-approved sample, the quality reference
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), index=True)  # the buyer's order this is a later round of
+    # Cancelled: set at once; the status follows when finished pieces have been received and closed.
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_by: Mapped[str | None]  # buyer | federation: whose wish it was
+    cancel_reason: Mapped[str | None]  # as the buyer reads it
+    cancel_kept: Mapped[int | None] = mapped_column(BigInteger)  # paise already spent that the terms let the federation keep
+    extra_rounds: Mapped[int] = mapped_column(default=0, server_default=text("0"))  # samples the buyer agreed to beyond the terms
+    extra_ask: Mapped[str | None]  # the federation asks for one more; waiting for the buyer
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     shares: Mapped[list["GroupShare"]] = relationship(back_populates="order", order_by="GroupShare.group_id")
 
@@ -326,7 +335,8 @@ class PayoutLine(Base):
 
 
 class BuyerPayment(Base):
-    """Money the buyer paid the federation for an order. A payout is released only against it."""
+    """Money the buyer paid the federation for an order. A payout is released only against it. A negative
+    amount is a refund the federation paid back (family.refund)."""
 
     __tablename__ = "buyer_payments"
     __table_args__ = (UniqueConstraint("order_id", "ref"),)  # the same bank reference twice is one payment

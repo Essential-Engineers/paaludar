@@ -8,6 +8,7 @@ export interface AskOpts {
   sub?: ReactNode;
   fields?: ReactNode;
   submit: string;
+  dismiss?: string; // "Cancel" unless given
   busy?: string;
   done?: string;
   wide?: boolean;
@@ -116,7 +117,7 @@ function AskDialog({ o, ui }: { o: AskOpts; ui: Ui }) {
       <form className={`dlg-form${o.wide ? " grid" : ""}`} onSubmit={submit}>
         {o.fields}
         <div className="dlg-row">
-          <button className="btn quiet" type="button" onClick={ui.close}>Cancel</button>
+          <button className="btn quiet" type="button" onClick={ui.close}>{o.dismiss ?? "Cancel"}</button>
           <button className="btn ink" disabled={busy}>{busy && o.busy ? o.busy : o.submit}</button>
         </div>
       </form>

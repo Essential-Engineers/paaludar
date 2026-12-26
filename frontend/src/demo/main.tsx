@@ -12,7 +12,7 @@ interface DemoUser { id: number; name: string; role: string }
 
 const ROLE: Record<string, string> = { admin: "Platform admin", office_bearer: "Office bearer", leader: "Group leader", viewer: "Viewer, read only" };
 const LANG: Record<string, string> = { kn: "Kannada", hi: "Hindi", en: "English" };
-const FLOW: Record<string, string> = { offer: "Extra work from the reserve", accept: "Her number for this order", checkin: "Tonight's count",
+const FLOW: Record<string, string> = { offer: "Extra work", accept: "Her number for this order", checkin: "Tonight's count",
   statement: "Her statement and vote", account: "Confirm her new account" };
 const PLAY: Record<string, string> = { offer: "Play her offer", accept: "Play her call", checkin: "Play tonight's call", statement: "Play her vote call", account: "Play her account call" };
 const CALL_STATUS: Record<string, string> = { dialled: "Ringing her phone", ringing: "Ringing her phone", "in-progress": "On the call", completed: "Call ended",
@@ -91,7 +91,7 @@ function CallButtons({ member, orderId, day, ringReal, reload }: CallButtonsProp
   return <>
     {member.calls.map((c) => (
       <button key={c.flow} className="btn ink" type="button" onClick={() => { setScreen(!ringReal); setPlaying(c); }}>
-        {ringReal ? "Ring her phone" : PLAY[c.flow]}<span style={{ fontWeight: 400, marginLeft: 8, opacity: 0.85 }}>{FLOW[c.flow]}</span>
+        {ringReal ? "Ring her phone" : PLAY[c.flow]}<span style={{ fontWeight: 400, marginLeft: 8, opacity: 0.85 }}>{c.giver ? `${c.giver}'s pieces` : FLOW[c.flow]}</span>
       </button>
     ))}
     {playing && (screen
