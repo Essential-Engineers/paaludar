@@ -173,7 +173,7 @@ READ_FED = roles(A, OB, V)
 
 POLICY: dict[str, Rule] = {
     # page, sign-in, health, phone company
-    "dashboard_redirect": PUBLIC, "dashboard_page": PUBLIC, "dashboard_asset": PUBLIC, "landing_page": PUBLIC, "healthz": PUBLIC, "login": PUBLIC, "exotel_status": PUBLIC, "exotel_stream": PUBLIC,
+    "dashboard_redirect": PUBLIC, "dashboard_page": PUBLIC, "dashboard_asset": PUBLIC, "font": PUBLIC, "landing_page": PUBLIC, "healthz": PUBLIC, "login": PUBLIC, "exotel_status": PUBLIC, "exotel_stream": PUBLIC,
     "demo_users": Rule(public=True, demo=True), "demo_login": Rule(public=True, demo=True),
     "me": roles(A, OB, L, V, before_password_change=True), "logout": roles(A, OB, L, V, before_password_change=True),
     "change_password": roles(A, OB, L, V, before_password_change=True),

@@ -18,12 +18,12 @@ const PLAY: Record<string, string> = { offer: "Play her offer", accept: "Play he
 const CALL_STATUS: Record<string, string> = { dialled: "Ringing her phone", ringing: "Ringing her phone", "in-progress": "On the call", completed: "Call ended",
   busy: "Her phone was busy", "no-answer": "She didn't pick up", failed: "The call didn't go through", canceled: "Call ended" };
 
-const bar: CSSProperties = { background: "#17171c", color: "#ffffff", fontSize: 15, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 16px", padding: "6px 16px" };
-const control: CSSProperties = { font: "inherit", minHeight: 40, padding: "4px 10px", borderRadius: 10, border: "2px solid #ffffff", backgroundColor: "#17171c", color: "#ffffff", colorScheme: "dark" };
+const bar: CSSProperties = { background: "#061f20", color: "#ffffff", fontSize: 14, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 16px", padding: "6px 16px" };
+const control: CSSProperties = { font: "inherit", minHeight: 40, padding: "4px 10px", borderRadius: 6, border: "1px solid #7fa09e", backgroundColor: "#061f20", color: "#ffffff", colorScheme: "dark" };
 const ARROW = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8l5 5 5-5'/%3E%3C/svg%3E\")"; // the stylesheet's, in white
-const said: CSSProperties = { listStyle: "none", margin: 0, padding: 12, maxHeight: 280, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8, background: "#f0f0f3", borderRadius: 14 };
+const said: CSSProperties = { listStyle: "none", margin: 0, padding: 12, maxHeight: 280, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8, background: "#e9f0ee", borderRadius: 10 };
 const line = (her: boolean): CSSProperties => ({ alignSelf: her ? "flex-end" : "flex-start", maxWidth: "85%", padding: "8px 12px", borderRadius: 12,
-  background: her ? "#17171c" : "#ffffff", color: her ? "#ffffff" : "#17171c" });
+  background: her ? "#0b6562" : "#ffffff", color: her ? "#ffffff" : "#0f2a2b" });
 const keys: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 };
 
 function useDemoUsers() {
@@ -39,6 +39,7 @@ function useDemoUsers() {
 
 function DemoBar({ me, day, setDay, signedIn }: BarProps) {
   const users = useDemoUsers();
+  const phone = window.innerWidth < 600; // two rows instead of four
   const [error, setError] = useState("");
   const pick = async (id: number) => {
     try { setError(""); history.replaceState(null, "", location.pathname); signedIn(await post<Me>("/auth/demo-login", { user_id: id })); }
@@ -46,17 +47,17 @@ function DemoBar({ me, day, setDay, signedIn }: BarProps) {
   };
   return (
     <div style={bar} role="region" aria-label="Demo controls">
-      <strong>Demo</strong>
-      <label style={{ display: "flex", alignItems: "center", gap: 8, flex: "0 1 auto", minWidth: 0 }}><span style={{ whiteSpace: "nowrap" }}>Signed in as</span>
-        <select style={{ ...control, backgroundImage: ARROW, minWidth: 0, flex: "1 1 auto" }} value={me?.user.id ?? ""} onChange={(e) => pick(Number(e.target.value))}>
+      {!phone && <strong>Demo</strong>}
+      <label style={{ display: "flex", alignItems: "center", gap: 8, flex: phone ? "1 1 0" : "0 1 auto", minWidth: 0 }}>{!phone && <span style={{ whiteSpace: "nowrap" }}>Signed in as</span>}
+        <select aria-label="Signed in as" style={{ ...control, backgroundImage: ARROW, minWidth: 0, width: phone ? "100%" : undefined, flex: "1 1 auto" }} value={me?.user.id ?? ""} onChange={(e) => pick(Number(e.target.value))}>
           {!me && <option value="">Choose an account</option>}
           {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>
       </label>
-      <label style={{ display: "flex", alignItems: "center", gap: 8 }}>Day
-        <input style={control} type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
+      <label style={{ display: "flex", alignItems: "center", gap: 8 }}>{!phone && "Day"}
+        <input aria-label="Day" style={control} type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
       </label>
-      <span style={{ marginLeft: "auto", opacity: 0.85 }}>Simulated data. Never use the call player for real members.</span>
+      <span style={{ marginLeft: phone ? 0 : "auto", opacity: 0.85 }}>Simulated data. Never use the call player for real members.</span>
       {error && <span role="alert">{error}</span>}
     </div>
   );
@@ -68,7 +69,7 @@ function DemoAccounts({ signedIn }: { signedIn: (me: Me) => void }) {
   if (!users.length) return null;
   return (
     <section aria-labelledby="demo-accts">
-      <h2 id="demo-accts" style={{ fontSize: 22, fontWeight: 800 }}>Demo accounts</h2>
+      <h2 id="demo-accts" style={{ fontSize: 19, fontWeight: 700 }}>Demo accounts</h2>
       <p className="soft">Simulated data. One click signs in.</p>
       <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
         {users.map((u) => (
@@ -152,7 +153,7 @@ function PhoneScreen({ m, call, orderId, day, close }: { m: LeaderMember; call: 
           <div style={keys}>{["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"].map((k) =>
             <button key={k} className="btn" type="button" onClick={() => turn({ digits: k }, k)}>{k}</button>)}</div>
           <div style={{ display: "flex", gap: 8 }}>
-            <input aria-label="What she says or presses" placeholder="Digits or words she says" value={typed} style={{ flex: 1, minHeight: 48, padding: "8px 14px", border: "2px solid #17171c", borderRadius: 12 }}
+            <input aria-label="What she says or presses" placeholder="Digits or words she says" value={typed} style={{ flex: 1, minHeight: 48, padding: "8px 14px", border: "1px solid #7a9190", borderRadius: 8 }}
               onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); sendTyped(); } }} />
             <button className="btn" type="button" onClick={sendTyped}>Send</button>
           </div>

@@ -359,6 +359,19 @@ def dashboard_asset(name: str):
                         headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
+FONTS = {f.name: f for f in (Path(__file__).parent.parent / "web" / "fonts").glob("*.woff2")}
+
+
+@app.get("/fonts/{name}", include_in_schema=False)
+def font(name: str):
+    """Paaludar's typeface, for every page, so no page asks another site for one. Answered from the
+    list above, never from a path in the request. A changed file gets a new number in its name."""
+    path = FONTS.get(name)
+    if path is None:
+        raise HTTPException(404, "not found")
+    return FileResponse(path, media_type="font/woff2", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
 @app.get("/groups")
 def groups(p: Me, s: DB):
     return [{"id": g.id, "name": g.name, "village": g.village, "leader": g.leader_id, "members": len(g.members),

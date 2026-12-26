@@ -4,7 +4,7 @@ import { AppContext, type AppCtx, type Page } from "./appContext";
 import { EXTRAS_EVENT, readExtras, type Extras } from "./extras";
 import { FederationHome } from "./federation";
 import { ROLE, todayIndia } from "./format";
-import { Picker } from "./layout";
+import { ICON, Mark, Picker } from "./layout";
 import { LeaderHome } from "./leader";
 import { NewOrder } from "./neworder";
 import { AccountsPage, ChangePassword, GroupsPage, RecordCheck } from "./people";
@@ -53,22 +53,43 @@ export function App() {
   return (
     <UiProvider reload={reload}>
       {Bar && <Bar me={me ?? null} day={day} setDay={setDay} signedIn={signedIn} />}
-      {me === undefined && <><Top /><main className="page"><p className="empty soft">Loading</p></main></>}
-      {me === null && <><Top /><main className="page" id="main"><SignIn signedIn={signedIn} Extra={extras.SignInExtra} /></main></>}
-      {me?.user.must_change_password && <><Top /><main className="page" id="main"><ChangePassword me={me} signedIn={signedIn} signOut={signOut} /></main></>}
+      {me === undefined && <Gate><p className="empty soft">Loading</p></Gate>}
+      {me === null && <Gate><SignIn signedIn={signedIn} Extra={extras.SignInExtra} /></Gate>}
+      {me?.user.must_change_password && <Gate><ChangePassword me={me} signedIn={signedIn} signOut={signOut} /></Gate>}
       {me && !me.user.must_change_password && <SignedIn key={me.user.id} me={me} day={day} version={version} extras={extras} signOut={signOut} />}
     </UiProvider>
   );
 }
 
-function Mark() {
-  return <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="4.5" aria-hidden="true"><path d="M4 30V13a10 10 0 1 1 10 10H1M12 31V13a2 2 0 1 1 2 2H0" /></svg>;
+/** Signed out: the form beside a length of silk. */
+function Gate({ children }: { children: ReactNode }) {
+  return (
+    <div className="gate">
+      <header className="gate-cloth"><a className="brand" href="/"><Mark />Paaludar</a><p><span>One order.</span> <span>Many hands.</span></p></header>
+      <main className="gate-main" id="main">{children}</main>
+    </div>
+  );
 }
 
-function Top({ children }: { children?: ReactNode }) {
+const IN_BAR = 4; // on a phone, the pages past this are under Menu
+
+function Rail({ nav, me, signOut }: { nav: NavItem[]; me: Me; signOut: () => void }) {
+  const [open, setOpen] = useState(false);
+  const item = ([label, fn, here]: NavItem) => (
+    <button key={label} className="nav" aria-current={here ? "page" : undefined} onClick={() => { setOpen(false); fn(); }}>{ICON[label]}{label}</button>
+  );
+  const more = nav.slice(IN_BAR);
   return (
-    <header className="top">
-      <div className="top-in"><a className="brand" href="/"><Mark />Paaludar</a>{children}</div>
+    <header className="rail">
+      <a className="brand" href="/"><Mark />Paaludar</a>
+      <nav aria-label="Main">
+        {nav.slice(0, IN_BAR).map(item)}
+        {more.length > 0 && <>
+          <div className={`extra${open ? " open" : ""}`}>{more.map(item)}</div>
+          <button className="nav menu" aria-expanded={open} onClick={() => setOpen(!open)}>{ICON.Menu}Menu</button>
+        </>}
+      </nav>
+      <div className="who"><b>{me.user.name}</b><small>{ROLE[me.user.role]}</small><button className="btn quiet" onClick={signOut}>Sign out</button></div>
     </header>
   );
 }
@@ -138,13 +159,8 @@ function SignedIn({ me, day, version, extras, signOut }: { me: Me; day: string; 
   const shown = view && view.v.order.id === order?.id ? view : null;
 
   return (
-    <>
-      <Top>
-        <nav aria-label="Main">
-          {nav.map(([label, fn, here]) => <button key={label} className="nav" aria-current={here ? "page" : undefined} onClick={fn}>{label}</button>)}
-        </nav>
-        <span className="who"><span title={ROLE[role]}>{me.user.name}</span><button className="btn quiet" onClick={signOut}>Sign out</button></span>
-      </Top>
+    <div className="frame">
+      <Rail nav={nav} me={me} signOut={signOut} />
       <main className="page" id="main">
         {error && <p className="err" role="alert">{error}</p>}
         {!ctx ? <p className="empty soft">Loading</p> : (
@@ -166,7 +182,7 @@ function SignedIn({ me, day, version, extras, signOut }: { me: Me; day: string; 
           </AppContext.Provider>
         )}
       </main>
-    </>
+    </div>
   );
 }
 

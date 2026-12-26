@@ -1,6 +1,7 @@
 // The leader's home: what is happening now beside her group's figures, news about her members, the
 // advance and photos to check, then each member, the ones who need something first. A side panel per member.
 
+import { Cloth } from "./cloth";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, post, send } from "./api";
 import { useApp } from "./appContext";
@@ -273,6 +274,9 @@ export function LeaderHome({ v, today, picker }: { v: LeaderView; today: TodayIt
         line={`${capital(o.product)} for ${o.buyer}${o.round > 1 ? ` (${roundName(o.round)})` : ""}${g.share ? `: your share is ${plural(g.share, "piece")}` : ""}, due ${shortDate(o.due)}${left}.`} />
       {o.cancelled ? <p className="cost-line low">This order was cancelled.</p> : <Steps steps={v.steps} at={[v.stage.step]} />}
 
+      {!o.cancelled && agreed.length > 0 && <Cloth label={`${n(made)} of ${plural(committed, "piece")} made by ${plural(agreed.length, "member")}.`}
+        bands={agreed.map((m) => ({ id: m.id, name: m.name, whole: m.assignment!.accepted!, text: `${n(m.handed_in?.passed ?? m.made)} of ${n(m.assignment!.accepted)}`, made: Math.min(m.assignment!.accepted!, m.handed_in?.passed ?? m.made), pace: !m.handed_in && m.short > 0 ? m.expected ?? undefined : undefined }))} />}
+
       <div className="cols">
         <div className="col-main">
           <section className={`now ${now.yours ? "yours" : "theirs"}`} aria-labelledby="now-h">
@@ -345,7 +349,6 @@ export function LeaderHome({ v, today, picker }: { v: LeaderView; today: TodayIt
         <aside className="col-side" aria-labelledby="group-h">
           <h2 id="group-h" className="section-h">Your group's order</h2>
           <p className="big"><b>{n(v.delivery?.accepted ?? made)}</b><span className="soft">{v.delivery ? `of ${n(v.delivery.sent)} pieces accepted by the buyer` : `made of ${n(committed || g.share)} ${committed ? "agreed" : "in your share"}`}</span></p>
-          <Meter part={v.delivery?.accepted ?? made} whole={v.delivery?.sent ?? (committed || g.share)} label="" />
           {p ? (
             <ul className="facts">
               <li><span>For accepted pieces</span><span>{rs(p.inr.received)}</span></li>
@@ -374,9 +377,9 @@ export function LeaderHome({ v, today, picker }: { v: LeaderView; today: TodayIt
         <ul className="lanes people">{rows.map(({ m, flags }) => (
           <li key={m.id}>
             <button onClick={() => setOpen(m.id)} aria-haspopup="dialog">
-              <span className="lane-name"><b>{m.name}</b> {m.is_leader && <><Chip>You</Chip> </>}<span className="soft">{LANG[m.language] || m.language}</span></span>{" "}
+              <span className="lane-name"><b>{m.name}</b> {m.is_leader && <Chip>You</Chip>}</span>{" "}
               <span>{memberLine(v, m)}</span>{" "}
-              <span className="chips">{flags.map((f) => <Chip key={f.text} tone={f.tone}>{f.text}</Chip>)}</span>
+              <span className="chips">{flags.map((f) => <Chip key={f.text} tone={f.tone ?? (f.rank === 0 ? "yours" : undefined)}>{f.text}</Chip>)}</span>
             </button>
           </li>
         ))}</ul>

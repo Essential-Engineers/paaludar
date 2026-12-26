@@ -3,6 +3,8 @@ built files with plain names. A small fake build stands in for frontend/'s outpu
 do not need Node; the real build is checked by frontend/scripts/check-dist.mjs in CI."""
 
 import json
+import re
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -94,3 +96,16 @@ def test_no_built_assets_folder(tmp_path, monkeypatch, real_auth):
     (tmp_path / "index.html").write_text(INDEX)
     monkeypatch.setattr(main, "APP_DIR", tmp_path)
     assert TestClient(main.app).get("/dashboard/assets/main-abc123.js").status_code == 404
+
+
+def test_every_page_uses_our_own_fonts(built):
+    """The venue, or a village, may reach only this site: no page may ask another one for a font."""
+    web = Path(main.__file__).parent.parent / "web"
+    for page in ("landing.html", "buyer.html", "request.html"):
+        html = (web / page).read_text()
+        assert "googleapis" not in html and "gstatic" not in html
+        for name in re.findall(r'/fonts/([\w.-]+)', html):
+            r = built.get(f"/fonts/{name}")
+            assert r.status_code == 200 and r.headers["content-type"] == "font/woff2", name
+    for name in ("OFL.txt", "nothing.woff2", "..%2flanding.html"):
+        assert built.get(f"/fonts/{name}").status_code == 404

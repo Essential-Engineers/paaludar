@@ -24,7 +24,7 @@ export default defineConfig({
   // Everything but the page and its files goes to the API.
   server: {
     proxy: {
-      "^/(auth|orders|groups|federations|trades|users|ledger|members|quality|payout-lines|transfers|calls|intake|assignments)(/|$)": "http://127.0.0.1:8103",
+      "^/(auth|orders|groups|federations|trades|users|ledger|members|quality|payout-lines|transfers|calls|intake|assignments|fonts)(/|$)": "http://127.0.0.1:8103",
       "^/dashboard/(federation|leader)": "http://127.0.0.1:8103",
     },
   },
