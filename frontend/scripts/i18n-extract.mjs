@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { Parser } from "htmlparser2";
 import ts from "typescript";
 
 const root = new URL("../..", import.meta.url).pathname;
@@ -12,17 +13,42 @@ const SKIP_ATTR = new Set(["className", "type", "name", "id", "style", "role", "
 const words = (s) => /[A-Za-z]{2}/.test(s.replace(/\{\d+\}/g, ""));
 const human = (s) => words(s) && !/^[a-z0-9_.:/?=&#{}-]+$/.test(s) && !/^[/#.]|^\w+\/|[<>]|px|rgba?\(|var\(--|^M\d/.test(s) && !/^[A-Z][a-z]+-[A-Z]/.test(s);
 const jsxText = (t) => t.split(/\r?\n/).map((l, i, a) => (i ? l.trimStart() : l)).map((l, i, a) => (i < a.length - 1 ? l.trimEnd() : l)).filter(Boolean).join(" ");
-const unescape = (t) => t.replace(/&apos;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&nbsp;/g, "\u00a0").replace(/&rsquo;/g, "’");
+const ENTITY = { apos: "'", "#39": "'", quot: '"', amp: "&", nbsp: "\u00a0", rsquo: "’" };
+const jsxEntities = (t) => t.replace(/&(apos|#39|quot|amp|nbsp|rsquo);/g, (_, name) => ENTITY[name]); // one pass, so nothing is decoded twice
 
-const IN = "b|strong|em|i|a|span|small";
-/** Markup, or a piece of it from a script (its changing parts already {n}). */
-export function fromHtml(markup) {
+const SPOKEN = ["aria-label", "placeholder", "alt", "title"];
+/** Markup, or a piece of it from a script (its changing parts already {n}). `asPage` leaves drawings out and reads the page's scripts too. */
+export function fromHtml(markup, asPage = false) {
   const out = new Set();
-  const add = (s) => { let i = 0; const t = unescape(s.replace(/<[^>]*>/g, "")).replace(/\{(\d+|x)\}/g, () => `{${i++}}`).replace(/\s+/g, " ").trim(); if (human(t)) out.add(t); };
-  for (const m of markup.matchAll(/(?:aria-label|placeholder|alt|title)="([^"]+)"/g)) add(m[1]);
-  for (const piece of markup.split(new RegExp(`<(?!/?(?:${IN})[\\s>])[^>]*>`))) {
-    add(piece.replace(new RegExp(`<(${IN})(\\s[^>]*)?>([\\s\\S]*?)</\\1>`, "g"), (_, _t, _a, words) => { add(words); return "{x}"; }));
-  }
+  const add = (s) => { let i = 0; const t = s.replace(/\{(\d+|x)\}/g, () => `{${i++}}`).replace(/\s+/g, " ").trim(); if (human(t)) out.add(t); };
+  // The sentence being read, then one entry for each inline element open inside it.
+  let open = [""], skip = 0, script = null;
+  const end = () => { add(open.join("")); open = [""]; };
+  const skipped = (name) => name === "script" || name === "style" || (asPage && name === "svg");
+  const parser = new Parser({
+    onopentag(name, attribs) {
+      if (skipped(name)) { skip++; if (name === "script") script = ""; }
+      if (skip) return;
+      for (const a of SPOKEN) if (attribs[a]) add(attribs[a]);
+      if (INLINE.has(name)) open.push(""); else end();
+    },
+    ontext(text) { if (script !== null) script += text; else if (!skip) open[open.length - 1] += text; },
+    onclosetag(name, implied) {
+      if (skipped(name)) {
+        skip--;
+        if (script !== null && asPage) fromTs(script, "page.js").forEach((x) => out.add(x));
+        script = null;
+      } else if (skip) return;
+      else if (!INLINE.has(name)) end();
+      else if (open.length > 1) {
+        const inner = open.pop(), whole = open.length === 1 && !implied; // only the outermost element stands as {n}
+        if (whole) add(inner);
+        open[open.length - 1] += whole ? "{x}" : inner;
+      }
+    },
+  });
+  parser.end(markup);
+  end();
   return out;
 }
 
@@ -43,7 +69,7 @@ export function fromTs(text, file) {
     let run = "", i = 0;
     const end = () => { add(run); run = ""; i = 0; };
     for (const c of children) {
-      if (ts.isJsxText(c)) run += unescape(jsxText(c.text));
+      if (ts.isJsxText(c)) run += jsxEntities(jsxText(c.text));
       else if (ts.isJsxExpression(c)) {
         if (!c.expression) continue;
         if (ts.isStringLiteral(c.expression)) run += c.expression.text;
@@ -105,10 +131,7 @@ export function extract() {
   for (const f of readdirSync(src).filter((x) => /\.tsx?$/.test(x) && !["api.ts", "types.ts"].includes(x))) fromTs(readFileSync(join(src, f), "utf8"), f).forEach((s) => app.add(s));
   fromTs(readFileSync(join(src, "demo/main.tsx"), "utf8"), "main.tsx").forEach((s) => demo.add(s));
   for (const p of ["landing", "buyer", "request"]) {
-    const html = readFileSync(join(root, `src/paaludar/web/${p}.html`), "utf8").replace(/<style>[\s\S]*?<\/style>|<svg[\s\S]*?<\/svg>|<!--[\s\S]*?-->/g, "");
-    for (const m of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) fromTs(m[1], "page.js").forEach((s) => site.add(s));
-    const markup = html.replace(/<script[\s\S]*?<\/script>/g, "");
-    fromHtml(markup).forEach((x) => site.add(x));
+    fromHtml(readFileSync(join(root, `src/paaludar/web/${p}.html`), "utf8"), true).forEach((s) => site.add(s));
   }
   // Words put together from parts, or kept as data, that no reading of the code finds whole.
   const extra = readFileSync(join(root, "frontend/scripts/i18n-extra.txt"), "utf8").split("\n").filter(Boolean);
