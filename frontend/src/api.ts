@@ -1,5 +1,5 @@
 // Same-origin JSON calls. The session is an HttpOnly cookie; every change carries the session's
-// CSRF token in a header. Nothing is kept in localStorage.
+// CSRF token in a header. Only the chosen language is kept in localStorage.
 
 let csrf = "";
 export const setCsrf = (token: string) => { csrf = token; };

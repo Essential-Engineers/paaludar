@@ -29,7 +29,10 @@ export interface Extras {
 }
 
 declare global {
-  interface Window { paaludarExtras?: Extras }
+  interface Window {
+    paaludarExtras?: Extras;
+    __untranslated?: { add: (s: string) => void; parts?: { add: (s: string) => void } }; // set by e2e/words.ts
+  }
 }
 
 export const EXTRAS_EVENT = "paaludar:extras";
