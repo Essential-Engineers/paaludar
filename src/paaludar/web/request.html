@@ -273,6 +273,15 @@ function render(v, token) {
   else if (last && !(c && !last.approved)) h += `<section><h2>${last.approved ? "You approved the sample" : "You asked for changes"}</h2>${last.approved ? `<img class="sample" data-round="${last.round}" alt="The sample you approved">
       ${/^Sample approved/.test(v.stage) ? `<p class="soft" style="margin-top:10px">Each group gets a copy, and its leader confirms she has understood your order before work starts.</p>` : ""}` : `<p class="note">${esc(last.answer)}</p><p class="soft" style="margin-top:10px">${v.extra_ask ? "" : S.length >= (v.samples_allowed || S.length + 1) ? "Those were all the samples in your terms. The federation will ask you before it makes another." : `The federation will send a new sample.${v.samples_allowed - S.length === 1 ? " It is the last one in your terms, so check it with care." : ""}`}</p>`}</section>`;
   else if (s === "ordered" && !c) h += `<section><h2>Your sample comes next</h2><p>One of the groups makes it. You approve it here before the full order starts.</p></section>`;
+  if (v.can_report || (v.reports || []).length) h += `<section><h2>${v.can_report ? "Is something wrong with the pieces?" : "Problems you reported"}</h2>
+    ${v.reports.map(r => `<div class="note" style="margin-bottom:12px"><b>${n(r.pieces)} ${r.pieces === 1 ? "piece" : "pieces"}, ${longDate(r.at)}:</b> ${esc(r.reason)}${r.label ? ` (label ${esc(r.label)})` : ""}
+      ${r.photo ? `<br><img class="sample" style="max-height:160px;margin-top:8px" data-report="${r.id}" alt="Your photo of the fault">` : ""}<br>${r.answer ? `<b>The federation:</b> ${esc(r.answer)}` : "The federation has not answered yet."}</div>`).join("")}
+    ${v.can_report ? `<p class="soft">Tell the federation here, with a photo if you can. The label on the bundle shows which group made it, so the fault can be put right there.</p>
+      <form id="report"><div class="grid"><label class="f">How many pieces<input name="pieces" type="number" min="1" max="${v.offer ? v.offer.sheet.quantity : v.quantity}" required></label>
+      <label class="f">Label on the bundle (optional)<input name="label" maxlength="60"></label>
+      <label class="f full">What is wrong<input name="reason" maxlength="300" required list="reasons"></label><datalist id="reasons">${(v.offer?.sheet.reject || []).map(x => `<option value="${esc(x)}">`).join("")}</datalist>
+      <label class="f full">Photo (optional)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label></div>
+      <div class="btns"><button class="btn ink">Send report</button></div></form>` : ""}</section>`;
   if (s === "ordered") h += `<section><h2>Follow the order, or share it</h2><p class="soft">A tracking link shows progress, receipts and payments. It can't change anything, so you can share it with anyone who may see the price and payments.</p>
     <div class="btns" id="share"><button class="btn ink" data-do="share">Get a tracking link</button></div></section>`;
   if ((open && v.called) || v.photos) h += `<section><h2>Photos of what you want</h2><p class="soft">${open ? "Up to four. They help" : "The leaders who make your order see these. They help"} the groups see what you mean.</p><div class="pics">${Array.from({ length: v.photos }, (_, i) => `<img data-photo="${i}" alt="Your photo ${i + 1}">`).join("")}</div>
@@ -285,6 +294,9 @@ function render(v, token) {
   const picture = async (el, body) => { try { el.src = URL.createObjectURL(await call("/request/see-photo", { token, ...body })); } catch { el.replaceWith("The photo could not be loaded."); } };
   $$("[data-round]").forEach(x => picture(x, { round: +x.dataset.round }));
   $$("[data-photo]").forEach(x => picture(x, { photo: +x.dataset.photo }));
+  $$("[data-report]").forEach(x => picture(x, { report: +x.dataset.report }));
+  $("#report")?.addEventListener("submit", e => { e.preventDefault(); const f = new FormData(e.target); f.append("token", token); if (!f.get("photo")?.size) f.delete("photo");
+    const b = e.target.querySelector("button"); b.disabled = true; act(() => call("/request/report", f), token, b); });
   $("[data-copy]")?.addEventListener("click", e => copy(e.target, location.href));
   $("[data-new]")?.addEventListener("click", e => { e.preventDefault(); history.pushState(null, "", "/request"); start(); });
   $("#photo")?.addEventListener("change", e => { const f = new FormData(); f.append("token", token); f.append("photo", e.target.files[0]); act(() => call("/request/photo", f), token); });

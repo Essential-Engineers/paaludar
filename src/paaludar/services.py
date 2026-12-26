@@ -194,7 +194,9 @@ def propose_member_split(s: Session, order: Order, group_id: str, leader: str, t
     group = s.get(Group, group_id)
     if group.leader_id != leader:
         raise WorkflowError("only the group's leader can split its share")
-    if why := briefing.holds(s, order, group_id):
+    from . import materials
+
+    if why := briefing.holds(s, order, group_id) or materials.holds(s, order, group_id):
         raise WorkflowError(why)
     answered = s.scalars(select(Assignment.member_id).join(Member).where(
         Assignment.order_id == order.id, Member.group_id == group_id,

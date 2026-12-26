@@ -33,6 +33,7 @@ from .. import (
     disbursements,
     family,
     fulfilment,
+    inspection,
     moves,
     onboarding,
     payers,
@@ -67,6 +68,7 @@ from ..telephony.bridge import Bridge
 from .access import Me, act, federation_in_scope, guard, member_in_scope, need
 from .auth import router as auth_router
 from .intake import router as intake_router
+from .materials import router as materials_router
 from .onboarding import router as onboarding_router
 from .requests import page_router, router as requests_router
 from .uploads import save_upload, serve_photo
@@ -80,6 +82,7 @@ app.include_router(auth_router)
 app.include_router(intake_router)
 app.include_router(onboarding_router)
 app.include_router(requests_router)
+app.include_router(materials_router)
 app.include_router(page_router)
 
 
@@ -129,6 +132,7 @@ class OrderIn(BaseModel):
     material_per_piece: int = Field(ge=0, description="paise")
     overhead_total: int = Field(0, ge=0, description="paise")
     due: date
+    checked: bool = Field(default_factory=lambda: inspection.FOR_NEW_ORDERS, description="the federation buys the material; work is checked at each step")
 
 
 @app.post("/orders")
@@ -237,7 +241,7 @@ def get_order(order_id: int, s: DB):
     o = _order(s, order_id)
     assignments = s.scalars(select(Assignment).where(Assignment.order_id == order_id).order_by(Assignment.member_id)).all()
     return {
-        "id": o.id, "status": o.status, "quantity": o.quantity, "reserve": o.reserve, "trade": o.trade,
+        "id": o.id, "status": o.status, "quantity": o.quantity, "reserve": o.reserve, "trade": o.trade, "checked": o.checked,
         "shares": [{"group": gs.group_id, "capacity": gs.capacity, "proposed": gs.proposed, "approved_by": gs.approved_by} for gs in o.shares],
         "assignments": [{"id": a.id, "member": a.member_id, "proposed": a.proposed, "accepted": a.accepted, "status": a.status} for a in assignments],
         "progress": services.group_progress(s, order_id),
@@ -596,6 +600,7 @@ class HandoverIn(BaseModel):
     member_id: str
     handed_in: int = Field(ge=0)
     passed: int = Field(ge=0, description="pieces that passed the leader's check")
+    material_faults: int = Field(0, ge=0, description="of those that did not pass, spoiled by faulty material")
     leader: str | None = None
 
 
@@ -603,7 +608,7 @@ class HandoverIn(BaseModel):
 def handover(order_id: int, body: HandoverIn, p: Me, s: DB):
     member_in_scope(s, p, body.member_id)
     h = _run(s, delivery.record_handover, _order(s, order_id), body.member_id, body.handed_in, body.passed,
-             act(p, body.leader))
+             act(p, body.leader), body.material_faults)
     return {"member": h.member_id, "handed_in": h.handed_in, "passed": h.passed, "paid": h.paid}
 
 

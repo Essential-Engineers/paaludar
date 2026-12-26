@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import buyer_update, family, services, workload
+from . import buyer_update, family, inspection, services, workload
 from .core.money import BP
 from .models import (Assignment, AssignmentStatus, BuyerLink, BuyerPayment, Delivery, Disbursement,
                      DisbursementStatus, Federation, Group, GroupShare, Member, Order, OrderStatus, Payout)
@@ -25,7 +25,7 @@ from .services import WorkflowError, record
 
 DEFAULT_DAYS = 90
 MAX_DAYS = 365
-VIEW_KEYS = {"order", "stage", "progress", "receipts", "payments", "makers", "as_of", "cancelled"}
+VIEW_KEYS = {"order", "stage", "progress", "receipts", "payments", "makers", "as_of", "cancelled", "checks"}
 STAGE = {
     OrderStatus.DRAFT: "Order received",
     OrderStatus.COSTED: "Being planned",
@@ -152,7 +152,7 @@ def view(s: Session, order: Order, day: date) -> dict:
         "order": {"buyer": order.buyer, "product": order.product, "quantity": order.quantity, "due": last.due,
                   "price_per_piece": order.price_per_piece, "made_by": fed.name if fed else None},
         "stage": stage(s, order), "cancelled": cancelled(s, order),
-        "progress": None, "receipts": [], "payments": None, "makers": None,
+        "progress": None, "receipts": [], "payments": None, "makers": None, "checks": inspection.proof(s, ids),
     }
     # Pieces accepted in earlier rounds count as done; the ones the buyer returned are being made again.
     got = family.accepted(s, fam[:-1])

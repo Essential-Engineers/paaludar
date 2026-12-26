@@ -8,6 +8,7 @@ import { capital, inr, n, names, plural, roundName, RUPEES, rs, rupeeValue, shor
 import { Meter, OrderHead, Steps, Today } from "./layout";
 import { federationJobs, groupLine, groupProgress, groupsByNeed, sharedSets, type Job } from "./tasks";
 import type { FedGroup, FederationView, Quote, SharedAccount, TodayItem } from "./types";
+import { BuyerReports, FederationMaterial, ReceiptLabels, tagged, useMaterialActions } from "./materials";
 import { FederationBrief, SheetOnly } from "./requests";
 import { Chip, Drawer, Facts, Field, useUi } from "./ui";
 
@@ -20,9 +21,10 @@ function dueLine(o: FederationView["order"]) {
 
 /** Every change the office bearer can make on this screen. */
 function useActions(v: FederationView) {
-  const ui = useUi(), app = useApp(), o = v.order;
+  const ui = useUi(), app = useApp(), o = v.order, mat = useMaterialActions(v);
   const base = `/orders/${o.id}`;
   return {
+    mat,
     receipt: (g: FedGroup) => ui.ask({
       title: `Buyer's receipt for ${g.name}`,
       sub: `The group handed in ${n(g.passed)} pieces that passed its own check. Members are paid for the pieces the buyer accepts.`,
@@ -31,9 +33,10 @@ function useActions(v: FederationView) {
         <Field label="Pieces sent"><input name="sent" type="number" min={0} required defaultValue={g.passed} /></Field>
         <Field label="Accepted by the buyer"><input name="accepted" type="number" min={0} required defaultValue={Math.min(g.passed, g.share)} /></Field>
         <Field label="Buyer's reference (optional)"><input name="ref" /></Field>
+        <ReceiptLabels g={g} />
       </>,
       submit: "Record receipt", done: `Recorded ${g.name}'s receipt`,
-      onSubmit: (x) => post(`${base}/groups/${g.id}/receipt`, { day: x.day, sent: +x.sent, accepted: +x.accepted, buyer_ref: x.ref || null }),
+      onSubmit: (x) => post(`${base}/groups/${g.id}/receipt`, { day: x.day, sent: +x.sent, accepted: +x.accepted, buyer_ref: x.ref || null, tagged: tagged(x) }),
     }),
     closedel: (g: FedGroup) => {
       const last = v.groups.every((x) => x.id === g.id || x.delivery?.closed);
@@ -97,7 +100,7 @@ function useActions(v: FederationView) {
     cancel: () => ui.ask({
       title: o.status === "partial" ? "End this order without the missing pieces" : "Cancel this order",
       sub: <>{o.status === "in_production" && "Ask the leaders first, and have them enter tonight's counts: a group with no pieces reported stops at once. Finished pieces are still handed in, received by the buyer and paid for. "}
-        This can't be undone. The buyer reads the reason on their page. They have paid {inr(v.buyer.paid)}{v.buyer.for_accepted ? `, and accepted pieces worth ${inr(v.buyer.for_accepted - v.buyer.deducted)}` : ""}.</>,
+        This can't be undone. The buyer reads the reason on their page. They have paid {inr(v.buyer.paid)}{v.buyer.for_accepted ? `, and accepted pieces worth ${inr(v.buyer.for_accepted - v.buyer.deducted)}` : ""}.{v.material?.spent ? ` Material bought so far cost ${inr(v.material.spent)}.` : ""}</>,
       fields: <>
         <Field label="Who is ending it?"><select name="by" required defaultValue=""><option value="" disabled>Choose one</option><option value="buyer">The buyer</option><option value="federation">We can't deliver</option></select></Field>
         <Field label="Reason"><textarea name="reason" rows={2} maxLength={300} required /></Field>
@@ -206,6 +209,11 @@ function runJob(a: Actions, j: Job) {
     case "giveback": return a.giveback(j.group!);
     case "nextround": return a.nextround();
     case "refund": return a.refund();
+    case "matlist": return a.mat.list();
+    case "matbuy": return a.mat.buy();
+    case "matsend": return a.mat.send(j.group!.id);
+    case "inspect": return a.mat.inspect(j.group!);
+    case "report": return a.mat.answer(j.report!);
   }
 }
 
@@ -266,6 +274,8 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
               ))}
             </section>
           )}
+          {!v.stage && v.material && <FederationMaterial v={v} a={a.mat} ro={ro} />}
+          <BuyerReports v={v} a={a.mat} ro={ro} />
         </div>
 
         <aside className="col-side" aria-labelledby="order-h">
@@ -416,6 +426,7 @@ function GroupDrawer({ g, a, ro, close }: { g: FedGroup; a: Actions; ro: boolean
   if (!ro) {
     if (g.stage.stage === "nobody") acts.push(["Take the pieces back", () => a.giveback(g), true]);
     if (g.stage.stage === "receipt") acts.push(["Record the buyer's receipt", () => a.receipt(g), true]);
+    if (g.stage.stage === "inspect") acts.push(["Record the check on its pieces", () => a.mat.inspect(g), true]);
     if (g.stage.stage === "close") acts.push(["Close the delivery", () => a.closedel(g), true]);
     if (g.stage.stage === "release" && !short) acts.push(["Release the pay", () => a.release(g), true]);
     if (g.stage.stage === "release" && short) acts.push(["Record the buyer's payment", a.pay, true]);
@@ -438,6 +449,8 @@ function GroupDrawer({ g, a, ro, close }: { g: FedGroup; a: Actions; ro: boolean
         ["Behind", g.short ? <span className="bad">{n(g.short)} at today's pace</span> : null],
         ["Behind on her own number", g.behind.length ? names(g.behind) : null],
         ["Handed in", g.handed_in ? `${n(g.handed_in)}, ${n(g.passed)} passed` : null]]} /></>}
+      {g.dispatch?.last && <><h3>Check before sending</h3><Facts rows={[["Looked at", n(g.dispatch.last.looked_at)], ["Faulty", n(g.dispatch.last.faulty)], ["Result", g.dispatch.last.ok ? "Good to send" : "Sent back"],
+        ["What was wrong", g.dispatch.last.note], ["Whose", g.dispatch.last.whose.length ? names(g.dispatch.last.whose.map((x) => `${x.name} (${x.pieces})`)) : null]]} /></>}
       {d && <><h3>Delivery</h3><Facts rows={[["Sent", n(d.sent)], ["Accepted", n(d.accepted)], ["Closed", d.closed ? "Yes" : "Not yet"],
         ["Held back by the buyer", g.deducted_inr !== "0" ? rs(g.deducted_inr) : null]]} /></>}
       {p && <><h3>Pay</h3><Facts rows={[

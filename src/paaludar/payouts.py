@@ -22,7 +22,7 @@ def _payout(s: Session, order: Order, group_id: str) -> Payout | None:
 
 def prepare_payout(s: Session, order: Order, group_id: str, fund_bp: int, leader: str) -> Payout:
     """The leader prepares the group's payout once its delivery is closed. Material is charged for
-    every piece handed in (rejects used material too); overhead at the order's per-piece rate for
+    every piece handed in (rejects used material too), except pieces the material itself spoiled; overhead at the order's per-piece rate for
     the pieces the buyer accepted. Can be re-prepared until voting starts."""
     group = s.get(Group, group_id)
     if group is None:
@@ -41,7 +41,7 @@ def prepare_payout(s: Session, order: Order, group_id: str, fund_bp: int, leader
     try:
         plan = core.plan_payout(
             received=d.accepted * order.price_per_piece - deducted(s, order, group_id),
-            material=sum(h.handed_in for h in handovers) * order.material_per_piece,
+            material=sum(h.handed_in - h.material_faults for h in handovers) * order.material_per_piece,
             overhead=order.overhead_total * d.accepted // order.quantity,
             group_fund_bp=fund_bp, work=work,
         )
@@ -70,7 +70,7 @@ def prepare_payout(s: Session, order: Order, group_id: str, fund_bp: int, leader
 def uncovered_costs(s: Session, order: Order, group_id: str) -> int:
     """How far the buyer's money for this group falls short of its material and other costs. 0: there is pay to share."""
     d = s.scalars(select(Delivery).where(Delivery.order_id == order.id, Delivery.group_id == group_id)).first()
-    handed = s.scalar(select(func.coalesce(func.sum(Handover.handed_in), 0)).join(Member).where(
+    handed = s.scalar(select(func.coalesce(func.sum(Handover.handed_in - Handover.material_faults), 0)).join(Member).where(
         Handover.order_id == order.id, Member.group_id == group_id))
     costs = handed * order.material_per_piece + order.overhead_total * d.accepted // order.quantity
     return max(costs + deducted(s, order, group_id) - d.accepted * order.price_per_piece, 0)

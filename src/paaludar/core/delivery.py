@@ -35,12 +35,12 @@ def paid_pieces(handovers: list[Handover], sent: int, accepted: int, tagged: dic
     return {m: left[m] - loss[m] for m in passed}
 
 
-def group_pass_bp(handed_in: int, passed: int, sent: int, accepted: int) -> int | None:
+def group_pass_bp(handed_in: int, passed: int, sent: int, accepted: int, material_faults: int = 0) -> int | None:
     """Share of pieces made that were good: leader check and buyer rejects count, pieces the
-    buyer did not need do not. None when nothing was handed in."""
-    if handed_in == 0:
+    buyer did not need do not, nor do pieces spoiled by faulty material. None when nothing else was handed in."""
+    if handed_in <= material_faults:
         return None
-    return ratio_bp(passed - (sent - accepted), handed_in)
+    return ratio_bp(passed - (sent - accepted), handed_in - material_faults)
 
 
 @dataclass(frozen=True)

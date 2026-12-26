@@ -75,6 +75,22 @@ An automated test is named where there is one.
 | 41 | The office could draft a "25 outstanding" message from the first round after a later round had delivered them | Drafted only from the latest round | fixed |
 | 42 | "Cancel" and "Cancel the order" stood side by side | "Keep the order" and "Cancel the order" | checked |
 
+## Material and checks on the work
+
+A second full run on 25 December 2026, on a local copy, with the federation buying the material and the work
+checked at the first piece, midway, at handover and before sending. It covered cloth that didn't match the sample, a short
+delivery, colour that ran later, pieces spoiled by the cloth, rework, a batch sent back, returns by label, a buyer's
+report with a photo, a second round, and cancelling after the material was bought.
+
+| # | What happened | Fix | Status |
+|---|---|---|---|
+| 43 | The day's activity had one line for each first piece, which hid everything else | One line a group; rework keeps its own line | checked, `test_materials` |
+| 44 | Thread is sent in whole reels. Four groups needed 7, but the app said to buy 6 | It buys enough for every group's whole units | fixed, `test_materials` |
+| 45 | The bundle labels printed as an empty page | A sheet of their own for the printer | checked, `quality.spec.ts` |
+| 46 | The material list stayed above the order's figures after every group had enough | It folds away | checked |
+| 47 | Handing out to members who agreed later started from 0 instead of the suggested amount | Starts from the suggestion | fixed |
+| 48 | "2 reels of thread was sent", "1 piece a piece", and "needs 45" for a group whose 42 metres were enough | Reworded | fixed |
+
 ## Not covered
 
 - Real phone calls, voice recognition and bank payments: the calls were played on screen and payments were simulated.
