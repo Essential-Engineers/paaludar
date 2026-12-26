@@ -1,4 +1,5 @@
-import { devices, test } from "@playwright/test";
+import { devices } from "@playwright/test";
+import { test } from "./words";
 import { shortDate } from "../src/format";
 import { buyerJourney } from "./buyer-journey";
 

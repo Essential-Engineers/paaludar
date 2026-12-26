@@ -1,5 +1,6 @@
 // The checks on the work: a first piece sent back and mended, on a leader's phone.
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./words";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
 

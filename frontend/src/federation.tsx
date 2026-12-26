@@ -6,6 +6,7 @@ import { api, post, send } from "./api";
 import { useApp } from "./appContext";
 import { capital, inr, n, names, plural, roundName, RUPEES, rs, rupeeValue, shortDate, toPaise, todayIndia } from "./format";
 import { Meter, OrderHead, Steps, Today } from "./layout";
+import { Cloth, type Band } from "./cloth";
 import { federationJobs, groupLine, groupProgress, groupsByNeed, room, sharedSets, type Job } from "./tasks";
 import type { FedGroup, FederationView, Quote, SharedAccount, TodayItem } from "./types";
 import { BuyerReports, FederationMaterial, ReceiptLabels, tagged, useMaterialActions } from "./materials";
@@ -217,13 +218,23 @@ function runJob(a: Actions, j: Job) {
   }
 }
 
+/** The order's cloth: each group's share, then what no group has. */
+function bands(v: FederationView): Band[] {
+  const none = v.fulfilment.uncovered;
+  return [
+    ...v.groups.map((g) => ({ id: g.id, name: g.name.replace(/ SHG$/, ""), whole: g.share, made: Math.min(g.share, g.made), taken: Math.min(g.share, g.delivery?.accepted ?? 0),
+      text: g.delivery ? `${n(g.delivery.accepted)} accepted` : `${n(g.made)} made`,
+      pace: g.stage.stage === "making" && g.short > 0 ? g.expected : undefined })),
+    ...(none > 0 ? [{ id: "none", name: "No group yet", whole: none, made: 0, none: true, text: plural(none, "piece") }] : []),
+  ];
+}
+
 export function FederationHome({ v, today, picker }: { v: FederationView; today: TodayItem[] | null; picker: ReactNode }) {
   const app = useApp(), ui = useUi(), a = useActions(v), o = v.order, f = v.fulfilment, ro = app.readOnly;
   const [open, setOpen] = useState<string | null>(null);
   const jobs = ro || v.stage ? [] : federationJobs(v);
   const [first, ...rest] = jobs;
   const owed = v.buyer.balance, fam = v.family, gone = fam.cancelled;
-  const accepted = o.quantity ? Math.min(100, (f.accepted / o.quantity) * 100) : 0;
   const group = v.groups.find((g) => g.id === open);
   const calls = Object.values(v.calls_tonight).reduce((x, y) => x + y, 0);
   const ob = app.me.user.role === "office_bearer";
@@ -237,6 +248,8 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
       {gone ? <p className="cost-line low"><b>{gone.by === "buyer" ? "Cancelled by the buyer" : "Cancelled by the federation"} on {shortDate(gone.at)}.</b> Reason: {gone.reason.replace(/[.\s]+$/, "")}.{gone.settled ? "" : " Finished pieces are still being received and paid for."}</p>
         : <Steps steps={v.steps} at={v.stage ? [v.stage.step] : v.groups.map((g) => g.stage.step)} count={!v.stage} />}
       {fam.rounds.length > 1 && <p className="soft">Rounds of this order: {fam.rounds.map((r, i) => <span key={r.id}>{i > 0 && ", "}{r.id === o.id ? <b>#{r.id}</b> : <button className="as-link" onClick={() => app.showOrder(r.id)}>#{r.id}</button>} ({plural(r.quantity, "piece")})</span>)}. {gone ? "" : fam.missing ? `${n(fam.missing)} still missing in all.` : fam.rounds.some((r) => r.status === "cancelled") ? "The rest was cancelled." : "The buyer has every piece."}</p>}
+
+      {!v.stage && !gone && <Cloth bands={bands(v)} label={`The buyer has accepted ${n(f.accepted)} of ${plural(o.quantity, "piece")}. ${v.groups.map((g) => `${g.name}: ${n(g.made)} made of ${n(g.share)}`).join(". ")}.`} />}
 
       <div className="cols">
         <div className="col-main">
@@ -281,7 +294,6 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
         <aside className="col-side" aria-labelledby="order-h">
           <h2 id="order-h" className="section-h">The order so far</h2>
           <p className="big"><b>{n(f.accepted)}</b><span className="soft">of {plural(o.quantity, "piece")} accepted by the buyer</span></p>
-          <Meter part={f.accepted} whole={o.quantity} label={`${Math.round(accepted)} percent accepted`} />
           <ul className="facts">
             {f.assigned > 0 && !gone && <li><span>With groups, being made</span><span>{n(f.assigned)}</span></li>}
             {f.uncovered > 0 && !v.stage && !gone && o.status !== "partial" && <li><span>Without a group yet</span><span>{n(f.uncovered)}</span></li>}
@@ -354,7 +366,7 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
 function QuoteList({ q }: { q: Quote }) {
   const loss = q.cost_per_piece - q.buyer_price_per_piece;
   return (
-    <ul className="facts on-pink">
+    <ul className="facts on-gold">
       <li><span>The buyer pays a piece</span><span>{inr(q.buyer_price_per_piece)}</span></li>
       <li><span>Cost a piece: material {inr(q.material_per_piece)}, labour {inr(q.labour_per_piece)}, other {inr(q.overhead_per_piece)}</span><span>{inr(q.cost_per_piece)}</span></li>
       <li><span>Cost plus margin</span><span>{inr(q.floor_price_per_piece)}</span></li>

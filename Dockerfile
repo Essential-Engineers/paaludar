@@ -7,6 +7,7 @@ WORKDIR /web/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend ./
+COPY src/paaludar/web/i18n /web/src/paaludar/web/i18n
 RUN npm run build
 
 FROM python:3.12-slim-bookworm AS build
