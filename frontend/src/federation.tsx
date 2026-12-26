@@ -6,7 +6,7 @@ import { api, post, send } from "./api";
 import { useApp } from "./appContext";
 import { capital, inr, n, names, plural, roundName, RUPEES, rs, rupeeValue, shortDate, toPaise, todayIndia } from "./format";
 import { Meter, OrderHead, Steps, Today } from "./layout";
-import { federationJobs, groupLine, groupProgress, groupsByNeed, sharedSets, type Job } from "./tasks";
+import { federationJobs, groupLine, groupProgress, groupsByNeed, room, sharedSets, type Job } from "./tasks";
 import type { FedGroup, FederationView, Quote, SharedAccount, TodayItem } from "./types";
 import { BuyerReports, FederationMaterial, ReceiptLabels, tagged, useMaterialActions } from "./materials";
 import { FederationBrief, SheetOnly } from "./requests";
@@ -27,11 +27,11 @@ function useActions(v: FederationView) {
     mat,
     receipt: (g: FedGroup) => ui.ask({
       title: `Buyer's receipt for ${g.name}`,
-      sub: `The group handed in ${n(g.passed)} pieces that passed its own check. Members are paid for the pieces the buyer accepts.`,
+      sub: `The group handed in ${n(g.passed)} pieces that passed its own check. Members are paid for the pieces the buyer accepts.${room(v, g) < g.passed ? ` The order has room for ${n(room(v, g))} from this group.` : ""}`,
       fields: <>
         <Field label="Day received"><input name="day" type="date" required defaultValue={v.day} /></Field>
         <Field label="Pieces sent"><input name="sent" type="number" min={0} required defaultValue={g.passed} /></Field>
-        <Field label="Accepted by the buyer"><input name="accepted" type="number" min={0} required defaultValue={Math.min(g.passed, g.share)} /></Field>
+        <Field label="Accepted by the buyer"><input name="accepted" type="number" min={0} required defaultValue={Math.min(g.passed, room(v, g))} /></Field>
         <Field label="Buyer's reference (optional)"><input name="ref" /></Field>
         <ReceiptLabels g={g} />
       </>,
