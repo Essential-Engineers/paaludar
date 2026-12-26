@@ -90,6 +90,7 @@ report with a photo, a second round, and cancelling after the material was bough
 | 46 | The material list stayed above the order's figures after every group had enough | It folds away | checked |
 | 47 | Handing out to members who agreed later started from 0 instead of the suggested amount | Starts from the suggestion | fixed |
 | 48 | "2 reels of thread was sent", "1 piece a piece", and "needs 45" for a group whose 42 metres were enough | Reworded | fixed |
+| 49 | The receipt form filled in the group's share as accepted: 270, when 290 good pieces were sent and the buyer was still short. Left as it was, 20 pieces went unpaid | Fills in every good piece the order still has room for, keeping room for other groups' shares | checked, `quality.spec.ts` |
 
 ## Not covered
 

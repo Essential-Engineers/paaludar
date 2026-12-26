@@ -216,3 +216,8 @@ export function leaderNow(v: LeaderView): LeaderNow {
       return { yours: false, title: "Every member has been paid.", why: "Their records are updated for the next order." };
   }
 }
+
+/** The most the buyer can still take from this group: the order, less what others delivered or still have to make. */
+export function room(v: FederationView, g: FedGroup): number {
+  return Math.max(0, v.order.quantity - v.groups.reduce((sum, x) => sum + (x.id === g.id ? 0 : x.delivery ? x.delivery.accepted : x.share), 0));
+}

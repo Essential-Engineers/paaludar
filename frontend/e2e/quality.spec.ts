@@ -33,3 +33,30 @@ test("a leader sends a first piece back, and can't take the pieces in until it i
   await expect(page.locator(".print-sheet").getByText("1-01-M10")).toBeVisible();
   await expect(page.getByRole("dialog")).toBeHidden();
 });
+
+test("the receipt starts from every good piece the order has room for", async ({ page }) => {
+  // The real screen on a changed answer: two groups, one with more good pieces than its share.
+  let others = 700;
+  await page.route(/\/dashboard\/federation\?/, async (route) => {
+    const answer = await route.fetch(), v = await answer.json();
+    const [first, second] = v.groups;
+    Object.assign(first, { share: 270, passed: 290, delivery: null, stage: { ...first.stage, stage: "receipt", who: "federation" } });
+    Object.assign(second, { share: others, delivery: null });
+    v.order.quantity = 1000;
+    v.groups = [first, second];
+    await route.fulfill({ response: answer, json: v });
+  });
+  const accepted = page.getByLabel("Accepted by the buyer"), sheet = page.getByRole("dialog").last();
+  await page.goto("/dashboard/?order=1");
+  await page.getByLabel("Phone number").fill("9900000002");
+  await page.getByLabel("Password").fill("paaludar-demo");
+  await button(page, "Sign in").click();
+  await button(page, "Record receipt").click();
+  await expect(accepted).toHaveValue("290");
+  await expect(sheet).not.toContainText("The order has room for");
+  others = 720; // the other group's share leaves room for 280
+  await page.reload();
+  await button(page, "Record receipt").click();
+  await expect(accepted).toHaveValue("280");
+  await expect(sheet).toContainText("The order has room for 280 from this group.");
+});
