@@ -104,6 +104,8 @@ def test_leader_sees_each_photo_beside_the_sample_and_decides(c):
     assert view()["order"]["has_sample"] is False and view()["photos"] == []
     assert c.get(f"/orders/{c.oid}/sample/photo").status_code == 404
     c.post(f"/orders/{c.oid}/sample", data={"actor": "SIM-CLF-01:office-bearer"}, files={"photo": ("s.png", png, "image/png")})
+    fake = c.post(f"/orders/{c.oid}/photos", data={"member_id": M[6]}, files={"photo": ("p.png", b"just text", "image/png")})
+    assert fake.status_code == 415 and view()["photos"] == []  # what is in the file counts, not its name
     qc = c.post(f"/orders/{c.oid}/photos", data={"member_id": M[6]}, files={"photo": ("p.png", png[:-1], "image/png")}).json()
     v = view()
     assert v["order"]["has_sample"] and v["photos_waiting"] == 1

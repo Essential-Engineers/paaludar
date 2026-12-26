@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from . import buyer_view, disbursements, onboarding, services, trades, workload
 from .core.money import BP
+from .core.schedule import IST
 from .db import settings
 from .models import BuyerRequest, Federation, Group, Member, Offer, Order, OrderStatus, RequestStatus, Switch
 from .services import WorkflowError, record
@@ -323,6 +324,8 @@ def add_photo(s: Session, r: BuyerRequest, path: str) -> None:
 
 def confirm(s: Session, r: BuyerRequest, amount: int, ref: str, day: date, actor: str) -> Order:
     """The deposit is in the federation's account, or none was asked for: the one moment a request becomes an order."""
+    from . import inspection
+
     _lock(s, r, RequestStatus.AGREED)
     o = r.offers[-1]
     sheet = o.sheet
@@ -330,7 +333,7 @@ def confirm(s: Session, r: BuyerRequest, amount: int, ref: str, day: date, actor
         raise WorkflowError("that is less than the agreed deposit")
     order = Order(federation_id=r.federation_id, buyer=r.organisation or r.contact, product=sheet["product"], trade=r.trade,
                   spec=sheet["details"], quantity=sheet["quantity"], price_per_piece=sheet["price"],
-                  material_per_piece=o.material_per_piece, overhead_total=o.overhead_total, due=date.fromisoformat(sheet["due"]))
+                  material_per_piece=o.material_per_piece, overhead_total=o.overhead_total, due=date.fromisoformat(sheet["due"]), checked=inspection.FOR_NEW_ORDERS)
     s.add(order)
     s.flush()
     record(s, "order.created", actor, {"order": order.id, "request": r.id, "federation_id": r.federation_id, "buyer": order.buyer,
@@ -400,7 +403,7 @@ def _asked(r: BuyerRequest) -> dict:
 
 def buyer_out(s: Session, r: BuyerRequest) -> dict:
     """The buyer's own page. Never the federation's costs, call notes, groups' capacity or members."""
-    from . import briefing
+    from . import briefing, inspection
 
     fed = s.get(Federation, r.federation_id) if r.federation_id else None
     out = _asked(r) | {"federation": {"name": fed.name, "district": fed.district} if fed else None,
@@ -409,9 +412,12 @@ def buyer_out(s: Session, r: BuyerRequest) -> dict:
                        "simulated": settings.paaludar_demo}
     if r.order_id:
         order = s.get(Order, r.order_id)
-        out["stage"] = buyer_view.STAGE.get(order.status)
+        out["stage"], out["cancelled"] = buyer_view.stage(s, order), buyer_view.cancelled(s, order)
+        if order.status == OrderStatus.SPLIT_APPROVED:
+            out["extra_ask"], out["samples_allowed"] = order.extra_ask, briefing.allowed(s, order)
         out["samples"] = [{"round": x.round, "by_hand": x.by_hand, "note": x.note, "sent_at": x.sent_at,
                            "approved": x.approved, "answer": x.answer} for x in briefing.rounds(s, order)]
+        out["can_report"], out["reports"] = inspection.can_report(s, order, datetime.now(IST).date()), inspection.reports_out(s, order)
         if order.status == OrderStatus.SPLIT_APPROVED:
             last = out["samples"][-1] if out["samples"] else None
             out["stage"] = ("Groups chosen, sample comes next" if last is None else "Your sample to check" if last["approved"] is None

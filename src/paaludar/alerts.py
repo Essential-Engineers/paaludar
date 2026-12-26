@@ -43,7 +43,7 @@ def pending(s: Session, o: Order, group_id: str, day: date) -> list[dict]:
     g = s.get(Group, group_id)
     if g is None:
         raise WorkflowError("unknown group")
-    if o.started_on is None or not o.started_on <= day <= last_work_day(o):
+    if o.cancelled_at is not None or o.started_on is None or not o.started_on <= day <= last_work_day(o):
         return []
     if s.scalar(select(Delivery.id).where(Delivery.order_id == o.id, Delivery.group_id == group_id)):
         return []
@@ -68,7 +68,7 @@ def pending(s: Session, o: Order, group_id: str, day: date) -> list[dict]:
                           "short": 0})
     for _, p in _events(s, "call.gave_up", o.id):
         m = p["member"]
-        if p["flow"] == "checkin" and p["day"] == day.isoformat() and m in names \
+        if p["flow"] in ("checkin", "accept", "offer") and p["day"] == day.isoformat() and m in names \
                 and f"unreached:{m}:{day}" not in keys:
             items.append({"kind": "unreached", "key": f"unreached:{m}:{day}", "member": m, "name": names[m],
                           "day": p["day"]})

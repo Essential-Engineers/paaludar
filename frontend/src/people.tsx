@@ -116,7 +116,7 @@ function MembersPage({ gid, back }: { gid: string; back?: () => void }) {
     return () => { live = false; };
   }, [gid, version, ui]);
   if (!v) return <p className="empty soft">Loading</p>;
-  const g = v.group, leads = app.me.user.role === "leader", myId = app.me.user.member_id;
+  const g = v.group, leads = app.me.user.role === "leader", myId = app.me.user.member_id, bearer = app.me.user.role === "office_bearer";
   const rate = (m: MemberRow) => m.measured_rate != null ? `${m.measured_rate} a day, measured` : `says ${m.declared_rate} a day (counted as ${m.rate} until measured)`;
 
   const addMember = () => ui.ask({
@@ -140,15 +140,27 @@ function MembersPage({ gid, back }: { gid: string; back?: () => void }) {
     ui.ask({
       title: own ? "Your PIN" : `${m.name}'s PIN`,
       sub: own ? "Four digits only you know. You key it before every statement and vote."
-        : "Hand her the phone and let her key it herself: four digits only she knows. She keys it before every statement and vote.",
+        : `Hand her the phone and let her key it herself: four digits only she knows. She keys it before every statement and vote.${m.status === "pending" ? "" : " The old PIN stops working. Whoever sets a PIN can't also change where she is paid."}`,
       fields: <Field label={own ? "Your PIN (4 digits)" : "Her PIN (4 digits)"}>
         <input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} required autoComplete="new-password" title="Four digits, like 4821"
           onInput={(e) => { const i = e.currentTarget; i.value = i.value.replace(/[^0-9]/g, "").slice(0, 4); }} />
       </Field>,
-      submit: "Set PIN", done: own ? "You are active: you can now be given work" : `${m.name} is active: she can now be given work`, after: again,
+      submit: "Set PIN", done: m.status !== "pending" ? "New PIN set" : own ? "You are active: you can now be given work" : `${m.name} is active: she can now be given work`, after: again,
       onSubmit: (x) => post(`/members/${encodeURIComponent(m.id)}/pin`, { pin: x.pin }),
     });
   };
+  const account = (m: MemberRow) => ui.ask({
+    title: m.id === myId ? "Where you are paid" : `Where ${m.name} is paid`,
+    sub: `Now ${m.paid_to}. The change takes effect only after ${m.id === myId ? "you say yes on a call, with your" : "she says yes on a call, with her"} PIN.`,
+    fields: <>
+      <Field label="UPI ID"><input name="upi_id" autoComplete="off" placeholder="name@bank" /></Field>
+      <Field label="Or bank account number"><input name="bank_account" inputMode="numeric" autoComplete="off" /></Field>
+      <Field label="Bank IFSC, with the account"><input name="ifsc" autoComplete="off" maxLength={11} /></Field>
+    </>,
+    submit: "Save", done: "Saved; waiting for the yes on a call", after: again,
+    onSubmit: (x) => api(`/members/${encodeURIComponent(m.id)}/payout-account`, { method: "PUT",
+      body: { upi_id: x.upi_id.trim() || null, bank_account: x.bank_account.trim() || null, ifsc: x.ifsc.trim() || null } }),
+  });
   const upi = () => ui.ask({
     title: "Where you are paid",
     sub: "Your own UPI ID. Only you can add it; once it is set, a change takes effect only after you confirm it on a call with your PIN.",
@@ -174,6 +186,8 @@ function MembersPage({ gid, back }: { gid: string; back?: () => void }) {
             <span className="chips">{m.trades.map((x) => <Chip key={x}>{tradeName(x)}</Chip>)}</span></span>
           <span className="row-btns">
             {leads && m.status === "pending" && <button className="btn small" onClick={() => pin(m)}>{m.id === myId ? "Set your own PIN" : "Set her PIN with her"}</button>}
+            {(leads || bearer) && m.status === "active" && <button className="btn small" onClick={() => pin(m)} aria-label={`New PIN for ${m.name}`}>New PIN</button>}
+            {(leads || bearer) && m.paid_to && <button className="btn small" onClick={() => account(m)} aria-label={`Change ${m.name}'s account`}>Change account</button>}
             {leads && m.id === myId && !m.paid_to && <button className="btn small" onClick={upi}>Add your UPI ID</button>}
           </span>
         </li>

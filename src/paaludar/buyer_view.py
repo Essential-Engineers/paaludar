@@ -17,15 +17,15 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import buyer_update, services, workload
+from . import buyer_update, family, inspection, services, workload
 from .core.money import BP
-from .models import (Assignment, AssignmentStatus, BuyerDeduction, BuyerLink, BuyerPayment, Delivery, Disbursement,
+from .models import (Assignment, AssignmentStatus, BuyerLink, BuyerPayment, Delivery, Disbursement,
                      DisbursementStatus, Federation, Group, GroupShare, Member, Order, OrderStatus, Payout)
 from .services import WorkflowError, record
 
 DEFAULT_DAYS = 90
 MAX_DAYS = 365
-VIEW_KEYS = {"order", "stage", "progress", "receipts", "payments", "makers", "as_of"}
+VIEW_KEYS = {"order", "stage", "progress", "receipts", "payments", "makers", "as_of", "cancelled", "checks"}
 STAGE = {
     OrderStatus.DRAFT: "Order received",
     OrderStatus.COSTED: "Being planned",
@@ -35,6 +35,7 @@ STAGE = {
     OrderStatus.PARTIAL: "Delivered, some pieces outstanding",
     OrderStatus.DELIVERED: "Delivered",
     OrderStatus.PAID: "Delivered",
+    OrderStatus.CANCELLED: "Cancelled",
 }
 
 
@@ -82,16 +83,16 @@ def resolve(s: Session, token: str) -> Order | None:
     return s.get(Order, link.order_id)
 
 
-def _paid_to_members_bp(s: Session, order: Order) -> int | None:
+def _paid_to_members_bp(s: Session, ids: list[int]) -> int | None:
     """Of the order value in payouts already paid out, the share that reached the women's own
     accounts (basis points). None until a member has been paid."""
     paid = s.scalar(select(func.coalesce(func.sum(Disbursement.amount), 0)).join(Payout).where(
-        Payout.order_id == order.id, Disbursement.line_id.is_not(None),
+        Payout.order_id.in_(ids), Disbursement.line_id.is_not(None),
         Disbursement.status == DisbursementStatus.PROCESSED))
     if not paid:
         return None
     value = s.scalar(select(func.coalesce(func.sum(Payout.received), 0)).where(
-        Payout.order_id == order.id, Payout.disbursements.any(Disbursement.status == DisbursementStatus.PROCESSED)))
+        Payout.order_id.in_(ids), Payout.disbursements.any(Disbursement.status == DisbursementStatus.PROCESSED)))
     return paid * 10_000 // value if value else None
 
 
@@ -124,33 +125,59 @@ def _forecast(s: Session, order: Order, day: date) -> tuple[dict, str]:
     return f, "agreeing" if waiting else "time_left"
 
 
+def stage(s: Session, order: Order) -> str:
+    """Where the buyer's order is, over all its rounds."""
+    fam = family.rounds(s, order)
+    last, k = fam[-1], len(fam)
+    if last.cancelled_at is not None and last.status != OrderStatus.CANCELLED:
+        return "Cancelled, finished pieces are being settled"
+    if k == 1 or last.status in (OrderStatus.CANCELLED, OrderStatus.PARTIAL, OrderStatus.DELIVERED, OrderStatus.PAID):
+        return STAGE.get(last.status, "Being planned")
+    return f"{family.word(k).capitalize()} round for the missing pieces: {STAGE.get(last.status, 'being planned').lower()}"
+
+
+def cancelled(s: Session, order: Order) -> dict | None:
+    """What the buyer reads about a cancelled order. `part`: they have accepted some of it."""
+    fam = family.rounds(s, order)
+    c = family.cancelled(fam[-1])
+    return c and {"by": c["by"], "reason": c["reason"], "on": c["at"], "settled": c["settled"], "part": family.accepted(s, fam) > 0}
+
+
 def view(s: Session, order: Order, day: date) -> dict:
+    fam = family.rounds(s, order)
+    order, last, ids = fam[0], fam[-1], [o.id for o in fam]
     fed = s.get(Federation, order.federation_id)
     out = {
         "as_of": day,
-        "order": {"buyer": order.buyer, "product": order.product, "quantity": order.quantity, "due": order.due,
+        "order": {"buyer": order.buyer, "product": order.product, "quantity": order.quantity, "due": last.due,
                   "price_per_piece": order.price_per_piece, "made_by": fed.name if fed else None},
-        "stage": STAGE.get(order.status, "Being planned"),
-        "progress": None, "receipts": [], "payments": None, "makers": None,
+        "stage": stage(s, order), "cancelled": cancelled(s, order),
+        "progress": None, "receipts": [], "payments": None, "makers": None, "checks": inspection.proof(s, ids),
     }
-    if order.started_on is not None and day >= order.started_on:
-        f, forecast = _forecast(s, order, day)
-        out["progress"] = {"made": f["made"], "delivered": f.get("delivered", 0), "accepted": f.get("accepted", 0),
-                           "outstanding": f.get("outstanding", order.quantity), "forecast": forecast,
+    # Pieces accepted in earlier rounds count as done; the ones the buyer returned are being made again.
+    got = family.accepted(s, fam[:-1])
+    if last.started_on is not None and day >= last.started_on:
+        f, forecast = _forecast(s, last, day)
+        out["progress"] = {"made": got + f["made"], "delivered": got + f.get("delivered", 0), "accepted": got + f.get("accepted", 0),
+                           "outstanding": f.get("outstanding", last.quantity), "forecast": forecast,
                            "short": f["short"] if forecast == "late" else None}
-    deliveries = list(s.scalars(select(Delivery).where(Delivery.order_id == order.id).order_by(Delivery.day, Delivery.id)))
+    elif len(fam) > 1:
+        got = family.accepted(s, fam)
+        out["progress"] = {"made": got, "delivered": got, "accepted": got, "outstanding": max(order.quantity - got, 0),
+                           "forecast": "next_round", "short": None}
+    if out["progress"] and last.cancelled_at is not None:
+        out["progress"] |= {"forecast": "cancelled", "short": None}
+    elif out["progress"] and last.status == OrderStatus.PARTIAL:
+        out["progress"] |= {"forecast": "missing", "short": None}
+    deliveries = list(s.scalars(select(Delivery).where(Delivery.order_id.in_(ids)).order_by(Delivery.day, Delivery.id)))
     out["receipts"] = [{"day": d.day, "sent": d.sent, "accepted": d.accepted, "ref": d.buyer_ref} for d in deliveries]
-    accepted = sum(d.accepted for d in deliveries)
-    if deliveries or order.status in (OrderStatus.IN_PRODUCTION, OrderStatus.PARTIAL, OrderStatus.DELIVERED, OrderStatus.PAID):
-        paid = list(s.scalars(select(BuyerPayment).where(BuyerPayment.order_id == order.id).order_by(BuyerPayment.day, BuyerPayment.id)))
-        deducted = s.scalar(select(func.coalesce(func.sum(BuyerDeduction.amount), 0)).where(BuyerDeduction.order_id == order.id))
-        value, total = accepted * order.price_per_piece, sum(p.amount for p in paid)
-        out["payments"] = {"for_accepted": value, "deducted": deducted, "paid": total,
-                           "balance": max(value - deducted - total, 0),
-                           "received": [{"day": p.day, "amount": p.amount, "ref": p.ref} for p in paid]}
-    groups = s.scalar(select(func.count()).select_from(GroupShare).where(GroupShare.order_id == order.id, GroupShare.proposed > 0))
+    if deliveries or last.cancelled_at is not None or order.status in (
+            OrderStatus.IN_PRODUCTION, OrderStatus.PARTIAL, OrderStatus.DELIVERED, OrderStatus.PAID):
+        paid = list(s.scalars(select(BuyerPayment).where(BuyerPayment.order_id.in_(ids)).order_by(BuyerPayment.day, BuyerPayment.id)))
+        out["payments"] = {**family.money(s, order), "received": [{"day": p.day, "amount": p.amount, "ref": p.ref} for p in paid]}
+    groups = s.scalar(select(func.count(func.distinct(GroupShare.group_id))).where(GroupShare.order_id.in_(ids), GroupShare.proposed > 0))
     if groups:
         women = s.scalar(select(func.count(func.distinct(Assignment.member_id))).where(
-            Assignment.order_id == order.id, Assignment.accepted > 0))
-        out["makers"] = {"groups": groups, "women": women, "paid_to_women_bp": _paid_to_members_bp(s, order)}
+            Assignment.order_id.in_(ids), Assignment.accepted > 0))
+        out["makers"] = {"groups": groups, "women": women, "paid_to_women_bp": _paid_to_members_bp(s, ids)}
     return out

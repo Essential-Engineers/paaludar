@@ -1,6 +1,6 @@
 import pytest
 
-from paaludar.ivr import dialog, numbers
+from paaludar.ivr import dialog, numbers, scripts
 
 KN = {
     7: "ಏಳು", 18: "ಹದಿನೆಂಟು", 21: "ಇಪ್ಪತ್ತೊಂದು", 23: "ಇಪ್ಪತ್ಮೂರು", 96: "ತೊಂಬತ್ತಾರು",
@@ -67,3 +67,14 @@ def test_dialog_understands_spoken_words():
     assert "18" in dialog.step(call, speech="ಹದಿನೆಂಟು").say
     t = dialog.step(call, speech="ಹೌದು")
     assert t.effect == ("checkin.count", {"made": 18})
+
+
+@pytest.mark.parametrize("lang", ["en", "kn", "hi"])
+def test_taking_no_pieces_is_not_thanked_as_a_yes(lang):
+    call = dialog.new_call("accept", lang, {"name": "Test", "product": "bags", "n": 9, "day": 8, "month": 2})
+    dialog.step(call)
+    for key in ("2", "0"):
+        assert not dialog.step(call, digits=key).done
+    end = dialog.step(call, digits="1")
+    assert end.done and end.effect == ("accept", {"accept": 0})
+    assert "0" not in end.say and end.say == scripts.say(lang, "accept_none")

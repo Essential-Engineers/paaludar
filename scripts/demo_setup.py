@@ -46,16 +46,51 @@ from paaludar.seed import DEMO_PASSWORD, SIM_PIN, seed
 GROUPS = ("SIM-SHG-01", "SIM-SHG-02", "SIM-SHG-03", "SIM-SHG-04")  # SHG-03 speaks Hindi, the rest Kannada
 
 
+def ok(r):
+    r.raise_for_status()
+    return r.json()
+
+
+def material(c: TestClient, oid: int, fed: str, day: date, groups) -> None:
+    """The federation has bought the cloth and thread and sent each group its part; the leaders have counted it."""
+    url, office = f"/orders/{oid}", f"{fed}:office-bearer"
+    view = lambda: ok(c.get("/dashboard/federation", params={"order_id": oid, "day": day.isoformat()}))["material"]  # noqa: E731
+    for name, unit, each, price, supplier in (("Natural cotton cloth", "metre", 450, rupees(36), "Simulated Textile Mill"),
+                                              ("Cotton thread", "reel", 20, rupees(25), "Simulated Trimmings Shop")):
+        mid = ok(c.post(f"{url}/materials", json={"name": name, "unit": unit, "per_piece": each, "actor": office}))["id"]
+        item = next(x for x in view()["items"] if x["id"] == mid)
+        n = max(item["to_buy"], sum(g["suggest"] for g in item["groups"]))
+        ok(c.post(f"{url}/materials/{mid}/bought", json={"amount": n, "good": n, "cost": n * price, "supplier": supplier, "actor": office}))
+    items = view()["items"]
+    for g in groups:
+        amounts = {x["id"]: next(y["suggest"] for y in x["groups"] if y["id"] == g) for x in items}
+        for move in ok(c.post(f"{url}/groups/{g}/material", json={"amounts": amounts, "actor": office}))["ids"]:
+            n = next(a["amount"] for x in ok(c.get("/dashboard/leader", params={"order_id": oid, "group_id": g, "day": day.isoformat()}))["material"]["items"]
+                     for a in x["arriving"] if a["id"] == move)
+            ok(c.post(f"{url}/material-moves/{move}/received", json={"good": n, "actor": f"{g}-M01"}))
+
+
+def first_pieces(c: TestClient, oid: int, but: tuple[str, ...] = ()) -> None:
+    """Every member's first piece has passed, except the last two of each group in `but`: those wait for the leader."""
+    for a in c.get(f"/orders/{oid}").json()["assignments"]:
+        g, _, m = a["member"].rpartition("-M")
+        if a["accepted"] and not (g in but and int(m) > 8):
+            ok(c.post(f"/orders/{oid}/checks", json={"member_id": a["member"], "kind": "first", "actor": f"{g}-M01"}))
+
+
 def to_voting(c: TestClient, oid: int, g: str) -> None:
     leader, fed = f"{g}-M01", "SIM-CLF-01:office-bearer"
     order = c.get(f"/orders/{oid}").json()
     passed = 0
     for a in order["assignments"]:
         if a["member"].startswith(g) and a["accepted"]:
-            ok = a["accepted"] - (4 if a["member"] == f"{g}-M03" else 0)
-            passed += ok
+            good = a["accepted"] - (4 if a["member"] == f"{g}-M03" else 0)
+            passed += good
             c.post(f"/orders/{oid}/handovers", json={"member_id": a["member"], "handed_in": a["accepted"],
-                                                     "passed": ok, "leader": leader})
+                                                     "passed": good, "leader": leader})
+    if order["checked"]:
+        look = next(x for x in ok(c.get("/dashboard/federation", params={"order_id": oid, "day": date.today().isoformat()}))["groups"] if x["id"] == g)["dispatch"]["look_at"]
+        ok(c.post(f"/orders/{oid}/groups/{g}/dispatch-check", json={"looked_at": look, "actor": fed}))
     sent = min(passed, next(x["proposed"] for x in order["shares"] if x["group"] == g))
     c.post(f"/orders/{oid}/groups/{g}/receipt", json={"day": date.today().isoformat(), "sent": sent,
                                                       "accepted": sent - 10, "buyer_ref": "GRN-DEMO-1", "actor": fed})
@@ -127,10 +162,6 @@ def more_federations() -> None:
 
 def buyers(c: TestClient, day: date) -> None:
     """Three requests, each waiting at a different point: a call, a deposit, and a sample to approve."""
-    def ok(r):
-        r.raise_for_status()
-        return r.json()
-
     def ask(fed: str, **x) -> tuple[str, int]:
         token = secrets.token_urlsafe(32)
         ok(c.post("/request/send", json={"token": token, "federation_id": fed, "state": "Karnataka", "trade": "tailoring", "sample": "hand",
@@ -184,10 +215,15 @@ def build(stage: str = "production", groups=("SIM-SHG-03",), today: date | None 
         c.post(f"/orders/{oid}/quote", json={"daily_wage": rupees(400)})
         c.post(f"/orders/{oid}/split", json={"today": day.isoformat()})
         c.post(f"/orders/{oid}/split/approve", json={"approver": "SIM-CLF-01:office-bearer"})
+        checked = c.get(f"/orders/{oid}").json()["checked"]
+        if checked:
+            material(c, oid, "SIM-CLF-01", day, GROUPS)
         for g in GROUPS:
             c.post(f"/orders/{oid}/groups/{g}/split", json={"leader": f"{g}-M01", "today": day.isoformat()})
         for a in c.get(f"/orders/{oid}").json()["assignments"]:
             c.post(f"/assignments/{a['id']}/respond", json={"accept": a["proposed"]})
+        if checked:
+            first_pieces(c, oid, tuple(g for g in GROUPS if g not in groups))
         print(f"order {oid} in production; members accepted their shares")
         if stage in ("voting", "deciding", "showcase"):
             for g in groups:

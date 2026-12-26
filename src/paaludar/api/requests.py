@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import briefing, onboarding, requests, trades
+from .. import briefing, inspection, onboarding, requests, trades
 from ..core import password
 from ..core.schedule import IST
 from ..db import get_session, settings
@@ -133,8 +133,10 @@ class RequestIn(BaseModel):
 
 @router.post("/request/send")
 def request_send(body: RequestIn, req: Request, s: DB):
-    if body.website or body.seconds < 3:
+    if body.website:
         return _private({"ok": True})  # a bot learns nothing; nothing is kept
+    if body.seconds < 3:  # the page waits this long by itself; a person must never think a dropped form was sent
+        raise HTTPException(409, "That was very quick. Check the form and press Send again.")
     limit(req, "send", 10, 86_400)
     requests.tidy(s)
     r = _run(s, requests.submit, body.model_dump(exclude={"consent", "website", "seconds"}), _today())
@@ -184,7 +186,7 @@ def request_add_photo(req: Request, s: DB, token: Annotated[str, Form(max_length
     limit(req, "photo", 20, 3600)
     if r.called_at is None or r.status not in requests.OPEN or len(r.photos or []) >= requests.MAX_PHOTOS:
         raise HTTPException(409, f"You can add up to {requests.MAX_PHOTOS} photos after the federation has phoned you.")
-    path = save_upload(f"request-{r.id}", photo, check_content=True)
+    path = save_upload(f"request-{r.id}", photo)
     try:
         _run(s, requests.add_photo, r, path)
     except HTTPException:
@@ -196,6 +198,7 @@ def request_add_photo(req: Request, s: DB, token: Annotated[str, Form(max_length
 class PhotoIn(TokenIn):
     photo: int | None = None  # one of the buyer's own
     round: int | None = None  # or a sample's
+    report: int | None = None  # or the one sent with a report
 
 
 @router.post("/request/see-photo")
@@ -203,6 +206,8 @@ def request_see_photo(body: PhotoIn, req: Request, s: DB):
     r = _mine(s, req, body.token)
     if body.round is not None and r.order_id:
         return _round_photo(s, s.get(Order, r.order_id), body.round)
+    if body.report is not None and r.order_id:
+        return _report_photo(s, s.get(Order, r.order_id), body.report)
     return _own_photo(r, body.photo)
 
 
@@ -213,6 +218,32 @@ def _own_photo(r: BuyerRequest, i: int | None):
 
 def _round_photo(s: Session, o: Order, round_: int):
     return serve_photo(next((x.photo for x in briefing.rounds(s, o) if x.round == round_), None))
+
+
+def _report_photo(s: Session, o: Order, report_id: int):
+    return serve_photo(next((x.photo for x in inspection.reports(s, o) if x.id == report_id), None))
+
+
+@router.post("/request/report")
+def request_report(req: Request, s: DB, token: Annotated[str, Form(max_length=300)], pieces: Annotated[int, Form(ge=1, le=1_000_000)],
+                   reason: Annotated[str, Form(max_length=300)], label: Annotated[str | None, Form(max_length=60)] = None,
+                   photo: UploadFile | None = File(None)):
+    """The buyer reports a fault, with a photo if they have one. It changes no count and no money."""
+    r = _mine(s, req, token)
+    limit(req, "report", 20, 3600)
+    if r.order_id is None:
+        raise HTTPException(409, "there is no order yet")
+    o = s.get(Order, r.order_id)
+    if not inspection.can_report(s, o, _today()):
+        raise HTTPException(409, "Problems can be reported once pieces have been sent, for the days agreed in your terms. After that, call the federation.")
+    path = save_upload(f"report-{o.id}", photo) if photo is not None and photo.filename else None
+    try:
+        _run(s, inspection.report, o, pieces, reason, label, path, _today())
+    except HTTPException:
+        if path:
+            Path(path).unlink(missing_ok=True)
+        raise
+    return _private(requests.buyer_out(s, r))
 
 
 class SampleIn(TokenIn):
@@ -227,6 +258,15 @@ def request_sample(body: SampleIn, req: Request, s: DB):
     if r.order_id is None:
         raise HTTPException(409, "there is no sample yet")
     _run(s, briefing.answer_sample, s.get(Order, r.order_id), body.round, body.ok, body.change)
+    return _private(requests.buyer_out(s, r))
+
+
+@router.post("/request/extra-sample")
+def request_extra_sample(body: TokenIn, req: Request, s: DB):
+    r = _mine(s, req, body.token)
+    if r.order_id is None:
+        raise HTTPException(409, "there is no sample yet")
+    _run(s, briefing.agree_extra, s.get(Order, r.order_id))
     return _private(requests.buyer_out(s, r))
 
 
@@ -465,6 +505,26 @@ def send_sample(order_id: int, p: Me, s: DB, by_hand: Annotated[bool, Form()], p
         Path(path).unlink(missing_ok=True)
         raise
     return {"round": r.round}
+
+
+class ExtraIn(BaseModel):
+    text: str = Field(max_length=500, description="the buyer reads it before agreeing")
+
+
+@router.post("/orders/{order_id}/extra-sample")
+def ask_extra_sample(order_id: int, body: ExtraIn, p: Me, s: DB):
+    """The samples in the terms are used up: ask the buyer to agree to one more."""
+    _run(s, briefing.ask_extra, _order(s, order_id), body.text, act(p))
+    return {"ok": True}
+
+
+@router.get("/orders/{order_id}/buyer-photos/{index}", include_in_schema=False)
+def buyer_photo(order_id: int, index: int, s: DB):
+    """What the buyer wants, for the leaders who make it."""
+    r = briefing.buyers_request(s, _order(s, order_id))
+    if r is None:
+        raise HTTPException(404, "photo not found")
+    return _own_photo(r, index)
 
 
 @router.get("/orders/{order_id}/rounds/{round_}/photo", include_in_schema=False)

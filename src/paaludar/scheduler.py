@@ -9,13 +9,13 @@ is injected: the default creates a simulated call, and only scripts/scheduler.py
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import exists, select, update
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from . import alerts, calls, payouts
+from . import alerts, calls, disbursements, payouts
 from .core import schedule
-from .models import (Absence, Assignment, Call, CallJob, CheckIn, Group, Handover, JobStatus, Member, Order, OrderStatus,
+from .models import (Absence, Assignment, AssignmentStatus, Call, CallJob, CheckIn, Group, Handover, JobStatus, Member, Order, OrderStatus,
                      Payout, PayoutLine, PayoutStatus, Transfer, TransferStatus)
 from .production import last_work_day
 from .services import WorkflowError, record
@@ -44,14 +44,17 @@ def _queue(s: Session, rows: list[dict]) -> int:
 def plan_round(s: Session, day: date) -> int:
     """Tonight's calls: a check-in for every member with accepted pieces in an order in production
     who hasn't handed them in yet,
-    a call for each pending reserve offer and a statement call for every member who hasn't voted on an open payout. Safe to run again."""
+    a call for each number or offer nobody has answered, for each account waiting to be confirmed, and a
+    statement call for every member who hasn't voted on an open payout. Safe to run again."""
     due, rows = schedule.round_at(day), []
-    for o in s.scalars(select(Order).where(Order.status == OrderStatus.IN_PRODUCTION)):
+    for o in s.scalars(select(Order).where(Order.status == OrderStatus.IN_PRODUCTION, Order.cancelled_at.is_(None))):
         if not (o.started_on and o.started_on <= day <= last_work_day(o)):
             continue
-        for t in s.scalars(select(Transfer).where(Transfer.order_id == o.id, Transfer.from_member.is_(None),
+        for t in s.scalars(select(Transfer).where(Transfer.order_id == o.id,
                                                    Transfer.status == TransferStatus.PROPOSED, Transfer.proposed_on <= day)):
             rows.append({"member_id": t.to_member, "order_id": o.id, "flow": "offer", "ref_id": t.id, "day": day})
+        for a in s.scalars(select(Assignment).where(Assignment.order_id == o.id, Assignment.status == AssignmentStatus.PROPOSED)):
+            rows.append({"member_id": a.member_id, "order_id": o.id, "flow": "accept", "ref_id": a.id, "day": day})
         handed = select(Handover.member_id).where(Handover.order_id == o.id)
         for m in s.scalars(select(Assignment.member_id).where(Assignment.order_id == o.id, Assignment.accepted > 0,
                                                               Assignment.member_id.not_in(handed))):
@@ -60,6 +63,11 @@ def plan_round(s: Session, day: date) -> int:
         Payout.status == PayoutStatus.VOTING, PayoutLine.vote.is_(None))
     for line_id, m, oid in s.execute(open_lines):
         rows.append({"member_id": m, "order_id": oid, "flow": "statement", "ref_id": line_id, "day": day})
+    # A changed bank account or UPI ID, waiting for her PIN and her yes. The call is about her latest order.
+    for m in s.scalars(select(Member).where(or_(Member.pending_upi_id.is_not(None), Member.pending_bank_account.is_not(None)))):
+        oid = s.scalar(select(func.max(Assignment.order_id)).where(Assignment.member_id == m.id))
+        if oid is not None:
+            rows.append({"member_id": m.id, "order_id": oid, "flow": "account", "ref_id": None, "day": day})
     n = _queue(s, [r | {"attempt": 1, "reason": "round", "due_at": due, "status": JobStatus.PENDING} for r in rows])
     if n:
         record(s, "schedule.round", "scheduler", {"day": day.isoformat(), "calls": n})
@@ -70,7 +78,7 @@ def plan_leaders(s: Session, day: date) -> int:
     """This morning's calls to leaders (L-07): one per leader and order, about the evening before, only
     when there is something she hasn't been told. Safe to run again."""
     about, rows = day - timedelta(days=1), []
-    for o in s.scalars(select(Order).where(Order.status == OrderStatus.IN_PRODUCTION)):
+    for o in s.scalars(select(Order).where(Order.status == OrderStatus.IN_PRODUCTION, Order.cancelled_at.is_(None))):
         for gs in o.shares:
             g = s.get(Group, gs.group_id)
             if gs.proposed and alerts.pending(s, o, g.id, about):
@@ -92,6 +100,8 @@ def _absent(s: Session, order_id: int, member_id: str, day: date) -> bool:
 def not_needed(s: Session, job: CallJob) -> str | None:
     """Why this call should no longer be placed, checked just before placing it."""
     member = s.get(Member, job.member_id)
+    if job.flow in ("checkin", "accept", "offer", "leader") and s.get(Order, job.order_id).cancelled_at is not None:
+        return "order is cancelled"
     if job.flow == "offer":
         t = s.get(Transfer, job.ref_id)
         if not t or t.status != TransferStatus.PROPOSED:
@@ -99,6 +109,13 @@ def not_needed(s: Session, job: CallJob) -> str | None:
         if _absent(s, job.order_id, job.member_id, job.day):
             return "away that day"
         return None
+    if job.flow == "accept":
+        a = s.get(Assignment, job.ref_id)
+        return "already answered" if a is None or a.status != AssignmentStatus.PROPOSED else None
+    if job.flow == "account":
+        if disbursements.pending(member) is None:
+            return "no account is waiting"
+        return "PIN not set or locked; her leader must reset it" if not member.pin_hash or payouts.pin_locked(member) else None
     if job.flow == "checkin":
         order = s.get(Order, job.order_id)
         if order.status != OrderStatus.IN_PRODUCTION:

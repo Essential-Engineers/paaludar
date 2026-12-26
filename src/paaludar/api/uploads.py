@@ -14,19 +14,18 @@ MAX_PHOTO = 10 * 1024 * 1024
 MAGIC = {".jpg": (b"\xff\xd8\xff",), ".jpeg": (b"\xff\xd8\xff",), ".png": (b"\x89PNG\r\n\x1a\n",), ".webp": (b"RIFF",)}
 
 
-def save_upload(folder: str, f: UploadFile, check_content: bool = False) -> str:
-    """folder is ours, never from the request. check_content: for photos from people who aren't signed in."""
+def save_upload(folder: str, f: UploadFile) -> str:
+    """folder is ours, never from the request. A file must be what its name says, whoever sends it."""
     name = (f.filename or "").lower()
     suffix = next((x for x in MAGIC if name.endswith(x)), None)  # the ending is ours, not the sender's text
     if suffix is None:
         raise HTTPException(415, "photo must be jpg, png or webp")
     if f.size is not None and f.size > MAX_PHOTO:
         raise HTTPException(413, "photo is too large; send one under 10 MB")
-    if check_content:
-        head = f.file.read(12)
-        f.file.seek(0)
-        if not head.startswith(MAGIC[suffix]) or (suffix == ".webp" and head[8:12] != b"WEBP"):
-            raise HTTPException(415, "that file is not a photo")
+    head = f.file.read(12)
+    f.file.seek(0)
+    if not head.startswith(MAGIC[suffix]) or (suffix == ".webp" and head[8:12] != b"WEBP"):
+        raise HTTPException(415, "that file is not a photo")
     root = os.path.normpath(settings.upload_dir)
     to = os.path.normpath(os.path.join(root, folder, f"{uuid.uuid4().hex}{suffix}"))
     if not to.startswith(root + os.sep):

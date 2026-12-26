@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useApp } from "./appContext";
-import { capital, dayTitle, n, plural, shortDate, todayIndia } from "./format";
+import { capital, dayTitle, n, plural, roundName, shortDate, todayIndia } from "./format";
 import type { TodayItem } from "./types";
 
 /** The page's heading: the day, what it is about, one line of terms, and the order picker beside it. */
@@ -17,7 +17,7 @@ export function OrderHead({ day, title, line, picker }: { day: string; title: st
   );
 }
 
-const STEP: Record<string, string> = { cost: "Cost", split: "Split", members: "Members agree", making: "Making", delivery: "Delivery", vote: "Vote", paid: "Paid" };
+const STEP: Record<string, string> = { cost: "Cost", split: "Split", ready: "Sample and material", members: "Members agree", making: "Making", delivery: "Delivery", vote: "Vote", paid: "Paid" };
 
 /** The order's life as a line of steps. Groups move on their own, so several steps can be current:
  *  `at` is the step each group is on (one entry while the whole order is being planned). */
@@ -62,7 +62,7 @@ export function Picker({ orderId, groupId, setGroup }: { orderId: number; groupI
       <label>
         Order
         <select value={orderId} onChange={(e) => app.showOrder(Number(e.target.value))}>
-          {app.orders.map((o) => <option key={o.id} value={o.id}>#{o.id} {capital(o.product)}, {o.buyer}</option>)}
+          {app.orders.map((o) => <option key={o.id} value={o.id}>#{o.id} {capital(o.product)}, {o.buyer}{o.round > 1 ? ` (${roundName(o.round)})` : ""}{o.status === "cancelled" ? " (cancelled)" : ""}</option>)}
         </select>
       </label>
       {setGroup && groups.length > 1 && (

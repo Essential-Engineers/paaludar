@@ -20,6 +20,17 @@ def no_lyzr(monkeypatch):
 
 
 @pytest.fixture(autouse=True, scope="session")
+def orders_without_checks():
+    """Most tests are about something else, so their orders skip the material and the checks on the work, as
+    orders from before those steps do. tests/test_materials.py asks for them ("checked": True)."""
+    from paaludar import inspection
+
+    inspection.FOR_NEW_ORDERS = False
+    yield
+    inspection.FOR_NEW_ORDERS = True
+
+
+@pytest.fixture(autouse=True, scope="session")
 def trusted_api():
     """Most tests drive the API as the actors their requests name, as before sign-in existed.
     tests/test_auth.py switches this off (real_auth) to go through sign-in, roles and scope."""

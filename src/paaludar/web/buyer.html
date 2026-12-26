@@ -76,24 +76,34 @@ function render(v) {
     <p class="soft">${n(o.quantity)} pieces, due ${longDate(o.due)}${o.made_by ? `. Made by ${esc(o.made_by)}` : ""}.</p>
     <span class="stage">${esc(v.stage)}</span></div>`;
 
+  if (v.cancelled) h += `<section aria-labelledby="c-h"><h2 id="c-h">${`${v.cancelled.part ? "The rest of this order" : "This order"} was cancelled ${v.cancelled.by === "buyer" ? "at the buyer's request" : "by the federation"}`}</h2>
+    <p class="note warn">${esc(v.cancelled.reason)}</p>${v.cancelled.settled ? "" : `<p class="soft" style="margin-top:.6rem">Finished pieces are still being received and settled.</p>`}</section>`;
   h += `<section aria-labelledby="p-h"><h2 id="p-h">Progress</h2>`;
-  if (!g) h += `<p>The groups have not started making it yet. Progress appears here once they do.</p>`;
+  if (!g) h += `<p>${v.cancelled ? "The groups had not started making it." : "The groups have not started making it yet. Progress appears here once they do."}</p>`;
   else {
-    const sent = g.delivered, made = Math.max(g.made, sent);
+    const sent = g.delivered, ended = v.stage.startsWith("Delivered"), made = ended ? sent : Math.max(g.made, sent);
     h += `<div class="big"><b>${n(g.accepted)}</b><span>of ${n(o.quantity)} pieces accepted by you</span></div>
       <div class="bar" role="img" aria-label="${n(g.accepted)} accepted, ${n(sent)} delivered, ${n(made)} made, of ${n(o.quantity)}">
         <i class="ok" style="width:${pct(g.accepted, o.quantity)}%"></i><i class="sent" style="width:${pct(sent - g.accepted, o.quantity)}%"></i>
         <i class="made" style="width:${pct(made - sent, o.quantity)}%"></i></div>
       <ul class="legend"><li style="--c:var(--c-ok)">Accepted ${n(g.accepted)}</li><li style="--c:var(--c-sent)">Delivered, not accepted ${n(sent - g.accepted)}</li>
-        <li style="--c:var(--c-made)">Made, not yet delivered ${n(made - sent)}</li><li style="--c:var(--c-left)">Still to make or deliver ${n(Math.max(o.quantity - made, 0))}</li></ul>`;
+        <li style="--c:var(--c-made)">Made, not yet delivered ${n(made - sent)}</li>${v.cancelled ? "" : `<li style="--c:var(--c-left)">Still to make or deliver ${n(ended ? g.outstanding : Math.max(o.quantity - made, 0))}</li>`}</ul>`;
     const left = `There is time to make the remaining ${n(g.outstanding)} pieces by ${longDate(o.due)}.`;
-    h += g.forecast === "on_track"
+    h += g.forecast === "cancelled" || !g.outstanding ? ""
+      : g.forecast === "missing" ? `<p class="note warn">${n(g.outstanding)} pieces are still missing. The federation will agree with you how to handle them.</p>`
+      : g.forecast === "next_round" ? `<p class="note">The groups will make the remaining ${n(g.outstanding)} pieces in another round, by ${longDate(o.due)}.</p>`
+      : g.forecast === "on_track"
       ? `<p class="note">On track: at the current pace the remaining ${n(g.outstanding)} pieces will be ready by ${longDate(o.due)}.</p>`
       : g.forecast === "agreeing" ? `<p class="note">The groups are still agreeing who makes what. ${left}</p>`
       : g.forecast === "time_left" ? `<p class="note">${left}</p>`
       : `<p class="note warn">${n(g.short)} pieces may not be ready by ${longDate(o.due)} at the current pace. The federation will contact you about them.</p>`;
   }
   h += `</section>`;
+
+  const ck = v.checks;
+  if (ck && (ck.first_pieces || ck.looked_at)) h += `<section aria-labelledby="k-h"><h2 id="k-h">Checks on the work</h2>
+    <ul class="checks">${ck.first_pieces ? `<li>${n(ck.first_pieces)} ${ck.first_pieces === 1 ? "woman's first piece was" : "women's first pieces were"} checked against your approved sample.</li>` : ""}
+    ${ck.looked_at ? `<li>The federation looked at ${n(ck.looked_at)} finished ${ck.looked_at === 1 ? "piece" : "pieces"} before sending${ck.set_aside ? ` and set ${n(ck.set_aside)} aside` : ". None had a fault"}.</li>` : ""}</ul></section>`;
 
   if (v.receipts.length) h += `<section aria-labelledby="r-h"><h2 id="r-h">Your receipts</h2>
     <table><thead><tr><th>Received</th><th class="n">Sent</th><th class="n">Accepted</th><th>Your receipt note</th></tr></thead><tbody>
@@ -103,13 +113,15 @@ function render(v) {
   if (pay) h += `<section aria-labelledby="m-h"><h2 id="m-h">Payments</h2>
     <dl class="money"><dt>Accepted pieces at ${inr(o.price_per_piece)}</dt><dd>${inr(pay.for_accepted)}</dd>
       ${pay.deducted ? `<dt>Your deductions</dt><dd>−${inr(pay.deducted)}</dd>` : ""}
-      <dt>Paid by you</dt><dd>−${inr(pay.paid)}</dd><dt class="total">Balance due now</dt><dd class="total">${inr(pay.balance)}</dd></dl>
+      ${pay.kept ? `<dt>Already spent on material and work</dt><dd>${inr(pay.kept)}</dd>` : ""}
+      <dt>Paid by you${pay.received.some(p => p.amount < 0) ? ", less refunds" : ""}</dt><dd>${pay.paid ? "−" : ""}${inr(pay.paid)}</dd>
+      ${pay.owed_back ? `<dt class="total">To be paid back to you</dt><dd class="total">${inr(pay.owed_back)}</dd>` : `<dt class="total">Balance due now</dt><dd class="total">${inr(pay.balance)}</dd>`}</dl>
     ${pay.received.length ? `<table><thead><tr><th>Paid on</th><th class="n">Amount</th><th>Reference</th></tr></thead><tbody>
-      ${pay.received.map(p => `<tr><td>${longDate(p.day)}</td><td class="n">${inr(p.amount)}</td><td>${esc(p.ref)}</td></tr>`).join("")}</tbody></table>`
+      ${pay.received.map(p => `<tr><td>${longDate(p.day)}</td><td class="n">${p.amount < 0 ? `Refund ${inr(-p.amount)}` : inr(p.amount)}</td><td>${esc(p.ref)}</td></tr>`).join("")}</tbody></table>`
       : `<p class="soft">No payment recorded yet.</p>`}
     <p class="soft" style="margin-top:.75rem">You pay the federation's own account. Your money for accepted pieces is what releases the women's pay.</p></section>`;
 
-  if (mk) h += `<section aria-labelledby="w-h"><h2 id="w-h">${v.stage.startsWith("Delivered") ? "Who made it" : "Who is making it"}</h2>
+  if (mk) h += `<section aria-labelledby="w-h"><h2 id="w-h">${/^(Delivered|Cancelled)/.test(v.stage) ? "Who made it" : "Who is making it"}</h2>
     <p class="makers">${mk.women ? `${n(mk.women)} ${mk.women === 1 ? "woman" : "women"}` : "Women"} in ${n(mk.groups)} self-help group${mk.groups === 1 ? "" : "s"}${o.made_by ? ` of ${esc(o.made_by)}` : ""}.</p>
     ${mk.paid_to_women_bp != null ? `<p style="margin-top:.6rem">${(mk.paid_to_women_bp / 100).toFixed(1)}% of the value of the pieces paid out so far went straight to the women's own accounts.</p>` : ""}
     <p class="soft" style="margin-top:.6rem">${mk.paid_to_women_bp != null ? "Each woman agreed her share of the work on a phone call, and her group voted on the pay before it was released."

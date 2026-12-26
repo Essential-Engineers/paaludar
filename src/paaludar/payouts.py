@@ -4,7 +4,7 @@ Built only from closed delivery numbers, so a statement never changes under a me
 it. The money is split by core.payout; nothing here invents or rounds a number on its own.
 """
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import advances
@@ -22,7 +22,7 @@ def _payout(s: Session, order: Order, group_id: str) -> Payout | None:
 
 def prepare_payout(s: Session, order: Order, group_id: str, fund_bp: int, leader: str) -> Payout:
     """The leader prepares the group's payout once its delivery is closed. Material is charged for
-    every piece handed in (rejects used material too); overhead at the order's per-piece rate for
+    every piece handed in (rejects used material too), except pieces the material itself spoiled; overhead at the order's per-piece rate for
     the pieces the buyer accepted. Can be re-prepared until voting starts."""
     group = s.get(Group, group_id)
     if group is None:
@@ -41,7 +41,7 @@ def prepare_payout(s: Session, order: Order, group_id: str, fund_bp: int, leader
     try:
         plan = core.plan_payout(
             received=d.accepted * order.price_per_piece - deducted(s, order, group_id),
-            material=sum(h.handed_in for h in handovers) * order.material_per_piece,
+            material=sum(h.handed_in - h.material_faults for h in handovers) * order.material_per_piece,
             overhead=order.overhead_total * d.accepted // order.quantity,
             group_fund_bp=fund_bp, work=work,
         )
@@ -65,6 +65,15 @@ def prepare_payout(s: Session, order: Order, group_id: str, fund_bp: int, leader
     })
     s.flush()
     return p
+
+
+def uncovered_costs(s: Session, order: Order, group_id: str) -> int:
+    """How far the buyer's money for this group falls short of its material and other costs. 0: there is pay to share."""
+    d = s.scalars(select(Delivery).where(Delivery.order_id == order.id, Delivery.group_id == group_id)).first()
+    handed = s.scalar(select(func.coalesce(func.sum(Handover.handed_in - Handover.material_faults), 0)).join(Member).where(
+        Handover.order_id == order.id, Member.group_id == group_id))
+    costs = handed * order.material_per_piece + order.overhead_total * d.accepted // order.quantity
+    return max(costs + deducted(s, order, group_id) - d.accepted * order.price_per_piece, 0)
 
 
 def deducted(s: Session, order: Order, group_id: str) -> int:
@@ -99,6 +108,8 @@ def record_deduction(s: Session, order: Order, group_id: str, amount: int, reaso
     s.flush()
     if p is None:
         return None  # the leader's payout will start from the lower amount
+    if uncovered_costs(s, order, group_id):
+        raise WorkflowError("after that deduction the group's money would not cover its material; settle it with the buyer first")
     if p.status != PayoutStatus.DRAFT:
         record(s, "payout.reopened", actor, {"order": order.id, "group": group_id, "was": p.status,
                                              "votes_dropped": sum(1 for ln in p.lines if ln.vote)})

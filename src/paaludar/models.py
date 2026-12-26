@@ -76,6 +76,7 @@ class OrderStatus(StrEnum):
     PARTIAL = "partial"  # all groups closed, but the buyer accepted fewer than ordered
     DELIVERED = "delivered"
     PAID = "paid"
+    CANCELLED = "cancelled"  # ended early (family.py); finished pieces have been received and closed
 
 
 class Order(Base):
@@ -95,6 +96,17 @@ class Order(Base):
     reserve: Mapped[int] = mapped_column(default=0)
     started_on: Mapped[date | None] = mapped_column(Date)
     sample_photo: Mapped[str | None]  # buyer-approved sample, the quality reference
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), index=True)  # the buyer's order this is a later round of
+    # Cancelled: set at once; the status follows when finished pieces have been received and closed.
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_by: Mapped[str | None]  # buyer | federation: whose wish it was
+    cancel_reason: Mapped[str | None]  # as the buyer reads it
+    cancel_kept: Mapped[int | None] = mapped_column(BigInteger)  # paise already spent that the terms let the federation keep
+    extra_rounds: Mapped[int] = mapped_column(default=0, server_default=text("0"))  # samples the buyer agreed to beyond the terms
+    extra_ask: Mapped[str | None]  # the federation asks for one more; waiting for the buyer
+    # The federation buys the material, and work is checked at each step (materials.py, inspection.py).
+    # False for orders that began before these steps existed: they finish the way they started.
+    checked: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     shares: Mapped[list["GroupShare"]] = relationship(back_populates="order", order_by="GroupShare.group_id")
 
@@ -233,13 +245,17 @@ class QualityDecision(StrEnum):
 
 
 class QualityCheck(Base):
-    """Member photo compared with the approved sample. The model only flags; the leader decides."""
+    """One look at a member's pieces against the approved sample: her first piece, a few midway, or a photo.
+    The model only flags; the leader decides. The latest decision stands: rework stays open until a later pass."""
 
     __tablename__ = "quality_checks"
     id: Mapped[int] = mapped_column(primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
     member_id: Mapped[str] = mapped_column(ForeignKey("members.id"))
-    photo: Mapped[str]
+    kind: Mapped[str] = mapped_column(default="photo", server_default="photo")  # inspection.KINDS
+    pieces: Mapped[int] = mapped_column(default=1, server_default=text("1"))  # looked at
+    faulty: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    photo: Mapped[str | None]  # None: checked in the hand
     checker: Mapped[str]
     flags: Mapped[list] = mapped_column(JSON, default=list)
     decision: Mapped[QualityDecision] = mapped_column(String, default=QualityDecision.PENDING)
@@ -258,6 +274,8 @@ class Handover(Base):
     member_id: Mapped[str] = mapped_column(ForeignKey("members.id"))
     handed_in: Mapped[int]
     passed: Mapped[int]
+    # Of the failed ones, spoiled by faulty material and not by her work: not held against her group, nor charged to it.
+    material_faults: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     recorded_by: Mapped[str]
     paid: Mapped[int | None]  # pieces she is paid for; set when the buyer's receipt is recorded
 
@@ -326,7 +344,8 @@ class PayoutLine(Base):
 
 
 class BuyerPayment(Base):
-    """Money the buyer paid the federation for an order. A payout is released only against it."""
+    """Money the buyer paid the federation for an order. A payout is released only against it. A negative
+    amount is a refund the federation paid back (family.refund)."""
 
     __tablename__ = "buyer_payments"
     __table_args__ = (UniqueConstraint("order_id", "ref"),)  # the same bank reference twice is one payment
@@ -585,3 +604,69 @@ class LoginSession(Base):
     csrf: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Material(Base):
+    """One thing an order is made from. Amounts are whole units; the amount in a piece is in thousandths."""
+
+    __tablename__ = "materials"
+    __table_args__ = (UniqueConstraint("order_id", "name"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    name: Mapped[str]
+    unit: Mapped[str]  # materials.UNITS
+    per_piece: Mapped[int]  # thousandths of a unit
+    waste_bp: Mapped[int]
+    added_by: Mapped[str]
+
+
+class MaterialMove(Base):
+    """Material bought, sent to a group, handed to a member, found faulty or sent back. Rows are added, never changed,
+    except that a leader answers the one sent to her."""
+
+    __tablename__ = "material_moves"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey("materials.id"), index=True)
+    kind: Mapped[str]  # bought | sent | handed | faulty | returned
+    group_id: Mapped[str | None] = mapped_column(ForeignKey("groups.id"))
+    member_id: Mapped[str | None] = mapped_column(ForeignKey("members.id"))
+    amount: Mapped[int]  # handed: below zero when a member gives some back to her leader
+    good: Mapped[int | None]  # bought: matched the sample. sent: what the leader counted as usable, once she has answered
+    cost: Mapped[int | None] = mapped_column(BigInteger)  # paise, for a purchase
+    note: Mapped[str | None]  # the supplier, or what was wrong
+    actor: Mapped[str]
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    material: Mapped[Material] = relationship()
+
+
+class DispatchCheck(Base):
+    """The federation looks at some of a group's pieces before they go to the buyer. Too many faults: the batch goes back."""
+
+    __tablename__ = "dispatch_checks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    group_id: Mapped[str] = mapped_column(ForeignKey("groups.id"))
+    looked_at: Mapped[int]
+    faulty: Mapped[dict] = mapped_column(JSON, default=dict)  # member -> faulty pieces, from the label on her bundle
+    ok: Mapped[bool]
+    lot: Mapped[int]  # pieces that may be sent after this check
+    note: Mapped[str | None]
+    checked_by: Mapped[str]
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    fixed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # the leader has gone through the batch again
+
+
+class BuyerReport(Base):
+    """A fault the buyer reports from their private page. It changes no count and no money: the office bearer does."""
+
+    __tablename__ = "buyer_reports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)  # the buyer's order, whichever round
+    pieces: Mapped[int]
+    reason: Mapped[str]
+    label: Mapped[str | None]  # what the bundle's label says
+    photo: Mapped[str | None]
+    answer: Mapped[str | None]
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
