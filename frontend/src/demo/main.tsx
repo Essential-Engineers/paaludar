@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, post } from "../api";
+import { active, add, lang } from "../../../src/paaludar/web/i18n/i18n.js";
 import { EXTRAS_EVENT, type BarProps, type CallButtonsProps } from "../extras";
 import type { Call, LeaderMember, Me } from "../types";
 
@@ -218,4 +219,6 @@ Print: one colour logo on the front`;
 };
 
 window.paaludarExtras = { ...window.paaludarExtras, Bar: DemoBar, SignInExtra: DemoAccounts, CallButtons, sampleOrder };
-window.dispatchEvent(new Event(EXTRAS_EVENT));
+const ready = () => window.dispatchEvent(new Event(EXTRAS_EVENT));
+if (active) fetch(`/i18n/demo.${lang === "en" ? "hi" : lang}.json`).then((r) => r.json()).then(add).catch(() => undefined).then(ready);
+else ready();

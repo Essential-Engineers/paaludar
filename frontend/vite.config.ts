@@ -6,7 +6,8 @@ import { defineConfig } from "vite";
 // server adds its <script> tag to the page (and serves the file) only when PAALUDAR_DEMO is on.
 export default defineConfig({
   base: "/dashboard/",
-  plugins: [react()],
+  plugins: [react({ jsxImportSource: "@words" })],
+  resolve: { alias: { "@words": resolve(import.meta.dirname, "src/lang") } }, // src/lang/jsx-runtime.ts
   input: {
     main: resolve(import.meta.dirname, "index.html"),
     demo: resolve(import.meta.dirname, "src/demo/main.tsx"),
@@ -24,7 +25,7 @@ export default defineConfig({
   // Everything but the page and its files goes to the API.
   server: {
     proxy: {
-      "^/(auth|orders|groups|federations|trades|users|ledger|members|quality|payout-lines|transfers|calls|intake|assignments|fonts)(/|$)": "http://127.0.0.1:8103",
+      "^/(auth|orders|groups|federations|trades|users|ledger|members|quality|payout-lines|transfers|calls|intake|assignments|fonts|i18n)(/|$)": "http://127.0.0.1:8103",
       "^/dashboard/(federation|leader)": "http://127.0.0.1:8103",
     },
   },

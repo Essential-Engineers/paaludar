@@ -45,6 +45,13 @@ Failed tests keep a trace under `frontend/test-results/`. Open it with
   from `/fonts`. No page asks another site for anything. A changed font file gets a new number in its name.
 - **The cloth** (`cloth.tsx`) draws an order as one length of cloth: a width for each share, woven up as
   pieces are made. It is the one bold thing on a screen; keep the rest quiet. The list under it says the same in words.
+- **Languages.** Twelve: English, Hindi, Kannada, Tamil, Telugu, Malayalam, Marathi, Bengali, Gujarati, Punjabi,
+  Odia and Nepali. Write screens in plain English; nothing to call. `src/lang/jsx-runtime.ts` puts each sentence in the
+  reader's language on its way to the page, and the public pages do the same with `src/paaludar/web/i18n/i18n.js`.
+  The words are in `src/paaludar/web/i18n/<part>.<language>.json`, English on the left, `{0}` for a part that changes.
+  To correct one, edit it there. A sentence with none shows in English. `npm run check` stops if a `{0}` is lost or a
+  number is added. `translate="no"` keeps an element as it is. **All of them are machine drafts except a few dozen
+  common words, and need a native reader before the pilot.** The phone calls are separate (`ivr/scripts.py`): Kannada, Hindi and English.
 - **Frame.** A rail on a laptop; on a phone, a bar at the bottom with four pages and the rest under Menu.
   The order picker is in the page, beside the heading.
 - The public pages (`src/paaludar/web/*.html`) carry their own copy of the colours and fonts.

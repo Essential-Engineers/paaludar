@@ -8,10 +8,18 @@
 <title>Request an order, Paaludar</title>
 <style>
 /* The dashboard's look (frontend/src/styles.css): peacock and zari. Asks no other site for anything. */
+/* Same weight and stretch on every face, or the browser will not mix them in one line. */
 @font-face { font-family:Anek; src:url("/fonts/anek-latin-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap }
 @font-face { font-family:Anek; src:url("/fonts/anek-rupee-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+20B9 }
-@font-face { font-family:Anek; src:url("/fonts/anek-kannada-1.woff2") format("woff2"); font-weight:400 700; font-display:swap; unicode-range:U+0C80-0CFF,U+200C-200D,U+25CC }
-@font-face { font-family:Anek; src:url("/fonts/anek-devanagari-1.woff2") format("woff2"); font-weight:400 700; font-display:swap; unicode-range:U+0900-097F,U+A8E0-A8FF,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-kannada-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0C80-0CFF,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-devanagari-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0900-097F,U+A8E0-A8FF,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-tamil-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0B80-0BFF,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-telugu-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0C00-0C7F,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-malayalam-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0D00-0D7F,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-bangla-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0980-09FF,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-gujarati-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0A80-0AFF,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-gurmukhi-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0A00-0A7F,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-odia-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0B00-0B7F,U+200C-200D,U+25CC }
 :root {
   --ground:#eff4f3; --paper:#fff; --ink:#0f2a2b; --soft:#4c6465; --line:#d8e2e0; --edge:#7a9190; --well:#e9f0ee;
   --peacock:#0b6562; --peacock-2:#084c4a; --deep:#0a3334; --zari:#eab63e; --zari-tint:#fdf1cf; --bad:#a92c22;
@@ -24,7 +32,7 @@ header { background: var(--deep); color: #fff; }
 header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 68px; }
 .mark { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-stretch: 112%; font-size: 21px; color: inherit; text-decoration: none; }
 .mark svg { width: 24px; height: 24px; color: var(--zari); }
-header small { color: #c5dbd8; font-size: 15px; }
+header small { margin-left:auto; color: #c5dbd8; font-size: 15px; }
 main.wrap { padding-top: 36px; padding-bottom: 56px; }
 h1 { font-size: 38px; line-height: 1.1; font-weight: 700; font-stretch: 114%; letter-spacing: -.01em; margin: 2px 0 8px; text-wrap: balance; }
 h2 { font-size: 20px; line-height: 1.3; font-weight: 700; font-stretch: 110%; margin: 0 0 12px; }
@@ -89,15 +97,21 @@ ul { margin: 0; padding-left: 20px; }
 .link input { flex: 1 1 260px; min-width: 0; min-height: 48px; padding: 8px 14px; border: 1px solid var(--edge); border-radius: 8px; }
 .empty { padding: 48px 0; }
 @media (max-width: 600px) { .wrap { padding: 0 16px; } section { padding: 20px 18px; } h1 { font-size: 30px; } dl { grid-template-columns: 1fr; } dd { border: 0; padding-top: 0; } dt { padding-bottom: 0; } }
+/* Indian scripts are taller than Latin and must not be squeezed. */
+:root:not([lang=en]) :is(h1,h2,h3) { line-height:1.3; letter-spacing:0; font-stretch:100% }
+.lang { width:auto; min-height:44px; padding:0 34px 0 12px; font:16px system-ui,sans-serif; color:#fff; border:1px solid rgba(255,255,255,.5); border-radius:8px; appearance:none; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M5 8l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 9px center/18px; }
+.lang option { color:var(--ink); background:#fff }
+:root[lang=en] .draft-note { display:none }
+.mark { flex:none; white-space:nowrap } .lang { flex:none } @media(max-width:600px) { #where { display:none } }
 </style>
 </head>
 <body>
 <header><div class="wrap">
   <a class="mark" href="/"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4.5" aria-hidden="true"><path d="M4 30V13a10 10 0 1 1 10 10H1M12 31V13a2 2 0 1 1 2 2H0"/></svg>Paaludar</a>
-  <small id="where">Request an order</small>
+  <small id="where">Request an order</small><select class="lang"></select>
 </div></header>
 <main class="wrap" id="main"><p class="empty soft">Loading</p></main>
-<footer><div class="wrap" id="foot"></div></footer>
+<footer><div class="wrap" id="foot"><p class="draft-note">This translation is a draft. If it differs, the English text applies.</p></div></footer>
 <script>
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -160,7 +174,7 @@ async function showForm() {
       <label class="f">Organisation<input name="organisation" maxlength="100" autocomplete="organization" placeholder="Optional"></label>
       <label class="f">Email<input name="email" type="email" maxlength="120" autocomplete="email" placeholder="Optional"></label>
       <label class="f">What kind of buyer are you?<select name="kind" required>${opts(Object.entries(f.kinds), "Choose one")}</select></label>
-      <label class="f">How did you hear about us?<input name="heard" maxlength="100" placeholder="Optional"></label>
+      <label class="f">How did you hear about Paaludar?<input name="heard" maxlength="100" placeholder="Optional"></label>
       <label class="trap" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
       <label class="tick full"><input name="consent" type="checkbox" required><span>Paaludar may keep these details and show them to the federation I choose, so that it can call me about this request.
         If no order follows, my contact details are removed after 90 days.</span></label>
@@ -337,6 +351,11 @@ async function start() {
 }
 start();
 window.addEventListener("hashchange", start);
+</script>
+<script type="module">
+import { page, picker } from "/i18n/i18n.js";
+picker(document.querySelector(".lang"));
+page("site");
 </script>
 </body>
 </html>

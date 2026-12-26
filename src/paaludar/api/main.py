@@ -372,6 +372,21 @@ def font(name: str):
     return FileResponse(path, media_type="font/woff2", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
+WORDS = {f.name: f for f in (Path(__file__).parent.parent / "web" / "i18n").iterdir()
+         if f.name == "i18n.js" or re.fullmatch(r"(site|demo)\.[a-z]{2}\.json", f.name)}
+
+
+@app.get("/i18n/{name}", include_in_schema=False)
+def words(name: str):
+    """The public pages in the reader's language: the script, and one file of words per language. The
+    dashboard has its own copy in its build. Answered from the list above, like the fonts."""
+    path = WORDS.get(name)
+    if path is None or (path.name.startswith("demo.") and not settings.paaludar_demo):
+        raise HTTPException(404, "not found")
+    return FileResponse(path, media_type="text/javascript" if path.suffix == ".js" else "application/json",
+                        headers={"Cache-Control": "public, max-age=300"})
+
+
 @app.get("/groups")
 def groups(p: Me, s: DB):
     return [{"id": g.id, "name": g.name, "village": g.village, "leader": g.leader_id, "members": len(g.members),

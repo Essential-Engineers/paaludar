@@ -15,7 +15,7 @@ for (const f of ["index.html", ...assets.filter((f) => !f.startsWith("demo-")).m
 }
 
 const BUDGET = 150 * 1024; // gzipped, for the entry page's own scripts and styles
-const first = assets.filter((f) => !f.startsWith("demo-") && /\.(js|css)$/.test(f));
+const first = assets.filter((f) => !f.startsWith("demo-") && !/^app\.[a-z]{2}-/.test(f) /* one language's words, fetched when chosen */ && /\.(js|css)$/.test(f));
 const size = first.reduce((sum, f) => sum + gzipSync(readFileSync(join(out, "assets", f))).length, 0);
 console.log(`first load: ${(size / 1024).toFixed(1)} KB gzipped across ${first.length} files (budget ${BUDGET / 1024} KB)`);
 if (size > BUDGET) fail("over the size budget");

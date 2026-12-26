@@ -109,3 +109,16 @@ def test_every_page_uses_our_own_fonts(built):
             assert r.status_code == 200 and r.headers["content-type"] == "font/woff2", name
     for name in ("OFL.txt", "nothing.woff2", "..%2flanding.html"):
         assert built.get(f"/fonts/{name}").status_code == 404
+
+
+def test_every_language_has_its_words(built):
+    """The public pages fetch one file per language; the demo's words are served only in demo mode."""
+    script = built.get("/i18n/i18n.js")
+    assert script.status_code == 200 and "javascript" in script.headers["content-type"]
+    codes = set(re.findall(r'\["([a-z]{2})", "', script.text)) - {"en"}
+    assert len(codes) == 11
+    for code in codes:
+        assert built.get(f"/i18n/site.{code}.json").json()["Sign in"], code
+        assert built.get(f"/i18n/demo.{code}.json").status_code == 404
+    for name in ("app.hi.json", "i18n.d.ts", "..%2flanding.html"):
+        assert built.get(f"/i18n/{name}").status_code == 404

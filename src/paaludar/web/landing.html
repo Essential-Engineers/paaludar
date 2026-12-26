@@ -9,10 +9,18 @@
 <meta name="theme-color" content="#0a3334">
 <style>
 /* The dashboard's look (frontend/src/styles.css): peacock green, zari gold, and an order drawn as cloth. */
+/* Same weight and stretch on every face, or the browser will not mix them in one line. */
 @font-face { font-family:Anek; src:url("/fonts/anek-latin-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap }
 @font-face { font-family:Anek; src:url("/fonts/anek-rupee-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+20B9 }
-@font-face { font-family:Anek; src:url("/fonts/anek-kannada-1.woff2") format("woff2"); font-weight:400 700; font-display:swap; unicode-range:U+0C80-0CFF,U+200C-200D,U+25CC }
-@font-face { font-family:Anek; src:url("/fonts/anek-devanagari-1.woff2") format("woff2"); font-weight:400 700; font-display:swap; unicode-range:U+0900-097F,U+A8E0-A8FF,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-kannada-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0C80-0CFF,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-devanagari-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0900-097F,U+A8E0-A8FF,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-tamil-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0B80-0BFF,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-telugu-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0C00-0C7F,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-malayalam-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0D00-0D7F,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-bangla-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0980-09FF,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-gujarati-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0A80-0AFF,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-gurmukhi-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0A00-0A7F,U+200C-200D,U+25CC }
+@font-face { font-family:Anek; src:url("/fonts/anek-odia-1.woff2") format("woff2"); font-weight:400 800; font-stretch:100% 125%; font-display:swap; unicode-range:U+0B00-0B7F,U+200C-200D,U+25CC }
 :root {
   --ground:#eff4f3; --paper:#fff; --ink:#0f2a2b; --soft:#4c6465; --line:#d8e2e0; --edge:#7a9190; --well:#e9f0ee;
   --peacock:#0b6562; --peacock-2:#084c4a; --deep:#0a3334; --zari:#eab63e; --zari-tint:#fdf1cf; --bad:#a92c22;
@@ -32,6 +40,7 @@ a { color:var(--peacock) }
 .brand { display:inline-flex; align-items:center; gap:10px; font-weight:700; font-stretch:112%; font-size:22px; color:inherit; text-decoration:none }
 .brand svg { width:25px; height:25px; color:var(--zari) }
 .top nav { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-left:auto }
+.top .lang { order:3 }
 .top nav a:not(.btn) { display:inline-flex; align-items:center; min-height:44px; padding:0 12px; color:#d9e8e5; text-decoration:none; font-size:17px }
 .top nav a:not(.btn):hover { color:#fff; text-decoration:underline; text-underline-offset:6px }
 .btn { display:inline-flex; align-items:center; justify-content:center; min-height:52px; padding:0 26px; border-radius:8px; border:1px solid var(--edge); background:var(--paper); color:var(--ink); font-weight:600; text-decoration:none }
@@ -45,6 +54,7 @@ a { color:var(--peacock) }
 .open { display:grid; grid-template-columns:auto minmax(0,1fr); gap:32px 72px; align-items:end; padding-top:56px; padding-bottom:52px }
 h1 { font-size:clamp(2.7rem,6.6vw,6rem); line-height:.95; font-weight:700; font-stretch:122%; letter-spacing:-.03em }
 h1 span { display:block; white-space:nowrap }
+:root:not([lang=en]) h1 { font-size:clamp(2.3rem,5vw,4.6rem) } :root:not([lang=en]) h1 span { white-space:normal }
 .open p { font-size:20px; line-height:1.5; max-width:36ch; margin-bottom:26px; color:#d9e8e5 }
 
 .loom { display:flex; gap:5px; padding:0 5px }
@@ -106,6 +116,7 @@ h3 { font-size:21px; line-height:1.3; font-weight:700; font-stretch:108% }
   body { font-size:17px }
   .wrap { padding-left:18px; padding-right:18px }
   .top nav a:not(.btn) { display:none }
+  .top { flex-wrap:nowrap; gap:10px } .top .lang { order:0; margin-left:auto; min-width:0 } .top nav { margin-left:0 } .top nav .btn { margin:0; padding:0 14px }
   .open .btn { width:100%; margin:0 0 10px !important }
   .who { font-size:13px }
   .say li { grid-template-columns:1fr }
@@ -114,12 +125,20 @@ h3 { font-size:21px; line-height:1.3; font-weight:700; font-stretch:108% }
   .threads i { transform-origin:bottom; animation:weave .9s cubic-bezier(.2,.7,.2,1) backwards; animation-delay:calc(var(--i)*35ms) }
   @keyframes weave { from { transform:scaleY(0) } }
 }
+/* Indian scripts are taller than Latin and must not be squeezed. */
+:root:not([lang=en]) :is(h1,h2,h3) { line-height:1.3; letter-spacing:0; font-stretch:100% }
+.lang { width:auto; min-height:44px; padding:0 34px 0 12px; font:16px system-ui,sans-serif; color:#fff; border:1px solid rgba(255,255,255,.5); border-radius:8px; appearance:none; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M5 8l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 9px center/18px; }
+.lang option { color:var(--ink); background:#fff }
+@media(max-width:1500px) { :root:not([lang=en]) .top nav a:not(.btn) { display:none } :root:not([lang=en]) .top nav { margin-left:auto } }
+.btn { text-align:center } .open .btn.second { margin-top:10px }
+@media(max-width:640px) { :root .top nav { margin-left:0 } .top nav .btn { white-space:nowrap; font-size:15px } .top .lang { max-width:108px; padding-left:10px; font-size:15px } .top .brand { font-size:19px; gap:7px } :root[lang] .top nav { margin-left:0 } }
 </style>
 </head>
 <body>
 <div class="silk">
 <header class="wrap top">
   <a class="brand" href="/"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4.5" aria-hidden="true"><path d="M4 30V13a10 10 0 1 1 10 10H1M12 31V13a2 2 0 1 1 2 2H0"/></svg>Paaludar</a>
+  <select class="lang"></select>
   <nav aria-label="Main">
     <a href="#how">How an order runs</a>
     <a href="#who">Who uses it</a>
@@ -145,9 +164,9 @@ h3 { font-size:21px; line-height:1.3; font-weight:700; font-stretch:108% }
   <div><h2>A phone call is all a member needs</h2>
     <p class="intro">Each evening a short call asks how many she finished. She says the number, or keys it in. No app and no internet.</p></div>
   <ul class="say">
-    <li><span>Kannada</span><b lang="kn">ಇವತ್ತು ಎಷ್ಟು ಆಯ್ತು?</b></li>
-    <li><span>Hindi</span><b lang="hi">आज कितने बने?</b></li>
-    <li><span>English</span><b>How many did you finish today?</b></li>
+    <li><span>Kannada</span><b lang="kn" translate="no">ಇವತ್ತು ಎಷ್ಟು ಆಯ್ತು?</b></li>
+    <li><span>Hindi</span><b lang="hi" translate="no">आज कितने बने?</b></li>
+    <li><span>English</span><b lang="en" translate="no">How many did you finish today?</b></li>
   </ul>
 </div></section>
 <section class="s" id="how"><div class="wrap">
@@ -210,7 +229,12 @@ h3 { font-size:21px; line-height:1.3; font-weight:700; font-stretch:108% }
 
 <footer class="foot"><div class="wrap">
   <span>Paaludar, for self-help group federations</span>
-  <span>The dashboard is in English.</span>
+  <span>In 12 languages. Translations are drafts.</span>
 </div></footer>
+<script type="module">
+import { page, picker } from "/i18n/i18n.js";
+picker(document.querySelector(".lang"));
+page("site");
+</script>
 </body>
 </html>

@@ -5,6 +5,7 @@ import { EXTRAS_EVENT, readExtras, type Extras } from "./extras";
 import { FederationHome } from "./federation";
 import { ROLE, todayIndia } from "./format";
 import { ICON, Mark, Picker } from "./layout";
+import { Languages } from "./lang/Languages";
 import { LeaderHome } from "./leader";
 import { NewOrder } from "./neworder";
 import { AccountsPage, ChangePassword, GroupsPage, RecordCheck } from "./people";
@@ -66,7 +67,7 @@ function Gate({ children }: { children: ReactNode }) {
   return (
     <div className="gate">
       <header className="gate-cloth"><a className="brand" href="/"><Mark />Paaludar</a><p><span>One order.</span> <span>Many hands.</span></p></header>
-      <main className="gate-main" id="main">{children}</main>
+      <main className="gate-main" id="main"><Languages />{children}<p className="soft draft-note">This translation is a draft. If it differs, the English text applies.</p></main>
     </div>
   );
 }
@@ -89,7 +90,7 @@ function Rail({ nav, me, signOut }: { nav: NavItem[]; me: Me; signOut: () => voi
           <button className="nav menu" aria-expanded={open} onClick={() => setOpen(!open)}>{ICON.Menu}Menu</button>
         </>}
       </nav>
-      <div className="who"><b>{me.user.name}</b><small>{ROLE[me.user.role]}</small><button className="btn quiet" onClick={signOut}>Sign out</button></div>
+      <div className="who"><Languages /><b>{me.user.name}</b><small>{ROLE[me.user.role]}</small><button className="btn quiet" onClick={signOut}>Sign out</button></div>
     </header>
   );
 }
