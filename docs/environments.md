@@ -24,6 +24,7 @@ play on screen, payments go to the simulated payer, a pasted order is read by si
 | `deploy/caddy/environments.caddy` | The two hosts, behind passwords |
 | `deploy/inventory.sh` | Read-only look at the server; prints names of settings, never values |
 | `deploy/backup-check.sh` | Backs up a database and proves the backup restores |
+| `deploy/nightly.sh` | Production only: a proven backup every night, copied off the server ([deployment](deployment.md#backups-and-restore)) |
 
 ## Setting it up (owner)
 

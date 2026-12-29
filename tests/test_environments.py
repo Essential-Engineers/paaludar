@@ -1,5 +1,6 @@
 """Which switches each environment allows, and that only a local or demo database can ever be wiped."""
 
+import time
 from contextlib import nullcontext
 from datetime import date
 from types import SimpleNamespace
@@ -50,6 +51,17 @@ class FakeEngine:
         if "current_database" in q:
             return SimpleNamespace(one=lambda: self.who)
         return SimpleNamespace(scalar=lambda: "federations" if "to_regclass" in q else self.real)
+
+
+def test_health_says_how_old_the_last_copy_off_the_server_is(monkeypatch, tmp_path):
+    from paaludar.api.main import healthz
+    ask = lambda: healthz(SimpleNamespace(execute=lambda q: None))  # noqa: E731
+    assert ask() == {"ok": True}  # only production has the nightly backup
+    monkeypatch.setattr(settings, "paaludar_env", "production")
+    monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
+    assert ask() == {"ok": True, "backup_hours": None}
+    (tmp_path / "last-backup").write_text(f"{int(time.time()) - 5 * 3600 - 60}\n")
+    assert ask()["backup_hours"] == 5
 
 
 def test_the_demo_itself_can_be_reset():

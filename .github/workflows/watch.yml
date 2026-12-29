@@ -1,0 +1,49 @@
+# Looks at the main site from outside every ten minutes. When something is wrong it opens one issue, which
+# GitHub emails to everyone watching the repository, and closes it when all is well again.
+# GitHub switches schedules off after 60 days without any activity in a public repository.
+name: Watch the site
+on:
+  schedule:
+    - cron: "4-59/10 * * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency: { group: watch, cancel-in-progress: false }
+
+jobs:
+  look:
+    if: github.repository == 'Essential-Engineers/paaludar'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions: { issues: write }
+    env:
+      SITE: paaludar.online
+      TITLE: The main site needs attention
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Look
+        run: |
+          problem=""
+          add() { problem+="- $1"$'\n'; }
+          health=""
+          for try in 1 2 3; do   # one lost request is not an outage
+            health=$(curl -fsS -m 20 "https://$SITE/healthz") && break
+            [ "$try" = 3 ] || sleep 45
+          done
+          if [ -z "$health" ]; then
+            add "https://$SITE does not answer"
+          else
+            curl -fsS -m 20 -o /dev/null "https://$SITE/dashboard/" || add "The sign-in page does not open"
+            if jq -e 'has("backup_hours")' <<< "$health" > /dev/null; then
+              jq -e '.backup_hours != null and .backup_hours < 30' <<< "$health" > /dev/null || add "No backup has left the server in the last 30 hours"
+            fi
+            ends=$(openssl s_client -connect "$SITE:443" -servername "$SITE" < /dev/null 2>/dev/null | openssl x509 -noout -enddate | cut -d= -f2)
+            [ "$(date -d "$ends" +%s)" -gt "$(date -d '+10 days' +%s)" ] || add "The certificate ends on $ends"
+          fi
+          printf '%s' "${problem:-All is well.}" | tee -a "$GITHUB_STEP_SUMMARY"
+          open=$(gh issue list --state open --limit 100 --json number,title --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ -n "$problem" ] && [ -z "$open" ]; then
+            gh issue create --title "$TITLE" --body "$problem"
+          elif [ -z "$problem" ] && [ -n "$open" ]; then
+            gh issue close "$open" --comment "All is well again."
+          fi

@@ -92,7 +92,14 @@ app.include_router(page_router)
 @app.get("/healthz", include_in_schema=False)
 def healthz(s: DB):
     s.execute(select(1))
-    return {"ok": True}
+    if settings.paaludar_env != "production":
+        return {"ok": True}
+    try:  # written by deploy/nightly.sh once a backup has reached its place off the server
+        at = int((Path(settings.upload_dir).parent / "last-backup").read_text())
+        age = int((datetime.now(UTC).timestamp() - at) // 3600)
+    except (OSError, ValueError):
+        age = None
+    return {"ok": True, "backup_hours": age}
 
 
 def _order(s: Session, order_id: int) -> Order:
