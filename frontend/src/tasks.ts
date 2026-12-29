@@ -3,7 +3,7 @@
 import { inr, n, names, plural, roundName, rs } from "./format";
 import type { BuyerReport, FedGroup, FederationView, LeaderView, SharedAccount } from "./types";
 
-export type JobAct = "sample" | "receipt" | "closedel" | "pay" | "release" | "retry" | "fund" | "advretry" | "allow" | "offers" | "account" | "nextround" | "refund" | "giveback" | "matlist" | "matbuy" | "matsend" | "inspect" | "report";
+export type JobAct = "sample" | "receipt" | "closedel" | "pay" | "release" | "byhand" | "retry" | "fund" | "advretry" | "allow" | "offers" | "account" | "nextround" | "refund" | "giveback" | "matlist" | "matbuy" | "matsend" | "inspect" | "report";
 
 export interface Job {
   act: JobAct;
@@ -51,6 +51,7 @@ export function federationJobs(v: FederationView): Job[] {
       if (p.short_inr && p.short_inr !== "0") jobs.push({ act: "pay", group: g, what: `Record the buyer's payment to release ${g.name}'s pay`, why: `The buyer's money is ${rs(p.short_inr)} short for this group.`, label: "Record payment" });
       else jobs.push({ act: "release", group: g, what: `Release ${g.name}'s pay`, why: `Members approved, ${p.vote.approvals} of ${p.vote.eligible}. Each share goes to her own account, the fund to the group's.`, label: "Release pay" });
     }
+    if (p?.to_pay.length) jobs.push({ act: "byhand", group: g, what: `Pay ${g.name}`, why: `${plural(p.to_pay.length, "payment")} to make from the federation's bank or UPI app, then record here.`, label: "Open the payments" });
     for (const f of p?.failed ?? []) jobs.push({ act: "retry", group: g, line: f.line, name: f.name || f.member, what: `The payment to ${f.name || f.member} failed (${g.name})`, member: f.member,
       why: f.proposed ? `${f.reason}. Her new account ${f.proposed} waits for her yes on a call; try again after that.` : f.reason, label: "Try again", second: { act: "account", label: "Correct her account" } });
     if (s === "nobody") jobs.push({ act: "giveback", group: g, what: `Nobody in ${g.name} could take the work`, why: `Take back its ${n(g.share)} pieces. They go to the reserve, for groups that are ahead.`, label: "Take the pieces back" });
@@ -87,7 +88,7 @@ export function groupLine(g: FedGroup): string {
     case "open_vote": return "The leader is about to start the pay vote.";
     case "voting": return p ? `Voting on pay: ${p.vote.approvals} of ${p.vote.eligible} approved, ${Math.floor(p.vote.eligible / 2) + 1} needed.` : "Voting on pay.";
     case "release": return "Members approved the pay. Waiting for you to release it.";
-    case "paying": return "Pay released. Some payments need another try.";
+    case "paying": return p?.to_pay.length ? `Pay released: ${plural(p.to_pay.length, "payment")} still to make.` : "Pay released. Some payments need another try.";
     case "paid": return "Every member has been paid.";
     case "nobody": return "Every member said no, so nobody is making this share.";
     case "loss": return `The buyer's money for this group is ${rs(s.lost_inr)} short of its material and other costs, so there is no pay to share. Settle this with the group in person.`;
@@ -196,7 +197,7 @@ export function leaderNow(v: LeaderView): LeaderNow {
     case "prepare":
       return { yours: true, title: "Work out each member's pay.", why: v.delivery ? `The buyer accepted ${n(v.delivery.accepted)} of ${n(v.delivery.sent)}. Material and costs come off first, then the group fund; the rest is shared by pieces paid for.` : "", act: "prepare", label: "Prepare payout" };
     case "open_vote":
-      return { yours: true, title: "Check each member's pay, then start the vote.", why: "Starting the vote freezes the numbers, and each member hears her own on a call.", act: "startvote", label: "Start the vote" };
+      return { yours: true, title: "Check each member's pay, then start the vote.", why: "Starting the vote freezes the numbers, and each member then hears her own, on a call or here with her PIN.", act: "startvote", label: "Start the vote" };
     case "voting": {
       const need = p ? Math.floor(p.vote.eligible / 2) + 1 : 0;
       const left = p ? need - p.vote.approvals : 0;
@@ -204,13 +205,13 @@ export function leaderNow(v: LeaderView): LeaderNow {
       const disputed = p?.statements.filter((x) => x.vote === "dispute").map((x) => x.name ?? x.member) ?? [];
       if (disputed.length) return { yours: true, title: `${names(disputed)} said ${disputed.length === 1 ? "her" : "their"} pay is wrong.`, why: `Nothing is paid until this is settled. Go through the numbers together, then open ${disputed.length === 1 ? "her" : "each"} name and record how it was settled.` };
       return { yours: false, title: left === 1 ? "One more yes and your group's pay goes out." : left > 1 ? `${left} more yes votes and your group's pay goes out.` : "The vote has passed.",
-        why: waiting.length ? `Waiting for ${names(waiting)}. Each hears her pay after her PIN and votes on her call.` : "" };
+        why: waiting.length ? `Waiting for ${names(waiting)}. Each hears her pay after her PIN and votes, on her call or here: open her name.` : "" };
     }
     case "release":
       return { yours: false, title: "Your members approved the pay.", why: "The federation releases it once the buyer's payment covers it." };
     case "paying": {
       const failed = p?.statements.filter((x) => x.payment?.status === "failed").map((x) => x.name ?? x.member) ?? [];
-      return { yours: false, title: "The pay has been released.", why: failed.length ? `Not paid yet: ${names(failed)}. Check her account with her; the federation tries again.` : "Payments are going through." };
+      return { yours: false, title: "The pay has been released.", why: failed.length ? `Not paid yet: ${names(failed)}. Check her account with her; the federation tries again.` : p?.statements.some((x) => x.payment?.by_hand) ? "The federation is paying each member." : "Payments are going through." };
     }
     default:
       return { yours: false, title: "Every member has been paid.", why: "Their records are updated for the next order." };

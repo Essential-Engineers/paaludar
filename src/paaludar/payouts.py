@@ -223,7 +223,8 @@ def statement(line: PayoutLine) -> dict:
         "member": line.member_id, "made": line.made, "paid_pieces": line.accepted,
         "not_paid": line.made - line.accepted, "share": line.share, "share_inr": format_inr(line.share),
         "per_piece_inr": format_inr(line.share // line.accepted) if line.accepted else None,
-        "line": line.id, "heard": line.heard, "vote": line.vote, "payment": paid_view(line),
+        "line": line.id, "heard": line.heard, "vote": line.vote,
+        "in_person": bool(line.vote) and (line.voted_via or "").startswith("in person:"), "payment": paid_view(line),
     }
 
 

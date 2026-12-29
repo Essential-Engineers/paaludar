@@ -43,12 +43,19 @@ class Settings(BaseSettings):
     lyzr_quality_agent_id: str = ""
     lyzr_reader_agent_id: str = ""
     lyzr_update_agent_id: str = ""
+    # Who pays. "manual": the federation pays from its own bank or UPI app and records each payment here.
+    # "simulated": nothing moves. Left empty it is manual on every real site; only demo and development pretend.
+    payments: Literal["", "manual", "simulated"] = ""
     # Sign-in. PAALUDAR_DEMO=1 adds one-click demo logins, the day picker and the on-screen call
     # player (whoever presses its keys answers as the member). Never set it for real members.
     paaludar_demo: bool = False
     cookie_secure: bool = False  # True behind https in production; plain http in dev and tests
     session_hours: int = 12
     api_docs: bool = True  # /docs and /openapi.json; turn off in production
+
+    @property
+    def pays_by_hand(self) -> bool:
+        return (self.payments or ("simulated" if self.paaludar_env in ("demo", "development") else "manual")) == "manual"
 
     @model_validator(mode="after")
     def _fits_the_environment(self):
@@ -62,6 +69,8 @@ class Settings(BaseSettings):
             wrong.append("COOKIE_SECURE must be 1")
         if self.api_docs:
             wrong.append("API_DOCS must be 0")
+        if self.paaludar_env != "demo" and not self.pays_by_hand:
+            wrong.append("PAYMENTS=simulated would mark members paid when no money has moved")
         if self.paaludar_env == "demo":  # nothing on demo may call, message or bill anyone
             wrong += [f"{name.upper()} must be empty on demo" for name in REAL_WORLD if getattr(self, name)]
         if wrong:

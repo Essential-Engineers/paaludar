@@ -43,6 +43,7 @@ Expected cost at pilot scale: about USD 25 to 35 a month for hosting (see the bu
 PAALUDAR_ENV=production  # the image's default; the app refuses to start if the next three are wrong
 PAALUDAR_DEMO=0      # no demo strip, no one-click sign-in, no on-screen call player
 COOKIE_SECURE=1      # session cookie only over HTTPS
+PAYMENTS=            # leave empty: the federation pays by hand and records each payment; "simulated" refuses to start
 API_DOCS=0           # hides /docs and /openapi.json
 EXOTEL_STREAM_TOKEN= # set, so only Exotel can open the call stream
 ```
@@ -92,7 +93,9 @@ that server logs keep to the same rule. Keep logs 1 year, the DPDP Rules' minimu
 - [ ] Real dialling for every member: today the scheduler only dials one allowlisted test phone
       (`EXOTEL_ALLOWED_NUMBERS`); pilot dialling needs the allowlist to become "members who agreed"
 - [ ] Consent call live and every member's agreement recorded ([compliance](compliance.md))
-- [ ] Real payout provider connected in place of the simulated payer, with test-mode runs first
+- [x] No pretend payments: outside the demo the federation pays from its own bank or UPI app and records each
+      payment with its reference, or cash with the member's PIN (a payout provider can come later)
+- [x] Members can hear their pay and vote without a call, on a signed-in phone with their own PIN
 - [ ] Backups, monitoring and a restore test done
 - [ ] Incident contacts written down ([security](security.md))
 

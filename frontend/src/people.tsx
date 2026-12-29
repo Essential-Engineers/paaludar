@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, post } from "./api";
 import { useApp } from "./appContext";
+import { herAccount } from "./face";
 import { capital, LANG, n, plural, ROLE } from "./format";
 import type { Account, Me, Trade } from "./types";
 import { Chip, Field, useUi } from "./ui";
 
 interface MemberRow {
   id: string; name: string; is_leader: boolean; language: string; phone: string; status: string; pin_locked: boolean;
-  measured_rate: number | null; declared_rate: number; rate: number; paid_to: string | null; trades: string[];
+  measured_rate: number | null; declared_rate: number; rate: number; paid_to: string | null; proposed: string | null; proposed_by_leader: boolean; trades: string[];
 }
 interface Members { group: { id: string; name: string; village: string; delivered_orders: number }; members: MemberRow[] }
 
@@ -151,13 +152,13 @@ function MembersPage({ gid, back }: { gid: string; back?: () => void }) {
   };
   const account = (m: MemberRow) => ui.ask({
     title: m.id === myId ? "Where you are paid" : `Where ${m.name} is paid`,
-    sub: `Now ${m.paid_to}. The change takes effect only after ${m.id === myId ? "you say yes on a call, with your" : "she says yes on a call, with her"} PIN.`,
+    sub: `Now ${m.paid_to}. The change takes effect only after ${m.id === myId ? "you say yes with your" : "she says yes with her"} PIN, on a call or on ${leads ? "the federation's" : "her group leader's"} phone.`,
     fields: <>
       <Field label="UPI ID"><input name="upi_id" autoComplete="off" placeholder="name@bank" /></Field>
       <Field label="Or bank account number"><input name="bank_account" inputMode="numeric" autoComplete="off" /></Field>
       <Field label="Bank IFSC, with the account"><input name="ifsc" autoComplete="off" maxLength={11} /></Field>
     </>,
-    submit: "Save", done: "Saved; waiting for the yes on a call", after: again,
+    submit: "Save", done: "Saved; waiting for the yes, with the PIN", after: again,
     onSubmit: (x) => api(`/members/${encodeURIComponent(m.id)}/payout-account`, { method: "PUT",
       body: { upi_id: x.upi_id.trim() || null, bank_account: x.bank_account.trim() || null, ifsc: x.ifsc.trim() || null } }),
   });
@@ -182,11 +183,12 @@ function MembersPage({ gid, back }: { gid: string; back?: () => void }) {
         <li key={m.id}>
           <span><b>{m.name}{m.is_leader ? " (leader)" : ""}</b>{" "}
             {m.status === "pending" ? <Chip tone="bad">Waiting for her PIN</Chip> : m.pin_locked ? <Chip tone="bad">PIN locked</Chip> : <Chip tone="good">Active</Chip>}
-            <span className="soft" style={{ display: "block" }}>{LANG[m.language]} calls, phone {m.phone}. {capital(rate(m))}. {m.paid_to ? `Paid to ${m.paid_to}` : "No payout account yet"}.</span>
+            <span className="soft" style={{ display: "block" }}>{LANG[m.language]} calls, phone {m.phone}. {capital(rate(m))}. {m.paid_to ? `Paid to ${m.paid_to}` : "No payout account yet"}{m.proposed ? `. New account ${m.proposed} waits for her yes` : ""}.</span>
             <span className="chips">{m.trades.map((x) => <Chip key={x}>{tradeName(x)}</Chip>)}</span></span>
           <span className="row-btns">
             {leads && m.status === "pending" && <button className="btn small" onClick={() => pin(m)}>{m.id === myId ? "Set your own PIN" : "Set her PIN with her"}</button>}
             {(leads || bearer) && m.status === "active" && <button className="btn small" onClick={() => pin(m)} aria-label={`New PIN for ${m.name}`}>New PIN</button>}
+            {(leads || bearer) && m.proposed && !m.pin_locked && m.proposed_by_leader !== leads && <button className="btn small ink" onClick={() => herAccount(ui, m.name, m.id)}>Confirm her new account</button>}
             {(leads || bearer) && m.paid_to && <button className="btn small" onClick={() => account(m)} aria-label={`Change ${m.name}'s account`}>Change account</button>}
             {leads && m.id === myId && !m.paid_to && <button className="btn small" onClick={upi}>Add your UPI ID</button>}
           </span>

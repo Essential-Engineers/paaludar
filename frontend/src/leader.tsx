@@ -9,6 +9,7 @@ import { capital, LANG, n, names, plural, roundName, rs, shortDate } from "./for
 import { Meter, OrderHead, Steps, Today } from "./layout";
 import { leaderNow, type LeaderAct } from "./tasks";
 import type { LeaderMember, LeaderView, MoveOptions, Notice, Statement, TodayItem } from "./types";
+import { herAccount, herPay } from "./face";
 import { LeaderMaterial, useLeaderChecks } from "./materials";
 import { LeaderBrief } from "./requests";
 import { Chip, Drawer, Facts, Field, useUi } from "./ui";
@@ -44,7 +45,7 @@ function useActions(v: LeaderView) {
       submit: "Prepare payout", done: "Shares worked out",
       onSubmit: (x) => post(`${base}/payout`, { fund_bp: Math.round(+x.fund * 100) }),
     }),
-    startvote: () => ui.act(() => post(`${base}/payout/vote`), "Vote started; members hear their statements on their calls"),
+    startvote: () => ui.act(() => post(`${base}/payout/vote`), "Vote started. Each member hears her pay on her call, or open her name to show her here"),
     seen: () => ui.act(() => post(`${base}/alerts/seen`, { day: v.day, keys: v.not_told.map((x) => x.key) }), "Marked as read"),
     advance: (yes: boolean) => ui.act(() => post(`${base}/advance/answer`, { accept: yes }), yes ? "Accepted the advance" : "Declined the advance"),
     handover: (m?: LeaderMember) => {
@@ -394,6 +395,12 @@ export function LeaderHome({ v, today, picker }: { v: LeaderView; today: TodayIt
 
 const CALL: Record<string, string> = { placing: "Calling", placed: "Calling now", answered: "Answered", missed: "Missed", skipped: "Not needed" };
 
+function Payment({ p }: { p: NonNullable<Statement["payment"]> }) {
+  if (p.status === "processed") return p.method === "cash" ? <>Paid in cash</> : <>Paid to {p.to}{p.ref ? `, reference ${p.ref}` : ""}</>;
+  if (p.status === "failed") return <><span className="bad">Not paid</span>{p.reason ? `: ${p.reason}` : ""}</>;
+  return p.by_hand ? <>The federation is paying her</> : <>On its way to {p.to}</>;
+}
+
 function MemberDrawer({ v, m, a, checks, close }: { v: LeaderView; m: LeaderMember; a: Actions; checks: ReturnType<typeof useLeaderChecks>; close: () => void }) {
   const app = useApp(), ui = useUi();
   const as = m.assignment, o = v.order, p = v.payout, st = p?.statements.find((x) => x.member === m.id);
@@ -415,7 +422,7 @@ function MemberDrawer({ v, m, a, checks, close }: { v: LeaderView; m: LeaderMemb
   const notes: ReactNode[] = [];
   if (m.pin_locked) notes.push(<><span className="bad">Her PIN is locked</span> after wrong tries; set a new one with her under My group.</>);
   if (m.account.shared_with.length) notes.push(<>Same account as {names(m.account.shared_with)}{m.account.shared_allowed ? ", cleared by the federation." : <>. <span className="bad">Payment is held until the federation checks it.</span></>}</>);
-  if (m.account.proposed) notes.push(<>A new account ({m.account.proposed}) waits for her to confirm on a call.</>);
+  if (m.account.proposed) notes.push(<>A new account ({m.account.proposed}) waits for her to confirm on a call{m.account.proposed_by_leader ? " or on the federation's phone, since you entered it" : ", or here with her PIN"}.</>);
   if (m.account.proposed_shared_with?.length) notes.push(<span className="bad">The proposed account is {names(m.account.proposed_shared_with)}'s.</span>);
 
   return (
@@ -437,6 +444,8 @@ function MemberDrawer({ v, m, a, checks, close }: { v: LeaderView; m: LeaderMemb
           {running && mine && left > 0 && <button className="btn" onClick={() => a.move(m)}>Give her pieces to others</button>}
           {running && o.has_sample && <button className="btn" onClick={() => a.photo(m)}>Add a photo of her piece</button>}
         </>}
+        {mine && st && !st.vote && p?.status === "voting" && !m.pin_locked && <button className="btn ink" onClick={() => herPay(ui, m.name, st.line)}>Show her pay, for her PIN and vote</button>}
+        {mine && m.account.proposed && !m.account.proposed_by_leader && !m.pin_locked && <button className="btn" onClick={() => herAccount(ui, m.name, m.id)}>Confirm her new account, with her PIN</button>}
         {st?.vote === "dispute" && p?.status === "voting" && <button className="btn ink" onClick={() => a.resolve(st, m.name)}>Settle her dispute</button>}
       </div>
       {running && out.length > 0 && <><h3>Her pieces, offered to others</h3><ul className="rows">{out.map((x) => (
@@ -456,7 +465,7 @@ function MemberDrawer({ v, m, a, checks, close }: { v: LeaderView; m: LeaderMemb
         ["To fix", m.pieces?.open ? m.pieces.note : null], ["Label for her bundle", m.pieces?.label]]} /></>}
       {st && <><h3>Her pay</h3><Facts rows={[["Made", n(st.made)], ["Paid for", n(st.paid_pieces)], ["Share", rs(st.share_inr)],
         ["Vote", st.vote === "approve" ? <Chip tone="good">Approved</Chip> : st.vote === "dispute" ? <Chip tone="bad">Disputed</Chip> : st.heard ? "Heard it, not voted" : "Not heard yet"],
-        ["Payment", st.payment ? <>{st.payment.status === "processed" ? "Paid" : st.payment.status === "failed" ? <span className="bad">Failed</span> : st.payment.status} to {st.payment.to}{st.payment.reason ? `: ${st.payment.reason}` : ""}</> : null]]} /></>}
+        ["Payment", st.payment ? <Payment p={st.payment} /> : null]]} /></>}
       {notes.length > 0 && <><h3>Account</h3>{notes.map((x, i) => <p key={i}>{x}</p>)}</>}
     </Drawer>
   );

@@ -8,6 +8,7 @@ undo or delay a vote. Account numbers are masked everywhere outside the members 
 events, API responses and logs.
 """
 
+import re
 from datetime import date
 
 from sqlalchemy import func, select
@@ -16,8 +17,11 @@ from sqlalchemy.orm import Session
 from .core.money import format_inr
 from .models import (BuyerPayment, Disbursement, DisbursementStatus, Event, Group, Member, Order, Payout,
                      PayoutLine, PayoutStatus)
-from .payers import Destination, Payer, Result, problem
+from .payers import Destination, ManualPayer, Payer, Result, problem
 from .services import WorkflowError, record
+
+BY_HAND = ManualPayer.name
+REF = re.compile(r"^[A-Z0-9]{8,35}$")
 
 
 def destination(m: Member | Group) -> Destination | None:
@@ -191,19 +195,23 @@ def _send(s: Session, p: Payout, line: PayoutLine | None, actor: str, payer: Pay
     s.add(d)
     s.flush()  # the unique index refuses a second live attempt before anything is sent
     why = held(s, s.get(Member, line.member_id)) if line is not None and to else None
-    result = (Result("failed", None, why) if why else payer.send(key, amount, to)) if to \
-        else Result("failed", None, "no UPI ID or bank account on record")
+    if why:
+        result = Result("failed", None, why)
+    elif to or (line is not None and payer.name == BY_HAND):  # by hand, a member without an account is paid in cash
+        result = payer.send(key, amount, to)
+    else:
+        result = Result("failed", None, "no UPI ID or bank account on record")
     _apply(s, d, result, actor)
     return d
 
 
-def _apply(s: Session, d: Disbursement, result: Result, actor: str) -> None:
+def _apply(s: Session, d: Disbursement, result: Result, actor: str, **more) -> None:
     d.status, d.provider_ref, d.reason = DisbursementStatus(result.status), result.provider_ref, result.reason
     record(s, "payout.transfer", actor, {
         "payout": d.payout_id, "member": d.line.member_id if d.line else None, "group_fund": d.line is None,
         "amount": d.amount, "method": d.method, "to": d.to, "provider": d.provider, "ref": d.provider_ref,
         "key": d.key, "attempt": d.attempt, "status": d.status, "reason": d.reason,
-    })
+    } | more)
 
 
 def _due(p: Payout) -> list[list[Disbursement]]:
@@ -218,6 +226,91 @@ def _settle(s: Session, p: Payout, actor: str) -> None:
         record(s, "payout.paid", actor, {"payout": p.id, "members": len(due), "total": sum(ln.share for ln in due),
                                          "group_fund": p.group_fund})
     s.flush()
+
+
+# ---- paying by hand: the federation pays from its own bank or UPI app and records it here ----
+
+def _by_hand(s: Session, d: Disbursement, actor: str) -> Payout:
+    s.refresh(s.get(Order, d.payout.order_id), with_for_update=True)  # as release(): one change at a time
+    s.refresh(d)
+    _check_actor(s, d.payout, actor)
+    if d.provider != BY_HAND:
+        raise WorkflowError("this payment was not made by hand")
+    return d.payout
+
+
+def _whose(s: Session, d: Disbursement) -> str:
+    return s.get(Member, d.line.member_id).name if d.line else "the group fund"
+
+
+def pay_to(s: Session, d: Disbursement, actor: str) -> dict:
+    """The full account, for the person about to pay it. Shown one at a time, and each look is recorded."""
+    p = _by_hand(s, d, actor)
+    if d.status != DisbursementStatus.PROCESSING:
+        raise WorkflowError(f"this payment is {'already recorded as paid' if d.status == DisbursementStatus.PROCESSED else 'not waiting'}")
+    to = destination(s.get(Member, d.line.member_id) if d.line else s.get(Group, p.group_id))
+    if (to.masked if to else "-") != d.to:
+        raise WorkflowError("her account has changed since the pay was released; record this one as not paid, then try again")
+    if to:
+        record(s, "account.viewed", actor, {"payout": p.id, "member": d.line.member_id if d.line else None, "to": d.to})
+    return {"id": d.id, "name": _whose(s, d), "amount": d.amount, "amount_inr": format_inr(d.amount),
+            "method": d.method, "upi_id": to.upi_id if to else None, "account": to.account if to else None,
+            "ifsc": to.ifsc if to else None}
+
+
+def record_paid(s: Session, d: Disbursement, actor: str, how: str, ref: str | None, day: date, today: date,
+                her_pin: str | None = None) -> dict:
+    """She was paid. A transfer needs its bank reference; cash leaves no trace at a bank, so it needs her PIN."""
+    p = _by_hand(s, d, actor)
+    if d.status == DisbursementStatus.PROCESSED:
+        raise WorkflowError("this payment is already recorded")
+    if d.status != DisbursementStatus.PROCESSING:
+        raise WorkflowError("this payment was recorded as not paid; try paying again first")
+    if day > today:
+        raise WorkflowError("the payment date can't be in the future")
+    if how == "cash":
+        if d.line is None:
+            raise WorkflowError("the group fund goes to the group's bank account, not in cash")
+        from .inperson import _right_pin
+        if wrong := _right_pin(s, s.get(Member, d.line.member_id), her_pin or ""):
+            return wrong
+        ref, d.to = "cash", "cash"
+    else:
+        if d.method == "none":
+            raise WorkflowError("she has no UPI ID or bank account here; pay her in cash, or add her account and try again")
+        ref = re.sub(r"[\s-]", "", ref or "").upper()
+        if not REF.match(ref) or not re.search(r"\d", ref):
+            raise WorkflowError("enter the bank reference (UTR) from the payment: 8 to 35 letters and numbers")
+        used = s.scalars(select(Disbursement).where(Disbursement.provider == BY_HAND, Disbursement.provider_ref == ref,
+                                                    Disbursement.status == DisbursementStatus.PROCESSED)).first()
+        if used:
+            raise WorkflowError(f"that reference is already recorded for {_whose(s, used)}; each payment has its own")
+    d.method = how
+    _apply(s, d, Result("processed", ref), actor, paid_on=day.isoformat())
+    _settle(s, p, actor)
+    return {"ok": True}
+
+
+def record_unpaid(s: Session, d: Disbursement, actor: str, reason: str) -> None:
+    """It could not be made, or it came back from her bank. Then the pay is open again, to be tried once more."""
+    p = _by_hand(s, d, actor)
+    if d.status == DisbursementStatus.FAILED:
+        raise WorkflowError("this payment is already recorded as not paid")
+    if not (reason := reason.strip()):
+        raise WorkflowError("say why it was not paid")
+    if d.status == DisbursementStatus.PROCESSED:
+        if d.method == "cash":
+            raise WorkflowError("she confirmed this cash with her PIN; settle it with her outside the app")
+        reason = f"came back: {reason}"
+    _apply(s, d, Result("failed", d.provider_ref, reason), actor)
+    if p.status == PayoutStatus.PAID:
+        p.status = PayoutStatus.APPROVED
+    s.flush()
+
+
+def to_pay(p: Payout) -> list[Disbursement]:
+    """What the federation still has to pay by hand."""
+    return [d for a in _due(p) if (d := _live(a)) and d.provider == BY_HAND and d.status == DisbursementStatus.PROCESSING]
 
 
 def refresh(s: Session, p: Payout, actor: str, payer: Payer) -> None:
@@ -352,7 +445,8 @@ def _view(attempts: list[Disbursement]) -> dict | None:
     if not attempts:
         return None
     d = attempts[-1]
-    return {"status": d.status, "method": d.method, "to": d.to, "attempt": d.attempt, "reason": d.reason}
+    return {"id": d.id, "status": d.status, "method": d.method, "to": d.to, "attempt": d.attempt, "reason": d.reason,
+            "by_hand": d.provider == BY_HAND, "ref": d.provider_ref if d.provider == BY_HAND else None}
 
 
 def paid_view(line: PayoutLine) -> dict | None:

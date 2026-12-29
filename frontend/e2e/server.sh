@@ -16,7 +16,7 @@ trap 'exit 0' TERM INT
 
 address=$(docker port "$db" 5432/tcp)
 export DATABASE_URL="postgresql+psycopg://postgres:test@${address:?}/postgres"
-export TZ=Asia/Kolkata PAALUDAR_DEMO=0 COOKIE_SECURE=0
+export TZ=Asia/Kolkata PAALUDAR_DEMO=0 COOKIE_SECURE=0 PAYMENTS=manual  # as on the main site: the federation pays by hand
 export SARVAM_API_KEY= EXOTEL_API_KEY= LYZR_API_KEY= PUBLIC_BASE_URL=
 
 until docker exec "$db" pg_isready -h 127.0.0.1 -U postgres >/dev/null; do

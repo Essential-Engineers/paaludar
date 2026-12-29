@@ -48,7 +48,9 @@ def _member_out(g: Group, m: Member) -> dict:
             "trades": m.trades, "status": m.status, "is_leader": m.id == g.leader_id,
             "declared_rate": m.declared_rate, "measured_rate": m.measured_rate, "rate": services.member_rate(m),
             "pin_set": m.pin_hash is not None, "pin_locked": payouts.pin_locked(m),
-            "paid_to": d.masked if d else None}
+            "paid_to": d.masked if d else None, "proposed": p.masked if (p := disbursements.pending(m)) else None,
+            # who may have it confirmed on her own phone: not the one who entered it
+            "proposed_by_leader": p is not None and m.pending_by == g.leader_id != m.id}
 
 
 @router.get("/groups/{group_id}/members")

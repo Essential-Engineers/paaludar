@@ -33,6 +33,7 @@ from .. import (
     disbursements,
     family,
     fulfilment,
+    inperson,
     inspection,
     moves,
     onboarding,
@@ -47,12 +48,14 @@ from .. import (
 )
 from .. import requests as buyer_requests
 from ..core.money import format_inr
+from ..core.payout import Vote
 from ..core.schedule import IST
 from ..db import get_session, settings
 from ..models import (
     Assignment,
     BuyerLink,
     Call,
+    Disbursement,
     Federation,
     Group,
     Member,
@@ -723,6 +726,35 @@ def resolve_dispute(line_id: int, body: ResolveIn, p: Me, s: DB):
     return payouts.statement(line)
 
 
+# ---- face to face, on a signed-in phone, with her own PIN (inperson.py) ----
+
+class HerPin(BaseModel):
+    pin: str = Field(pattern=r"^\d{4}$", repr=False)
+    actor: str | None = None
+
+
+class HerVote(HerPin):
+    vote: Literal["approve", "dispute"] | None = None  # left out: she only wants to see her statement
+
+
+@app.post("/payout-lines/{line_id}/in-person")
+def statement_in_person(line_id: int, body: HerVote, p: Me, s: DB):
+    """A wrong PIN is an answer, not an error: the miss has to be saved."""
+    return _run(s, inperson.statement, _line(s, line_id), body.pin, act(p, body.actor), body.vote and Vote(body.vote))
+
+
+class HerAccount(HerPin):
+    accept: bool | None = None
+
+
+@app.post("/members/{member_id}/payout-account/in-person")
+def account_in_person(member_id: str, body: HerAccount, p: Me, s: DB):
+    m = s.get(Member, member_id)
+    if m is None:
+        raise HTTPException(404, "member not found")
+    return _run(s, inperson.account, m, body.pin, act(p, body.actor), body.accept)
+
+
 class PinIn(BaseModel):
     pin: str = Field(pattern=r"^\d{4}$")
     actor: str | None = None
@@ -739,7 +771,7 @@ def set_pin(member_id: str, body: PinIn, p: Me, s: DB):
 
 @app.post("/orders/{order_id}/groups/{group_id}/payout/release")
 def release_payout(order_id: int, group_id: str, body: Actor, p: Me, s: DB):
-    """Pay each member (simulated payer in the prototype). Needs the group's approval."""
+    """Pay each member, or list the payments to make when the federation pays by hand. Needs the group's approval."""
     o = _order(s, order_id)
     _run(s, disbursements.release, o, group_id, act(p, body.actor), payers.payer())
     return payouts.payout_report(s, o, group_id)
@@ -752,6 +784,47 @@ def retry_payment(line_id: int, body: Actor, p: Me, s: DB):
     return payouts.statement(line)
 
 
+# ---- paying by hand (disbursements.record_paid) ----
+
+def _payment(s: Session, disbursement_id: int) -> Disbursement:
+    d = s.get(Disbursement, disbursement_id)
+    if d is None:
+        raise HTTPException(404, "payment not found")
+    return d
+
+
+@app.post("/payments/{disbursement_id}/account")
+def payment_account(disbursement_id: int, body: Actor, p: Me, s: DB):
+    """The full account to pay. A POST because the look itself is recorded."""
+    return _run(s, disbursements.pay_to, _payment(s, disbursement_id), act(p, body.actor))
+
+
+class PaidIn(BaseModel):
+    actor: str | None = None
+    how: Literal["upi", "bank", "cash"]
+    ref: str | None = Field(None, max_length=60, description="the bank's reference (UTR); not for cash")
+    day: date | None = None
+    pin: str | None = Field(None, pattern=r"^\d{4}$", repr=False, description="cash only: her own PIN, keyed by her")
+
+
+@app.post("/payments/{disbursement_id}/paid")
+def payment_paid(disbursement_id: int, body: PaidIn, p: Me, s: DB):
+    today = datetime.now(IST).date()
+    return _run(s, disbursements.record_paid, _payment(s, disbursement_id), act(p, body.actor), body.how, body.ref,
+                body.day or today, today, body.pin)
+
+
+class UnpaidIn(BaseModel):
+    actor: str | None = None
+    reason: str = Field(min_length=1, max_length=200)
+
+
+@app.post("/payments/{disbursement_id}/unpaid")
+def payment_unpaid(disbursement_id: int, body: UnpaidIn, p: Me, s: DB):
+    _run(s, disbursements.record_unpaid, _payment(s, disbursement_id), act(p, body.actor), body.reason)
+    return {"ok": True}
+
+
 class AccountIn(BaseModel):
     actor: str | None = None
     upi_id: str | None = None
@@ -761,7 +834,7 @@ class AccountIn(BaseModel):
 
 @app.put("/members/{member_id}/payout-account")
 def set_payout_account(member_id: str, body: AccountIn, p: Me, s: DB):
-    """Her leader replacing an existing account only proposes it: she confirms on a call (flow "account")."""
+    """Her leader replacing an existing account only proposes it: she confirms on a call (flow "account") or in person."""
     m = s.get(Member, member_id)
     if m is None:
         raise HTTPException(404, "member not found")

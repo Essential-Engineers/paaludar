@@ -70,6 +70,8 @@ Failed tests keep a trace under `frontend/test-results/`. Open it with
 - `leader.tsx`: the leader's home, the member panel and changing numbers.
 - `neworder.tsx`: reading a purchase order (text, voice, photo) into a draft, and checking it.
 - `people.tsx`: groups and members, accounts, the record check, choosing a password.
+- `face.tsx`: a member's own answers on a signed-in phone, with her PIN: her pay and vote, a new account.
+- `paying.tsx`: the payments the federation makes itself, and recording them.
 - `layout.tsx`: the heading, steps, icons, order picker and the day's news.
 - `ui.tsx`: dialogs, the side panel, messages. Dialogs render outside the app context, so what a
   dialog's fields need is passed in, not read with `useApp()`.
