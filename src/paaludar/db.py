@@ -1,7 +1,8 @@
 from collections.abc import Iterator
 from typing import Literal
 
-from pydantic import model_validator
+from cryptography.fernet import Fernet
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -13,7 +14,7 @@ REAL_WORLD = ("sarvam_api_key", "exotel_api_key", "exotel_api_token", "exotel_al
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
     # Where this runs. The image sets "production", so only an explicit setting makes it anything else.
     # It decides which settings are allowed (below) and whether the data may be reset (reset_guard.py).
     paaludar_env: Literal["development", "production", "demo", "staging"] = "development"
@@ -46,6 +47,9 @@ class Settings(BaseSettings):
     # Who pays. "manual": the federation pays from its own bank or UPI app and records each payment here.
     # "simulated": nothing moves. Left empty it is manual on every real site; only demo and development pretend.
     payments: Literal["", "manual", "simulated"] = ""
+    # Encrypts bank accounts and UPI IDs in the database (vault.py). Losing it loses them: every member
+    # would have to give hers again. Keep a copy away from the server and away from the backups.
+    account_key: str = ""
     # Sign-in. PAALUDAR_DEMO=1 adds one-click demo logins, the day picker and the on-screen call
     # player (whoever presses its keys answers as the member). Never set it for real members.
     paaludar_demo: bool = False
@@ -56,6 +60,16 @@ class Settings(BaseSettings):
     @property
     def pays_by_hand(self) -> bool:
         return (self.payments or ("simulated" if self.paaludar_env in ("demo", "development") else "manual")) == "manual"
+
+    @field_validator("account_key")
+    @classmethod
+    def _a_real_key(cls, v: str) -> str:
+        for k in v.split(",") if v else []:
+            try:
+                Fernet(k.strip())
+            except ValueError:  # never repeat the value: this message is logged
+                raise ValueError("ACCOUNT_KEY must be 32 random bytes in URL-safe base64 (docs/deployment.md)") from None
+        return v
 
     @model_validator(mode="after")
     def _fits_the_environment(self):
@@ -71,6 +85,8 @@ class Settings(BaseSettings):
             wrong.append("API_DOCS must be 0")
         if self.paaludar_env != "demo" and not self.pays_by_hand:
             wrong.append("PAYMENTS=simulated would mark members paid when no money has moved")
+        if self.paaludar_env != "demo" and not self.account_key:
+            wrong.append("ACCOUNT_KEY must be set, to encrypt members' bank accounts")
         if self.paaludar_env == "demo":  # nothing on demo may call, message or bill anyone
             wrong += [f"{name.upper()} must be empty on demo" for name in REAL_WORLD if getattr(self, name)]
         if wrong:

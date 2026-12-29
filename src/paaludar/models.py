@@ -3,10 +3,11 @@
 from datetime import date, datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, String, UniqueConstraint, func, text
+from sqlalchemy import JSON, BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, String, UniqueConstraint, event, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
+from .vault import Secret, tag
 
 
 class Federation(Base):
@@ -32,8 +33,8 @@ class Group(Base):
     pass_rate_bp: Mapped[int] = mapped_column(default=9000)
     checks_per_day: Mapped[int | None]  # leader's checking/packing limit
     delivered_orders: Mapped[int] = mapped_column(default=0)
-    bank_account: Mapped[str | None]  # the group's own account; its group fund is paid here
-    bank_ifsc: Mapped[str | None]
+    bank_account: Mapped[str | None] = mapped_column(Secret)  # the group's own account; its group fund is paid here
+    bank_ifsc: Mapped[str | None] = mapped_column(Secret)
     federation: Mapped[Federation] = relationship(back_populates="groups")
     members: Mapped[list["Member"]] = relationship(back_populates="group", order_by="Member.id")
 
@@ -45,14 +46,15 @@ class Member(Base):
     name: Mapped[str]
     phone: Mapped[str]
     language: Mapped[str] = mapped_column(default="kn")  # kn | hi
-    upi_id: Mapped[str | None]  # paid here if set, else to the bank account
-    bank_account: Mapped[str | None]
-    bank_ifsc: Mapped[str | None]
+    upi_id: Mapped[str | None] = mapped_column(Secret)  # paid here if set, else to the bank account
+    bank_account: Mapped[str | None] = mapped_column(Secret)
+    bank_ifsc: Mapped[str | None] = mapped_column(Secret)
     # A replacement set by someone else (her leader) waits here until she confirms it on a call.
-    pending_upi_id: Mapped[str | None]
-    pending_bank_account: Mapped[str | None]
-    pending_bank_ifsc: Mapped[str | None]
+    pending_upi_id: Mapped[str | None] = mapped_column(Secret)
+    pending_bank_account: Mapped[str | None] = mapped_column(Secret)
+    pending_bank_ifsc: Mapped[str | None] = mapped_column(Secret)
     pending_by: Mapped[str | None]
+    account_tag: Mapped[str | None] = mapped_column(index=True)  # vault.tag of the account above, kept by _tag_account
     pin_hash: Mapped[str | None]
     pin_set_by: Mapped[str | None]  # who set the current PIN; None for the seed
     pin_failures: Mapped[int] = mapped_column(default=0)  # wrong PINs since the last right one
@@ -65,6 +67,12 @@ class Member(Base):
     # until her PIN is set (payouts.set_pin makes her active)
     status: Mapped[str] = mapped_column(default="active", server_default="active")
     group: Mapped[Group] = relationship(back_populates="members")
+
+
+@event.listens_for(Member, "before_insert")
+@event.listens_for(Member, "before_update")
+def _tag_account(mapper, connection, m: Member) -> None:
+    m.account_tag = tag(m.upi_id, m.bank_account, m.bank_ifsc)
 
 
 class OrderStatus(StrEnum):

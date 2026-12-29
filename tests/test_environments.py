@@ -11,7 +11,8 @@ from paaludar import demo_reader, intake, lyzr, reset_guard, seed
 from paaludar.db import REAL_WORLD, Settings, engine, settings
 from paaludar.db import SessionLocal
 
-GOOD = {"cookie_secure": True, "api_docs": False}
+KEY = "dGVzdHMgb25seSwgbm90IGEgc2VjcmV0LCAzMmJ5dGU="
+GOOD = {"cookie_secure": True, "api_docs": False, "account_key": KEY}
 BLANK = dict.fromkeys(REAL_WORLD, "")
 UPLOADS = "/app/data/demo/uploads"
 

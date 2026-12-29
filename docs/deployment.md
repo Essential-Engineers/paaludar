@@ -40,13 +40,21 @@ Expected cost at pilot scale: about USD 25 to 35 a month for hosting (see the bu
 ### Production settings
 
 ```
-PAALUDAR_ENV=production  # the image's default; the app refuses to start if the next three are wrong
+PAALUDAR_ENV=production  # the image's default; the app refuses to start if a setting below is wrong
 PAALUDAR_DEMO=0      # no demo strip, no one-click sign-in, no on-screen call player
 COOKIE_SECURE=1      # session cookie only over HTTPS
 PAYMENTS=            # leave empty: the federation pays by hand and records each payment; "simulated" refuses to start
+ACCOUNT_KEY=         # encrypts bank accounts and UPI IDs; see below
 API_DOCS=0           # hides /docs and /openapi.json
 EXOTEL_STREAM_TOKEN= # set, so only Exotel can open the call stream
 ```
+
+**The account key.** Add it once, before the first release that needs it, without printing it:
+`echo "ACCOUNT_KEY=$(openssl rand -base64 32 | tr '+/' '-_')" >> <settings file>`. Keep one copy in a password
+manager, never beside a database backup: a backup without the key shows no account, and a lost key means every
+member gives her account again. To change it, set `ACCOUNT_KEY=<new>,<old>`, restart, run
+`python -m paaludar.vault` in the app container, then remove the old one and restart. The release before
+encryption can't read encrypted accounts: run `alembic downgrade 12db8a8ba21c` from the new image before going back.
 
 Then create the first admin with `scripts/create_admin.py` (on a server without a terminal, send it a
 hash instead of a password: [environments.md](environments.md#the-first-admin)); the admin creates office bearer and leader

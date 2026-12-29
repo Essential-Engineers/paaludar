@@ -19,14 +19,19 @@ SETTINGS=$CONFIG_DIR/$ENVIRONMENT.env
 PROJECT=paaludar-$ENVIRONMENT
 umask 077
 
-settings() {   # written once, with fresh passwords; kept from then on
-  [[ -e $SETTINGS ]] && return
-  mkdir -p "$CONFIG_DIR"
-  cat > "$SETTINGS" <<END
+settings() {   # each written once, with a fresh value; kept from then on
+  if [[ ! -e $SETTINGS ]]; then
+    mkdir -p "$CONFIG_DIR"
+    cat > "$SETTINGS" <<END
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 APP_DB_PASSWORD=$(openssl rand -hex 24)
 END
-  echo "== wrote $SETTINGS"
+    echo "== wrote $SETTINGS"
+  fi
+  if ! grep -q '^ACCOUNT_KEY=.' "$SETTINGS"; then   # encrypts accounts; a server set up before it has none
+    echo "ACCOUNT_KEY=$(openssl rand -base64 32 | tr '+/' '-_')" >> "$SETTINGS"
+    echo "== added ACCOUNT_KEY to $SETTINGS"
+  fi
 }
 compose() {   # what the environment is comes from its name here, never from the settings file
   PAALUDAR_ENV=$ENVIRONMENT PAALUDAR_DEMO=$DEMO APP_DB=paaludar_$ENVIRONMENT APP_PORT=${APP_PORT:-$PORT} \

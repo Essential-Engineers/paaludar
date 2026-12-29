@@ -19,6 +19,7 @@ from .models import (BuyerPayment, Disbursement, DisbursementStatus, Event, Grou
                      PayoutLine, PayoutStatus)
 from .payers import Destination, ManualPayer, Payer, Result, problem
 from .services import WorkflowError, record
+from .vault import tag
 
 BY_HAND = ManualPayer.name
 REF = re.compile(r"^[A-Z0-9]{8,35}$")
@@ -351,20 +352,15 @@ def release(s: Session, order: Order, group_id: str, actor: str, payer: Payer) -
 # collect several shares. UPI IDs ignore case and spaces; a bank account matches on the bank (the
 # first four letters of the IFSC) and the number, so another branch's code doesn't hide it. A UPI
 # alias of the same bank account (name@ybl and phone@paytm) can't be seen without a provider lookup.
-
-def _same(s: Session, d: Destination):
-    if d.method == "upi":
-        return func.lower(func.trim(Member.upi_id)) == d.upi_id.strip().lower()
-    return (Member.upi_id.is_(None) & (func.trim(Member.bank_account) == d.account.strip())
-            & (func.upper(func.substr(Member.bank_ifsc, 1, 4)) == (d.ifsc or "")[:4].upper()))
-
+# The accounts are encrypted, so the match is on their keyed fingerprint (vault.tag).
 
 def shared_with(s: Session, member: Member, d: Destination | None = None) -> list[Member]:
     """Other members whose confirmed account is the same as hers (or as `d`, a proposal)."""
     d = d or destination(member)
     if d is None:
         return []
-    return list(s.scalars(select(Member).where(_same(s, d), Member.id != member.id).order_by(Member.id)))
+    return list(s.scalars(select(Member).where(
+        Member.account_tag == tag(d.upi_id, d.account, d.ifsc), Member.id != member.id).order_by(Member.id)))
 
 
 def _allowance(member: Member, others: list[Member]) -> dict:
@@ -372,7 +368,7 @@ def _allowance(member: Member, others: list[Member]) -> dict:
     or any account changing, needs clearing again. Never the account itself, nor a hash of it."""
     d = destination(member)
     to = Destination("upi", upi_id=d.upi_id.strip().lower()) if d.method == "upi" else \
-        Destination("bank", account=d.account.strip(), ifsc=(d.ifsc or "")[:4].upper())  # matched as _same does
+        Destination("bank", account=d.account.strip(), ifsc=(d.ifsc or "")[:4].upper())  # matched as vault.tag does
     return {"members": sorted([member.id] + [o.id for o in others]), "to": to.masked}
 
 
