@@ -35,7 +35,7 @@ services:
       COOKIE_SECURE: "1"
       API_DOCS: "0"
       DATABASE_URL: postgresql+psycopg://${APP_DB:?}:${APP_DB_PASSWORD:?}@db:5432/${APP_DB:?}
-      ACCOUNT_KEY: ${ACCOUNT_KEY:?}
+      ACCOUNT_KEY: ${ACCOUNT_KEY:-}   # empty on demo; staging refuses to start without it
       UPLOAD_DIR: /app/data/${PAALUDAR_ENV:?}/uploads
       TTS_CACHE_DIR: /app/data/${PAALUDAR_ENV:?}/tts_cache
       CALL_AUDIO_DIR: /app/data/${PAALUDAR_ENV:?}/calls

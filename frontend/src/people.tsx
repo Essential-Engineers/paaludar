@@ -152,7 +152,9 @@ function MembersPage({ gid, back }: { gid: string; back?: () => void }) {
   };
   const account = (m: MemberRow) => ui.ask({
     title: m.id === myId ? "Where you are paid" : `Where ${m.name} is paid`,
-    sub: `Now ${m.paid_to}. The change takes effect only after ${m.id === myId ? "you say yes with your" : "she says yes with her"} PIN, on ${leads ? "the federation's" : "her group leader's"} phone.`,
+    sub: m.id === myId ? `Now ${m.paid_to}. The change takes effect only after you say yes with your PIN, on the federation's phone.`
+      : leads ? `Now ${m.paid_to}. The change takes effect only after she says yes with her PIN, on the federation's phone.`
+      : `Now ${m.paid_to}. The change takes effect only after she says yes with her PIN, on her leader's phone.`,
     fields: <>
       <Field label="UPI ID"><input name="upi_id" autoComplete="off" placeholder="name@bank" /></Field>
       <Field label="Or bank account number"><input name="bank_account" inputMode="numeric" autoComplete="off" /></Field>

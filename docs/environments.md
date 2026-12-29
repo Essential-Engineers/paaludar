@@ -138,6 +138,11 @@ the production folder, one step at a time:
 4. If the checks fail, put the old image line back and restart `app`. That is safe when the migration only adds, as
    `d7b3f1a86c20` does (the release before it was run against the new schema on 2026-12-23). Leave the schema as it is.
 
+The release with `5e0d9b7a41c6` (encrypted accounts) is different: add `ACCOUNT_KEY` to the settings file **before** step 2
+([deployment](deployment.md#production-settings)), and before going back to an older image run
+`alembic downgrade 12db8a8ba21c` with the new one, because the old image can't read encrypted accounts. Staging gets its
+own key by itself, from the new `deploy/environment.sh`: release it from the new files, not from an older folder.
+
 After release: create the first admin (above), who adds each real federation under **Federations**, lists it once it has
 agreed in writing, and opens the form only when someone there is ready to phone buyers. No sample federations here.
 

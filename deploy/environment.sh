@@ -28,7 +28,8 @@ APP_DB_PASSWORD=$(openssl rand -hex 24)
 END
     echo "== wrote $SETTINGS"
   fi
-  if ! grep -q '^ACCOUNT_KEY=.' "$SETTINGS"; then   # encrypts accounts; a server set up before it has none
+  # Encrypts accounts. The demo has only made-up ones, and stays without.
+  if [[ $ENVIRONMENT != demo ]] && ! grep -q '^ACCOUNT_KEY=.' "$SETTINGS"; then
     echo "ACCOUNT_KEY=$(openssl rand -base64 32 | tr '+/' '-_')" >> "$SETTINGS"
     echo "== added ACCOUNT_KEY to $SETTINGS"
   fi
