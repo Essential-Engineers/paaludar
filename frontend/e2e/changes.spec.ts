@@ -51,3 +51,21 @@ test("the federation cancels an order before work starts and records the refund"
   await dialog(page).getByRole("button", { name: "Record refund" }).click();
   await expect(page.getByRole("heading", { name: "This order is over." })).toBeVisible();
 });
+
+test("a member who wants to stop is off the list, and a wrong name is put right", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, "9000000125");
+  await expect(button(page, "My group").or(button(page, "Menu")).first()).toBeVisible();
+  if (!await button(page, "My group").isVisible()) await button(page, "Menu").click();
+  await button(page, "My group").click();
+  await page.getByRole("button", { name: "Correct Hamsa's details" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Hamsaveni");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Hamsaveni wants to stop" }).click();
+  await page.getByRole("checkbox").check();
+  await page.screenshot({ path: "test-results/stop.png" });
+  await page.getByRole("button", { name: "Stop and remove her details" }).click();
+  await expect(page.getByRole("button", { name: "Hamsaveni wants to stop" })).toHaveCount(0);
+  await expect(page.getByText("Hamsaveni")).toHaveCount(0);
+  await page.screenshot({ path: "test-results/group.png", fullPage: true });
+});

@@ -17,6 +17,7 @@ from .services import WorkflowError, record
 
 LOKOS_ID = re.compile(r"^[A-Z0-9][A-Z0-9-]{2,39}$")
 LANGUAGES = ("kn", "hi")
+NOTICE = "2026-12"  # the consent notice she heard: change it with the words on the screen (people.tsx)
 MAX_RATE = 500  # pieces a day; anything above is a typing slip
 
 
@@ -59,7 +60,8 @@ def _text(raw: str, what: str, most: int = 80) -> str:
 
 def _new_member(s: Session, group: Group, nm: NewMember, actor: str) -> Member:
     mid = lokos_id(nm.id, "member's")
-    if s.get(Member, mid) is not None:
+    old = s.get(Member, mid)
+    if old is not None and not (old.status == "left" and old.group_id == group.id):  # who left may come back
         raise WorkflowError(f"member {mid} is already in Paaludar")
     if not nm.consent:
         raise WorkflowError("read her the consent notice in her language; add her only once she agrees")
@@ -69,14 +71,15 @@ def _new_member(s: Session, group: Group, nm: NewMember, actor: str) -> Member:
         raise WorkflowError(why)
     if not 1 <= nm.declared_rate <= MAX_RATE:
         raise WorkflowError(f"pieces a day must be between 1 and {MAX_RATE}")
-    m = Member(id=mid, group_id=group.id, name=_text(nm.name, "member's name"), phone=phone_key(nm.phone),
-               language=nm.language, trades=list(nm.trades), declared_rate=nm.declared_rate, measured_rate=None,
-               reliability_bp=9000, status="pending")
+    m = old or Member(id=mid, group_id=group.id)
+    m.name, m.phone, m.language = _text(nm.name, "member's name"), phone_key(nm.phone), nm.language
+    m.trades, m.declared_rate, m.measured_rate = list(nm.trades), nm.declared_rate, None
+    m.reliability_bp, m.pin_failures, m.status = 9000, 0, "pending"
     s.add(m)
     s.flush()
     record(s, "member.added", actor, {"member": m.id, "group": group.id, "trades": m.trades,
                                       "declared_rate": m.declared_rate, "language": m.language,
-                                      "consent": "heard the notice in her language and agreed"})
+                                      "consent": "heard the notice in her language and agreed", "notice": NOTICE})
     return m
 
 

@@ -83,6 +83,8 @@ def start_call(s: Session, flow: str, member_id: str, order_id: int, day: date, 
     member, order = s.get(Member, member_id), s.get(Order, order_id)
     if member is None or order is None:
         raise services.WorkflowError("unknown member or order")
+    if member.status in ("leaving", "left"):
+        raise services.WorkflowError("she asked for no more calls")
     lang = lang or member.language
     state = dialog.new_call(flow, lang, _context(s, flow, member, order, day, ref_id, lang))
     turn = dialog.step(state)

@@ -126,6 +126,8 @@ def set_pin(s: Session, member: Member, new_pin: str, actor: str) -> None:
     dropped (and disbursements.set_account refuses their proposals while their PIN stands)."""
     if actor not in (member.id, member.group.leader_id) and not actor.startswith(f"{member.group.federation_id}:"):
         raise WorkflowError("only the member, her group leader or the federation can set her PIN")
+    if member.status == "left":
+        raise WorkflowError("she has left the group")
     try:
         member.pin_hash = pin.hash_pin(new_pin)
     except ValueError as e:

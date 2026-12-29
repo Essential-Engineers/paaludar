@@ -19,7 +19,7 @@ first real member.
 | Data | Why | Where | Kept (proposed) |
 |---|---|---|---|
 | Member name, phone, language, SHG | To call her and split work | Database | While she is a member, then 1 year |
-| UPI ID or bank account and IFSC | To pay her | Database (to be encrypted) | While she is a member, then 1 year |
+| UPI ID or bank account and IFSC | To pay her | Database, encrypted | While she is a member, then 1 year |
 | PIN (hash only) | So only she approves her pay | Database | While she is a member |
 | Counts, absences, handovers, votes | Her work and pay record | Event log, by member ID only | As long as tax and audit rules require (to confirm) |
 | What she says on a call | To understand her answer | Sent to Sarvam for speech-to-text; the text is kept with the call | 1 year |
@@ -36,17 +36,17 @@ How long the pay record must be kept for tax and audit is a question for the cha
 
 | Duty | Status | Plan |
 |---|---|---|
-| Notice in her language before collecting data | Not built | A short notice read on a consent call (draft below) |
-| Consent recorded | Not built | She presses 1 to agree; the call records when, and which notice version |
-| Withdrawal as easy as consent | Not built | Press 9 on any call, or tell her leader; calls stop and her data is erased except the anonymous pay record |
-| Security safeguards | Largely built | See [security](security.md); encryption of accounts still to do |
+| Notice in her language before collecting data | Read out by her leader when she is added; the words need a lawyer and a fluent reader | A short notice read on a consent call (draft below) |
+| Consent recorded | Her leader ticks that she heard it and agreed; the record keeps when, by whom and which notice | She presses 1 to agree on a call herself |
+| Withdrawal as easy as consent | Built: she tells her leader or the federation. Work and calls stop; once she has been paid, her details are removed and the pay record keeps her LokOS ID only (`leaving.py`). Backups keep them until they expire | Press 9 on any call |
+| Security safeguards | Largely built | See [security](security.md); accounts are encrypted |
 | Breach reporting | Plan written | Affected members and the Board without delay; detailed report to the Board within 72 hours ([security](security.md)) |
-| Members' rights: see, correct, erase her data | Partly (leaders see and correct) | A request through her leader or a helpline number, answered within 90 days |
+| Members' rights: see, correct, erase her data | Built, through her leader or the federation | A request through her leader or a helpline number, answered within 90 days |
 | Grievance contact | Not named | Name one person and publish the number |
 | Retention and deletion | Not built | A nightly job deleting by the table above |
 | Logs kept at least 1 year | Planned | See [deployment](deployment.md) |
 | Processors under contract | Not done | Data processing agreements with Exotel, Sarvam, Lyzr, the payout provider and the host |
-| Adults only | Not checked | Confirm each member is 18 or over at onboarding |
+| Adults only | Confirmed with the consent when she is added | |
 
 ### Data leaving India
 
@@ -122,6 +122,7 @@ at source applies, and how long pay records must be kept.
 - [ ] Consent call built, translated and recorded; notice version stored with each agreement
 - [ ] Privacy notice published; grievance contact named
 - [ ] Data processing agreements signed with every vendor
-- [ ] Retention job running; withdrawal and erasure tested
-- [ ] Account fields encrypted ([security](security.md))
-- [ ] Members confirmed 18 or over
+- [x] Withdrawal and erasure built and tested
+- [ ] Retention job running (details of members who left without asking, old photos and call texts)
+- [x] Account fields encrypted ([security](security.md))
+- [x] Members confirmed 18 or over when added

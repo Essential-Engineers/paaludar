@@ -65,6 +65,8 @@ def set_account(s: Session, member: Member, actor: str, upi_id: str | None = Non
     destination and whether it is still pending."""
     if actor not in (member.id, member.group.leader_id) and not actor.startswith(f"{member.group.federation_id}:"):
         raise WorkflowError("only the member, her group leader or the federation can change where she is paid")
+    if member.status == "left":
+        raise WorkflowError("she has left the group")
     if actor != member.id and member.pin_set_by == actor:
         other = "the federation" if actor == member.group.leader_id else "her group leader"
         raise WorkflowError(f"you set her current PIN, so you can't also change her account; ask {other} to enter it")
@@ -226,6 +228,9 @@ def _settle(s: Session, p: Payout, actor: str) -> None:
         due = [ln for ln in p.lines if ln.share > 0]
         record(s, "payout.paid", actor, {"payout": p.id, "members": len(due), "total": sum(ln.share for ln in due),
                                          "group_fund": p.group_fund})
+        s.flush()
+        from . import leaving
+        leaving.sweep(s, s.get(Group, p.group_id))
     s.flush()
 
 
@@ -302,6 +307,8 @@ def record_unpaid(s: Session, d: Disbursement, actor: str, reason: str) -> None:
     if d.status == DisbursementStatus.PROCESSED:
         if d.method == "cash":
             raise WorkflowError("she confirmed this cash with her PIN; settle it with her outside the app")
+        if d.line and s.get(Member, d.line.member_id).status == "left":
+            raise WorkflowError("she has left and her account has been removed; settle it with her outside the app")
         reason = f"came back: {reason}"
     _apply(s, d, Result("failed", d.provider_ref, reason), actor)
     if p.status == PayoutStatus.PAID:

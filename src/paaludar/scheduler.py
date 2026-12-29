@@ -100,6 +100,8 @@ def _absent(s: Session, order_id: int, member_id: str, day: date) -> bool:
 def not_needed(s: Session, job: CallJob) -> str | None:
     """Why this call should no longer be placed, checked just before placing it."""
     member = s.get(Member, job.member_id)
+    if member.status in ("leaving", "left"):
+        return "she asked for no more calls"
     if job.flow in ("checkin", "accept", "offer", "leader") and s.get(Order, job.order_id).cancelled_at is not None:
         return "order is cancelled"
     if job.flow == "offer":

@@ -201,7 +201,8 @@ POLICY: dict[str, Rule] = {
     "request_report": PUBLIC, "answer_report": roles(OB), "report_photo": READ_FED,
     "copy_received": roles(L), "sheet_understood": roles(L), "ask_question": roles(L), "round_photo": READ_FED,
     # onboarding: the federation adds an SHG with its leader; the leader adds her members
-    "add_group": roles(OB), "add_member": roles(L),
+    "add_group": roles(OB), "add_member": roles(L), "change_leader": roles(OB),
+    "correct_member": roles(OB, L), "member_leaves": roles(OB, L),
     # the federation: orders, splitting across groups, quality sample, delivery, money
     "create_order": roles(OB), "quote": roles(OB), "propose_split": roles(OB), "approve_split": roles(OB),
     "read_text": roles(OB), "read_voice": roles(OB), "read_photo": roles(OB),

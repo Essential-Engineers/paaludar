@@ -65,6 +65,7 @@ class Member(Base):
     trades: Mapped[list] = mapped_column(JSON, default=lambda: ["tailoring"], server_default=text("'[\"tailoring\"]'"))
     # pending: added, but no PIN yet, so she can neither hear her statement nor vote; she gets no work
     # until her PIN is set (payouts.set_pin makes her active)
+    # leaving: she asked to stop, and is paid what she is owed first; left: her details are gone (leaving.py)
     status: Mapped[str] = mapped_column(default="active", server_default="active")
     group: Mapped[Group] = relationship(back_populates="members")
 

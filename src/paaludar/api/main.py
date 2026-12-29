@@ -392,7 +392,7 @@ def words(name: str):
 
 @app.get("/groups")
 def groups(p: Me, s: DB):
-    return [{"id": g.id, "name": g.name, "village": g.village, "leader": g.leader_id, "members": len(g.members),
+    return [{"id": g.id, "name": g.name, "village": g.village, "leader": g.leader_id, "members": sum(1 for m in g.members if m.status != "left"),
              "pending": sum(1 for m in g.members if m.status == "pending"), "trades": onboarding.group_trades(g),
              "federation": g.federation_id}
             for g in s.scalars(select(Group).order_by(Group.id)) if p.sees_group(s, g)]

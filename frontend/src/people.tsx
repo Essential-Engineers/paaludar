@@ -33,7 +33,7 @@ const Consent = ({ who }: { who: string }) => (
   <label className="consent full">
     <input type="checkbox" name="consent" value="yes" required />
     <span>{who} heard the consent notice read out in her language: Paaludar keeps her name, phone number, LokOS ID, what she makes
-      and where she is paid, to give her work and pay her, and she can ask for it to be removed. She agreed.</span>
+      and where she is paid, to give her work and pay her. She can see it, have it put right, or stop at any time and have it removed. She is 18 or older, and she agreed.</span>
   </label>
 );
 
@@ -162,6 +162,37 @@ function MembersPage({ gid, back }: { gid: string; back?: () => void }) {
     onSubmit: (x) => api(`/members/${encodeURIComponent(m.id)}/payout-account`, { method: "PUT",
       body: { upi_id: x.upi_id.trim() || null, bank_account: x.bank_account.trim() || null, ifsc: x.ifsc.trim() || null } }),
   });
+  const details = (m: MemberRow) => ui.ask({
+    title: m.id === myId ? "Your details" : `${m.name}'s details`,
+    sub: `Put right what is wrong. The record says what was changed, not what it was.${m.is_leader ? " The number for signing in here stays the same." : ""}`,
+    fields: <>
+      <Field label="Name"><input name="name" required maxLength={80} autoComplete="off" defaultValue={m.name} /></Field>
+      <Field label={`New phone number, if ${m.phone} is wrong`}><input name="phone" type="tel" inputMode="tel" autoComplete="off" /></Field>
+      <Field label="Language for calls"><select name="language" defaultValue={m.language}><option value="kn">Kannada</option><option value="hi">Hindi</option></select></Field>
+    </>,
+    submit: "Save", done: "Saved", after: again,
+    onSubmit: (x) => post(`/members/${encodeURIComponent(m.id)}/details`, { name: x.name, phone: x.phone, language: x.language }),
+  });
+  const leave = (m: MemberRow) => { let waits: number[] = []; ui.ask({
+    title: `${m.name} wants to stop`,
+    sub: `She gets no more work and no more calls. If she is still owed pay, she is paid first. Then her name, phone number, account and PIN are removed for good. What she made and was paid stays in the record under her LokOS ID only.`,
+    fields: <label className="consent full"><input type="checkbox" required /><span>She asked for this herself.</span></label>,
+    submit: "Stop and remove her details", done: "Her details are removed",
+    after: () => { again(); if (waits.length) ui.toast(`No more work or calls for her. Her details are removed once she is paid for ${waits.length === 1 ? "order" : "orders"} ${waits.join(", ")}.`); },
+    onSubmit: async () => {
+      waits = (await post<{ waits_for_orders: number[] }>(`/members/${encodeURIComponent(m.id)}/leave`)).waits_for_orders;
+    },
+  }); };
+  const newLeader = () => ui.ask({
+    title: `Another leader for ${g.name}`, sub: "She signs in with her own phone number. The leader until now can no longer sign in, and stays a member.",
+    fields: <>
+      <Field label="New leader"><select name="member" required defaultValue=""><option value="" disabled>Choose one</option>
+        {v.members.filter((m) => m.status === "active" && !m.is_leader).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field>
+      <Field label="Temporary password, 8 characters or more"><input name="password" minLength={8} required autoComplete="off" /></Field>
+    </>,
+    submit: "Change the leader", done: "Changed. Give her the temporary password", after: again,
+    onSubmit: async (x) => { await post(`/groups/${encodeURIComponent(g.id)}/leader`, { member_id: x.member, password: x.password }); window.dispatchEvent(new Event("paaludar:accounts")); },
+  });
   const upi = () => ui.ask({
     title: "Where you are paid",
     sub: "Your own UPI ID. Only you can add it; once it is set, a change takes effect only after you confirm it on a call with your PIN.",
@@ -178,19 +209,22 @@ function MembersPage({ gid, back }: { gid: string; back?: () => void }) {
         <p className="soft">{g.village}. {g.delivered_orders < 2 ? "A new group: its first orders give it a smaller, safer share. " : ""}
           {leads ? "Add each member at the group meeting, with her there." : "Members are added by their group leader."}</p>
         {leads && <div className="btns"><button className="btn ink" onClick={addMember}>Add a member</button></div>}
+        {bearer && v.members.some((m) => m.status === "active" && !m.is_leader) && <div className="btns"><button className="btn" onClick={newLeader}>Change the leader</button></div>}
       </div>
       <ul className="rows big-rows">{v.members.map((m) => (
         <li key={m.id}>
           <span><b>{m.name}{m.is_leader ? " (leader)" : ""}</b>{" "}
-            {m.status === "pending" ? <Chip tone="bad">Waiting for her PIN</Chip> : m.pin_locked ? <Chip tone="bad">PIN locked</Chip> : <Chip tone="good">Active</Chip>}
+            {m.status === "leaving" ? <Chip>Leaving, once she is paid</Chip> : m.status === "pending" ? <Chip tone="bad">Waiting for her PIN</Chip> : m.pin_locked ? <Chip tone="bad">PIN locked</Chip> : <Chip tone="good">Active</Chip>}
             <span className="soft" style={{ display: "block" }}>{LANG[m.language]} calls, phone {m.phone}. {capital(rate(m))}. {m.paid_to ? `Paid to ${m.paid_to}` : "No payout account yet"}{m.proposed ? `. New account ${m.proposed} waits for her yes` : ""}.</span>
             <span className="chips">{m.trades.map((x) => <Chip key={x}>{tradeName(x)}</Chip>)}</span></span>
           <span className="row-btns">
             {leads && m.status === "pending" && <button className="btn small" onClick={() => pin(m)}>{m.id === myId ? "Set your own PIN" : "Set her PIN with her"}</button>}
-            {(leads || bearer) && m.status === "active" && <button className="btn small" onClick={() => pin(m)} aria-label={`New PIN for ${m.name}`}>New PIN</button>}
+            {(leads || bearer) && (m.status === "active" || m.status === "leaving") && <button className="btn small" onClick={() => pin(m)} aria-label={`New PIN for ${m.name}`}>New PIN</button>}
             {(leads || bearer) && m.proposed && !m.pin_locked && m.proposed_by_leader !== leads && <button className="btn small ink" onClick={() => herAccount(ui, m.name, m.id)}>Confirm her new account</button>}
             {(leads || bearer) && m.paid_to && <button className="btn small" onClick={() => account(m)} aria-label={`Change ${m.name}'s account`}>Change account</button>}
             {leads && m.id === myId && !m.paid_to && <button className="btn small" onClick={upi}>Add your UPI ID</button>}
+            {(leads || bearer) && <button className="btn small" onClick={() => details(m)} aria-label={`Correct ${m.name}'s details`}>Correct details</button>}
+            {(leads || bearer) && !m.is_leader && m.status !== "leaving" && <button className="btn small quiet" onClick={() => leave(m)} aria-label={`${m.name} wants to stop`}>She wants to stop</button>}
           </span>
         </li>
       ))}</ul>
