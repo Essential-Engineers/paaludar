@@ -1,6 +1,6 @@
 // What is waiting on whom, from the view payloads, as plain sentences.
 
-import { inr, n, names, plural, roundName, rs } from "./format";
+import { inr, n, names, plural, roundName, rs, byCall } from "./format";
 import type { BuyerReport, FedGroup, FederationView, LeaderView, SharedAccount } from "./types";
 
 export type JobAct = "sample" | "receipt" | "closedel" | "pay" | "release" | "byhand" | "retry" | "fund" | "advretry" | "allow" | "offers" | "account" | "nextround" | "refund" | "giveback" | "matlist" | "matbuy" | "matsend" | "inspect" | "report";
@@ -53,7 +53,7 @@ export function federationJobs(v: FederationView): Job[] {
     }
     if (p?.to_pay.length) jobs.push({ act: "byhand", group: g, what: `Pay ${g.name}`, why: `${plural(p.to_pay.length, "payment")} to make from the federation's bank or UPI app, then record here.`, label: "Open the payments" });
     for (const f of p?.failed ?? []) jobs.push({ act: "retry", group: g, line: f.line, name: f.name || f.member, what: `The payment to ${f.name || f.member} failed (${g.name})`, member: f.member,
-      why: f.proposed ? `${f.reason}. Her new account ${f.proposed} waits for her yes on a call; try again after that.` : f.reason, label: "Try again", second: { act: "account", label: "Correct her account" } });
+      why: f.proposed ? `${f.reason}. Her new account ${f.proposed} waits for her yes, with her PIN; try again after that.` : f.reason, label: "Try again", second: { act: "account", label: "Correct her account" } });
     if (s === "nobody") jobs.push({ act: "giveback", group: g, what: `Nobody in ${g.name} could take the work`, why: `Take back its ${n(g.share)} pieces. They go to the reserve, for groups that are ahead.`, label: "Take the pieces back" });
     if (p?.fund_payment?.status === "failed") jobs.push({ act: "fund", group: g, what: `${g.name}'s group fund was not paid`, why: p.fund_payment.reason ?? "", label: "Try again" });
     if (g.advance.advance?.paid === "failed") jobs.push({ act: "advretry", group: g, what: `${g.name}'s advance was not paid`, why: g.advance.advance.reason ?? "", label: "Try again" });
@@ -77,7 +77,7 @@ export function groupLine(g: FedGroup): string {
   switch (s.stage) {
     case "brief": return s.who === "leader" ? "The leader is checking her copy of the sample and the order sheet." : "Work waits for the buyer's sample.";
     case "share": return `The leader is splitting its ${n(g.share)} pieces among members.`;
-    case "asking": return `Members are answering their calls: ${s.answered} of ${s.asked} so far.`;
+    case "asking": return byCall(`Members are answering their calls: ${s.answered} of ${s.asked} so far.`, `The leader is asking each member: ${s.answered} of ${s.asked} have answered.`);
     case "material": return s.who === "leader" ? "The material is on its way. The leader counts it when it arrives." : "The group can't start until it has its material.";
     case "inspect": return "Everyone has handed in. Check some of the pieces before they are sent.";
     case "fixing": return `Too many faults${g.dispatch?.last?.note ? ` (${g.dispatch.last.note.replace(/[.\s]+$/, "")})` : ""}: the leader is going through the pieces again.`;
@@ -173,7 +173,7 @@ export function leaderNow(v: LeaderView): LeaderNow {
     case "share":
       return { yours: true, title: `Split your group's ${n(g.share)} pieces among members.`, why: "Paaludar suggests numbers from what each one really makes, with a little extra to cover rejects.", act: "share", label: "Split among members" };
     case "asking":
-      return { yours: false, title: "Members are hearing their numbers on their calls.", why: `${st.answered} of ${st.asked} have answered. Anyone who says fewer has the rest offered to others. If someone can't be reached, open her name: you can record her answer or free her pieces.`,
+      return { yours: false, title: byCall("Members are hearing their numbers on their calls.", "Ask each member if her number is right."), why: byCall("", "Open her name and record what she says. ") + `${st.answered} of ${st.asked} have answered. Anyone who says fewer has the rest offered to others. If someone can't be reached, open her name: you can record her answer or free her pieces.`,
         ...(proposed.length > 1 ? { second: { act: "adjust" as const, label: "Change numbers before they are asked" } } : {}) };
     case "nobody":
       return { yours: true, title: "Nobody in your group could take the work.", why: "Give the pieces back, so that the federation can ask other groups.", act: "giveback", label: "Give the pieces back" };
@@ -189,7 +189,7 @@ export function leaderNow(v: LeaderView): LeaderNow {
         const wait = v.members.filter((m) => m.pieces && !m.handed_in && (m.pieces.first === null || m.pieces.first === "rework"));
         if (wait.length) return { yours: true, title: "Check each member's first piece before she makes more.", why: `Still to check: ${names(wait.map((m) => m.name))}. She can hand in once it matches the sample.`, act: "look", label: "Record a first piece", second: { act: "handover", label: "Record a handover" } };
       }
-      return { yours: true, title: "When a member brings her pieces, count and check them.", why: st.handovers_missing?.length ? `Still to hand in: ${names(st.handovers_missing)}.` : "Members report what they made on their evening calls.", act: "handover", label: "Record a handover" };
+      return { yours: true, title: "When a member brings her pieces, count and check them.", why: st.handovers_missing?.length ? `Still to hand in: ${names(st.handovers_missing)}.` : byCall("Members report what they made on their evening calls.", "Open a member's name to enter what she has made so far."), act: "handover", label: "Record a handover" };
     case "receipt":
       return { yours: false, title: "Everyone has handed in.", why: "The federation sends the pieces and records what the buyer accepted." };
     case "close":
@@ -197,7 +197,7 @@ export function leaderNow(v: LeaderView): LeaderNow {
     case "prepare":
       return { yours: true, title: "Work out each member's pay.", why: v.delivery ? `The buyer accepted ${n(v.delivery.accepted)} of ${n(v.delivery.sent)}. Material and costs come off first, then the group fund; the rest is shared by pieces paid for.` : "", act: "prepare", label: "Prepare payout" };
     case "open_vote":
-      return { yours: true, title: "Check each member's pay, then start the vote.", why: "Starting the vote freezes the numbers, and each member then hears her own, on a call or here with her PIN.", act: "startvote", label: "Start the vote" };
+      return { yours: true, title: "Check each member's pay, then start the vote.", why: byCall("Starting the vote freezes the numbers, and each member then hears her own, on a call or here with her PIN.", "Starting the vote freezes the numbers, and each member then sees her own here, with her PIN."), act: "startvote", label: "Start the vote" };
     case "voting": {
       const need = p ? Math.floor(p.vote.eligible / 2) + 1 : 0;
       const left = p ? need - p.vote.approvals : 0;
@@ -205,7 +205,7 @@ export function leaderNow(v: LeaderView): LeaderNow {
       const disputed = p?.statements.filter((x) => x.vote === "dispute").map((x) => x.name ?? x.member) ?? [];
       if (disputed.length) return { yours: true, title: `${names(disputed)} said ${disputed.length === 1 ? "her" : "their"} pay is wrong.`, why: `Nothing is paid until this is settled. Go through the numbers together, then open ${disputed.length === 1 ? "her" : "each"} name and record how it was settled.` };
       return { yours: false, title: left === 1 ? "One more yes and your group's pay goes out." : left > 1 ? `${left} more yes votes and your group's pay goes out.` : "The vote has passed.",
-        why: waiting.length ? `Waiting for ${names(waiting)}. Each hears her pay after her PIN and votes, on her call or here: open her name.` : "" };
+        why: waiting.length ? `Waiting for ${names(waiting)}. ${byCall("Each hears her pay after her PIN and votes, on her call or here: open her name.", "Open her name and hand her the phone: she keys her PIN, sees her pay and votes.")}` : "" };
     }
     case "release":
       return { yours: false, title: "Your members approved the pay.", why: "The federation releases it once the buyer's payment covers it." };

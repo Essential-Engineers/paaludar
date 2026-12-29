@@ -32,6 +32,12 @@ export const shortDate = (iso: string) => at(iso).toLocaleDateString("en-IN", { 
 /** Today's date in India, as the server counts days. */
 export const todayIndia = () => indiaDay(Date.now());
 
+let calls = true;
+/** Set at sign-in: does this site phone members? */
+export const setCalls = (on: boolean) => { calls = on; };
+/** The words for a site that phones members, or for one where the leader asks them herself. */
+export const byCall = <T,>(on: T, off: T): T => (calls ? on : off);
+
 export const capital = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 /** "Savitha, Rekha and Asha" */

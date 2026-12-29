@@ -5,6 +5,7 @@
 export type Role = "admin" | "office_bearer" | "leader" | "viewer";
 
 export interface Me {
+  calls: boolean; // whether members are phoned; if not, the leader asks and records
   user: {
     id: number;
     name: string;

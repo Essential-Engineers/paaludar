@@ -308,7 +308,11 @@ def landing_page(s: DB):
     """What Paaludar is, for anyone who opens the address; the dashboard is one click on. The way to
     the buyers' form shows only while the admin has it open."""
     page = (Path(__file__).parent.parent / "web" / "landing.html").read_text()
-    return page if buyer_requests.is_open(s) else re.sub(r"<!--buyers-->.*?<!--/buyers-->", "", page)
+    off = [] if buyer_requests.is_open(s) else ["buyers"]
+    off.append("nocalls" if settings.calls_members else "calls")
+    for part in off:
+        page = re.sub(rf"<!--{part}-->.*?<!--/{part}-->", "", page, flags=re.S)
+    return page
 
 
 # ---- the dashboard (frontend/, built by Vite into web/app) ----

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, post } from "./api";
 import { useApp } from "./appContext";
 import { herAccount } from "./face";
-import { capital, LANG, n, plural, ROLE } from "./format";
+import { capital, LANG, n, plural, ROLE, byCall } from "./format";
 import type { Account, Me, Trade } from "./types";
 import { Chip, Field, useUi } from "./ui";
 
@@ -42,7 +42,7 @@ function MemberFields({ trades, prefix = "" }: { trades: Trade[]; prefix?: strin
     <Field label={`${prefix}LokOS member ID`}><input name="id" required maxLength={40} autoComplete="off" placeholder="from her LokOS record" /></Field>
     <Field label={prefix ? `${prefix}name` : "Name"}><input name="name" required maxLength={80} autoComplete="off" /></Field>
     <Field label="Phone she answers (a basic phone is enough)"><input name="phone" type="tel" inputMode="tel" required autoComplete="off" placeholder="98450 12345" /></Field>
-    <Field label="Language for her calls"><select name="language"><option value="kn">Kannada</option><option value="hi">Hindi</option></select></Field>
+    <Field label="Her language"><select name="language"><option value="kn">Kannada</option><option value="hi">Hindi</option></select></Field>
     <TradeChecks trades={trades} legend="What she can make (tick every one)" />
     <Field label="Pieces (or packs) a day she says she makes"><input name="declared_rate" type="number" min={1} max={500} required /></Field>
   </>;
@@ -152,7 +152,7 @@ function MembersPage({ gid, back }: { gid: string; back?: () => void }) {
   };
   const account = (m: MemberRow) => ui.ask({
     title: m.id === myId ? "Where you are paid" : `Where ${m.name} is paid`,
-    sub: `Now ${m.paid_to}. The change takes effect only after ${m.id === myId ? "you say yes with your" : "she says yes with her"} PIN, on a call or on ${leads ? "the federation's" : "her group leader's"} phone.`,
+    sub: `Now ${m.paid_to}. The change takes effect only after ${m.id === myId ? "you say yes with your" : "she says yes with her"} PIN, on ${leads ? "the federation's" : "her group leader's"} phone.`,
     fields: <>
       <Field label="UPI ID"><input name="upi_id" autoComplete="off" placeholder="name@bank" /></Field>
       <Field label="Or bank account number"><input name="bank_account" inputMode="numeric" autoComplete="off" /></Field>
@@ -168,17 +168,17 @@ function MembersPage({ gid, back }: { gid: string; back?: () => void }) {
     fields: <>
       <Field label="Name"><input name="name" required maxLength={80} autoComplete="off" defaultValue={m.name} /></Field>
       <Field label={`New phone number, if ${m.phone} is wrong`}><input name="phone" type="tel" inputMode="tel" autoComplete="off" /></Field>
-      <Field label="Language for calls"><select name="language" defaultValue={m.language}><option value="kn">Kannada</option><option value="hi">Hindi</option></select></Field>
+      <Field label="Language"><select name="language" defaultValue={m.language}><option value="kn">Kannada</option><option value="hi">Hindi</option></select></Field>
     </>,
     submit: "Save", done: "Saved", after: again,
     onSubmit: (x) => post(`/members/${encodeURIComponent(m.id)}/details`, { name: x.name, phone: x.phone, language: x.language }),
   });
   const leave = (m: MemberRow) => { let waits: number[] = []; ui.ask({
     title: `${m.name} wants to stop`,
-    sub: `She gets no more work and no more calls. If she is still owed pay, she is paid first. Then her name, phone number, account and PIN are removed for good. What she made and was paid stays in the record under her LokOS ID only.`,
+    sub: `She gets no more work, and is not phoned. If she is still owed pay, she is paid first. Then her name, phone number, account and PIN are removed for good. What she made and was paid stays in the record under her LokOS ID only.`,
     fields: <label className="consent full"><input type="checkbox" required /><span>She asked for this herself.</span></label>,
     submit: "Stop and remove her details", done: "Her details are removed",
-    after: () => { again(); if (waits.length) ui.toast(`No more work or calls for her. Her details are removed once she is paid for ${waits.length === 1 ? "order" : "orders"} ${waits.join(", ")}.`); },
+    after: () => { again(); if (waits.length) ui.toast(`No more work for her. Her details are removed once she is paid for ${waits.length === 1 ? "order" : "orders"} ${waits.join(", ")}.`); },
     onSubmit: async () => {
       waits = (await post<{ waits_for_orders: number[] }>(`/members/${encodeURIComponent(m.id)}/leave`)).waits_for_orders;
     },
@@ -195,7 +195,7 @@ function MembersPage({ gid, back }: { gid: string; back?: () => void }) {
   });
   const upi = () => ui.ask({
     title: "Where you are paid",
-    sub: "Your own UPI ID. Only you can add it; once it is set, a change takes effect only after you confirm it on a call with your PIN.",
+    sub: "Your own UPI ID. Only you can add it; once it is set, a change takes effect only after you confirm it with your PIN.",
     fields: <Field label="Your UPI ID"><input name="upi_id" required autoComplete="off" placeholder="name@bank" /></Field>,
     submit: "Save", done: "Saved: your share will be paid there", after: again,
     onSubmit: (x) => api(`/members/${encodeURIComponent(myId!)}/payout-account`, { method: "PUT", body: { upi_id: x.upi_id.trim() } }),
@@ -215,7 +215,7 @@ function MembersPage({ gid, back }: { gid: string; back?: () => void }) {
         <li key={m.id}>
           <span><b>{m.name}{m.is_leader ? " (leader)" : ""}</b>{" "}
             {m.status === "leaving" ? <Chip>Leaving, once she is paid</Chip> : m.status === "pending" ? <Chip tone="bad">Waiting for her PIN</Chip> : m.pin_locked ? <Chip tone="bad">PIN locked</Chip> : <Chip tone="good">Active</Chip>}
-            <span className="soft" style={{ display: "block" }}>{LANG[m.language]} calls, phone {m.phone}. {capital(rate(m))}. {m.paid_to ? `Paid to ${m.paid_to}` : "No payout account yet"}{m.proposed ? `. New account ${m.proposed} waits for her yes` : ""}.</span>
+            <span className="soft" style={{ display: "block" }}>{LANG[m.language]}{byCall(" calls", "")}, phone {m.phone}. {capital(rate(m))}. {m.paid_to ? `Paid to ${m.paid_to}` : "No payout account yet"}{m.proposed ? `. New account ${m.proposed} waits for her yes` : ""}.</span>
             <span className="chips">{m.trades.map((x) => <Chip key={x}>{tradeName(x)}</Chip>)}</span></span>
           <span className="row-btns">
             {leads && m.status === "pending" && <button className="btn small" onClick={() => pin(m)}>{m.id === myId ? "Set your own PIN" : "Set her PIN with her"}</button>}

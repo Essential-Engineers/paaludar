@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Paaludar: bulk orders for SHG federations, split fairly and paid openly</title>
-<meta name="description" content="Paaludar helps a federation of women's self-help groups take a bulk order, split it fairly between groups and members, follow the work with a short phone call, and pay each woman after her group approves.">
+<meta name="description" content="Paaludar helps a federation of women's self-help groups take a bulk order, split it fairly between groups and members, follow the work every day, and pay each woman after her group approves.">
 <link rel="preload" href="/fonts/anek-latin-1.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#0a3334">
 <style>
@@ -161,8 +161,9 @@ h3 { font-size:21px; line-height:1.3; font-weight:700; font-stretch:108% }
 <p class="wrap cap">An example: 2,921 cloth bags shared by ten women. Each width is one woman's share, and it fills as she sews.</p>
 
 <section class="s"><div class="wrap ask">
-  <div><h2>A phone call is all a member needs</h2>
-    <p class="intro">Each evening a short call asks how many she finished. She says the number, or keys it in. No app and no internet.</p></div>
+  <div><!--calls--><h2>A phone call is all a member needs</h2>
+    <p class="intro">Each evening a short call asks how many she finished. She says the number, or keys it in. No app and no internet.</p><!--/calls--><!--nocalls--><h2>A member needs no app</h2>
+    <p class="intro">Her leader asks how many she finished and enters it. When the pay is ready, she keys her own PIN on the leader's phone, reads her pay in her own language and votes.</p><!--/nocalls--></div>
   <ul class="say">
     <li><span>Kannada</span><b lang="kn" translate="no">ಇವತ್ತು ಎಷ್ಟು ಆಯ್ತು?</b></li>
     <li><span>Hindi</span><b lang="hi" translate="no">आज कितने बने?</b></li>
@@ -180,9 +181,9 @@ h3 { font-size:21px; line-height:1.3; font-weight:700; font-stretch:108% }
     <li><h3>Sample and material<span class="by">Buyer and federation</span></h3>
       <p>The buyer approves a real sample before work starts. The federation then buys the material for the whole order, checks it against that sample, and sends each group its part.</p></li>
     <li><h3>Members say yes<span class="by">Group leader, then each member</span></h3>
-      <p>The leader approves her members' numbers. Each woman hears hers on a call and accepts it, or asks for fewer.</p></li>
+      <!--calls--><p>The leader approves her members' numbers. Each woman hears hers on a call and accepts it, or asks for fewer.</p><!--/calls--><!--nocalls--><p>The leader approves her members' numbers. Each woman accepts hers, or asks for fewer.</p><!--/nocalls--></li>
     <li><h3>Making<span class="by">Each member</span></h3>
-      <p>A short call each evening asks how many she made. She can say it or key it in. Her leader checks her first piece against the sample, and sees who is on track.</p></li>
+      <!--calls--><p>A short call each evening asks how many she made. She can say it or key it in. Her leader checks her first piece against the sample, and sees who is on track.</p><!--/calls--><!--nocalls--><p>She tells her leader how many she made. Her leader checks her first piece against the sample, and sees who is on track.</p><!--/nocalls--></li>
     <li><h3>Delivery<span class="by">Group leader and federation</span></h3>
       <p>The leader counts and checks what each member hands in, and the federation looks at some from every group before they go. The buyer's receipt records how many pieces were accepted.</p></li>
     <li><h3>Vote<span class="by">Each member</span></h3>
@@ -194,7 +195,7 @@ h3 { font-size:21px; line-height:1.3; font-weight:700; font-stretch:108% }
 
 <section class="s" id="who"><div class="wrap">
   <h2>Who uses it</h2>
-  <p class="intro">Office bearers and group leaders use the dashboard. Members use their own phones.<!--buyers--> Buyers need no account.<!--/buyers--></p>
+  <!--calls--><p class="intro">Office bearers and group leaders use the dashboard. Members use their own phones.<!--buyers--> Buyers need no account.<!--/buyers--></p><!--/calls--><!--nocalls--><p class="intro">Office bearers and group leaders use the dashboard. Members need neither an account nor a smartphone.<!--buyers--> Buyers need no account.<!--/buyers--></p><!--/nocalls-->
   <div class="people">
     <div><h3>Federation office bearer</h3><span class="by">Dashboard, on a laptop</span>
       <ul><li>Adds SHGs with their LokOS IDs</li><li>Checks draft details against the buyer’s original order</li>
@@ -202,8 +203,9 @@ h3 { font-size:21px; line-height:1.3; font-weight:700; font-stretch:108% }
     <div><h3>Group leader</h3><span class="by">Dashboard, on a phone or laptop</span>
       <ul><li>Adds her members at the group meeting, with their consent</li><li>Approves each member's number</li>
         <li>Records what each woman hands in, and opens the vote</li></ul></div>
-    <div><h3>Member</h3><span class="by">Any phone, no app or internet</span>
-      <ul><li>Hears her share, her evening check-in and her statement in Kannada or Hindi</li><li>Answers by speaking or with the keypad</li>
+    <div><h3>Member</h3><!--calls--><span class="by">Any phone, no app or internet</span>
+      <ul><li>Hears her share, her evening check-in and her statement in Kannada or Hindi</li><li>Answers by speaking or with the keypad</li><!--/calls--><!--nocalls--><span class="by">At the group meeting, no app</span>
+      <ul><li>Accepts her share of the work, or asks for less</li><li>Reads what she made and what she is paid, in Kannada or Hindi</li><!--/nocalls-->
         <li>Keys her own PIN before anything about her money</li></ul></div>
   </div>
 </div></section>
@@ -213,8 +215,8 @@ h3 { font-size:21px; line-height:1.3; font-weight:700; font-stretch:108% }
   <p class="intro">Built so that the person with the dashboard can't quietly decide for the women without one.</p>
   <dl class="guards">
     <div><dt>Money</dt><dd>Paaludar never holds or moves money. The federation pays each member directly, and only after her group's vote passes.</dd></div>
-    <div><dt>Her own numbers</dt><dd>Nobody is paid on numbers she hasn't heard. If the buyer pays less, the payout is worked out again and the vote starts over.</dd></div>
-    <div><dt>Her PIN</dt><dd>She keys it herself. Her calls ring only her phone, and whoever set her PIN can't change where she is paid.</dd></div>
+    <div><dt>Her own numbers</dt><dd>A member votes only after she has heard or read her own numbers. If the buyer pays less, the payout is worked out again and the vote starts over.</dd></div>
+    <div><dt>Her PIN</dt><!--calls--><dd>She keys it herself. Her calls ring only her phone, and whoever set her PIN can't change where she is paid.</dd><!--/calls--><!--nocalls--><dd>She keys it herself, and whoever set her PIN can't change where she is paid.</dd><!--/nocalls--></div>
     <div><dt>Her details</dt><dd>Consent is read out in her language before she is added. Phone numbers and UPI IDs are masked on screen and never written to the log.</dd></div>
     <div><dt>The record</dt><dd>Every step, from adding a group to the last vote, is sealed to the one before it. Anyone with access can check that nothing was changed.</dd></div>
   </dl>

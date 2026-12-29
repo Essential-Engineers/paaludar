@@ -150,3 +150,15 @@ def test_the_demo_reads_an_order_without_an_ai_service(on_demo):
 def test_the_demo_sends_no_voice_note_or_photo_out(on_demo, kind):
     with SessionLocal() as s, pytest.raises(lyzr.LyzrError, match="pasted text only"):
         intake.can_read(s, "SIM-CLF-01", kind)
+
+
+def test_no_page_promises_a_call_on_a_site_that_makes_none(monkeypatch):
+    from paaludar.api import main
+    monkeypatch.setattr(main.buyer_requests, "is_open", lambda s: True)
+    monkeypatch.setattr(settings, "paaludar_demo", False)
+    monkeypatch.setattr(settings, "exotel_api_key", "")
+    page = main.landing_page(None)
+    assert "A member needs no app" in page and "phone call" not in page and "on a call" not in page and "Her calls" not in page
+    monkeypatch.setattr(settings, "exotel_api_key", "x")
+    page = main.landing_page(None)
+    assert "A phone call is all a member needs" in page and "A member needs no app" not in page

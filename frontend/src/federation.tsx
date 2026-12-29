@@ -5,7 +5,7 @@ import { cameBack, payByHand } from "./paying";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, post, send } from "./api";
 import { useApp } from "./appContext";
-import { capital, inr, n, names, plural, roundName, RUPEES, rs, rupeeValue, shortDate, toPaise, todayIndia } from "./format";
+import { capital, inr, n, names, plural, roundName, RUPEES, rs, rupeeValue, shortDate, toPaise, todayIndia, byCall } from "./format";
 import { Meter, OrderHead, Steps, Today } from "./layout";
 import { Cloth, type Band } from "./cloth";
 import { federationJobs, groupLine, groupProgress, groupsByNeed, room, sharedSets, type Job } from "./tasks";
@@ -88,7 +88,7 @@ function useActions(v: FederationView) {
     }),
     account: (member: string, name: string) => ui.ask({
       title: `Correct ${name}'s account`,
-      sub: "Read it back to her before you save. Nothing is paid there until she says yes on a call, with her PIN. Then try the payment again.",
+      sub: "Read it back to her before you save. Nothing is paid there until she says yes, with her PIN. Then try the payment again.",
       fields: <>
         <Field label="Her UPI ID"><input name="upi_id" autoComplete="off" placeholder="name@bank" /></Field>
         <Field label="Or her bank account number"><input name="bank_account" inputMode="numeric" autoComplete="off" /></Field>
@@ -366,7 +366,7 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
             {ob && <li><button onClick={a.track}><b>Buyer's tracking link</b><span>A private page for the buyer</span></button></li>}
             {ob && fam.can_cancel && <li><button onClick={a.cancel}><b>{o.status === "partial" ? "End the order here" : "Cancel the order"}</b><span>{o.status === "partial" ? "The buyer doesn't want the missing pieces" : "The buyer changed plans, or you can't deliver"}</span></button></li>}
             {o.started_on && !gone && !ro && fam.rounds[fam.rounds.length - 1].id === o.id && <li><button onClick={a.update}><b>Update for the buyer</b><span>Draft a progress message</span></button></li>}
-            {o.started_on && <li><button onClick={a.calls}><b>Calls on {shortDate(v.day)}</b><span>{calls} scheduled{v.unreached.length ? `, ${v.unreached.length} not reached` : ""}</span></button></li>}
+            {o.started_on && byCall(true, false) && <li><button onClick={a.calls}><b>Calls on {shortDate(v.day)}</b><span>{calls} scheduled{v.unreached.length ? `, ${v.unreached.length} not reached` : ""}</span></button></li>}
           </ul>
         </section>
       </div>

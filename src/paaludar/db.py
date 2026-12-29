@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     def pays_by_hand(self) -> bool:
         return (self.payments or ("simulated" if self.paaludar_env in ("demo", "development") else "manual")) == "manual"
 
+    @property
+    def calls_members(self) -> bool:
+        """Whether members are phoned (or, on the demo, phoned on screen). Without calls the leader asks and
+        records, members vote on her phone, and no page may promise a call."""
+        return self.paaludar_demo or bool(self.exotel_api_key)
+
     @field_validator("account_key")
     @classmethod
     def _a_real_key(cls, v: str) -> str:

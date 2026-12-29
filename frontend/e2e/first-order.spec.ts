@@ -1,11 +1,11 @@
-// The end of a first real order, as on the main site: no demo mode, no calls, no payout provider. Members
+// A first real order, as on the main site: no demo mode, no calls, no payout provider. Members
 // read their pay and vote on their leader's phone; the federation pays from its own bank and records it.
 import type { APIRequestContext, Browser, Page } from "@playwright/test";
+import { buyerJourney } from "./buyer-journey";
 import { expect, test } from "./words";
 
 const G = "SIM-SHG-31", PASSWORD = "paaludar-demo", PIN = "1234";
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
-const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 async function signIn(browser: Browser, phone: string) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["clipboard-read", "clipboard-write"] });
@@ -23,30 +23,35 @@ async function signIn(browser: Browser, phone: string) {
   return { page, call, close: () => context.close() };
 }
 
-test("one group's 100 bags are voted on and paid with no calls and no payout provider", async ({ browser }) => {
-  test.setTimeout(90_000);
+test("a buyer's 100 bags, from the request to the last payment, with no calls and no payout provider", async ({ page: buyer, browser }) => {
+  test.setTimeout(150_000);
+  await buyerJourney(buyer, browser, { viewport: { width: 390, height: 844 } }, 100); // up to the material counted by the leader
   const ob = await signIn(browser, "9900000013"), leader = await signIn(browser, "9000000125");
-  const due = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
-  const { id } = await ob.call("post", "/orders", { federation_id: "SIM-CLF-03", buyer: "College fest", product: "cloth bag", quantity: 100,
-    price_per_piece: 9000, material_per_piece: 3000, due, checked: false });
-  const g = `/orders/${id}/groups/${G}`;
-  await ob.call("post", `/orders/${id}/quote`, { daily_wage: 40000 });
-  await ob.call("post", `/orders/${id}/split`, {});
-  await ob.call("post", `/orders/${id}/split/approve`, {});
-  await leader.call("post", `${g}/split`, {});
-  let sent = 0;
-  for (const a of (await ob.call("get", `/orders/${id}`)).assignments) {
-    if (!a.proposed) continue;
-    await leader.call("post", `/assignments/${a.id}/respond`, { accept: a.proposed });
+  const l = leader.page, o = ob.page, dialog = l.getByRole("dialog").last(), sheet = o.getByRole("dialog").last();
+  const id = Math.max(...(await ob.call<{ id: number }[]>("get", "/orders")).map((x) => x.id)), g = `/orders/${id}/groups/${G}`;
+
+  // The leader asks each member in person; no screen promises a call.
+  await l.goto(`/dashboard/?order=${id}`);
+  await button(l, "Split among members").click();
+  await expect(l.getByRole("heading", { name: "Ask each member if her number is right." })).toBeVisible();
+  await expect(l.getByRole("main")).not.toContainText(/\bcalls?\b/i);
+  const work = ((await ob.call("get", `/orders/${id}`)).assignments as { id: number; member: string; proposed: number }[]).filter((a) => a.proposed);
+  for (const a of work) await leader.call("post", `/assignments/${a.id}/respond`, { accept: a.proposed });
+  for (const a of work) {
+    await leader.call("post", `/orders/${id}/checks`, { member_id: a.member, kind: "first", pieces: 1, faulty: 0, note: null });
     await leader.call("post", `/orders/${id}/handovers`, { member_id: a.member, handed_in: a.proposed, passed: a.proposed });
-    sent += a.proposed;
   }
-  await ob.call("post", `${g}/receipt`, { day: today(), sent, accepted: sent });
-  await ob.call("post", `${g}/close`, {});
+  await o.goto(`/dashboard/?order=${id}`);
+  await button(o, "Record the check").click();
+  await sheet.getByRole("button", { name: "Record check" }).click();
+  await button(o, "Record receipt").click();
+  await sheet.getByRole("button", { name: "Record receipt" }).click();
+  await button(o, "Close delivery").click();
+  await sheet.getByRole("button", { name: "Close delivery" }).click();
+  await expect(button(o, "Close delivery")).toHaveCount(0);
 
   // The leader works out the pay and opens the vote; each member votes on her phone with her own PIN.
-  const l = leader.page, dialog = l.getByRole("dialog").last();
-  await l.goto(`/dashboard/?order=${id}`);
+  await l.reload();
   await button(l, "Prepare payout").click();
   await dialog.getByRole("button", { name: "Prepare payout" }).click();
   await button(l, "Start the vote").click();
@@ -74,9 +79,8 @@ test("one group's 100 bags are voted on and paid with no calls and no payout pro
   await expect(l.getByRole("heading", { name: "Your members approved the pay." })).toBeVisible();
 
   // The federation records the buyer's money, releases, and pays each one itself.
-  await ob.call("post", `/orders/${id}/buyer-payments`, { amount: report.received, ref: "COLLEGE-UTR-1" });
-  const o = ob.page, sheet = o.getByRole("dialog").last();
-  await o.goto(`/dashboard/?order=${id}`);
+  await ob.call("post", `/orders/${id}/buyer-payments`, { amount: report.received - 100 * 9000 * 0.4, ref: "COLLEGE-UTR-1" }); // after the deposit
+  await o.reload();
   await button(o, "Release pay").click();
   await expect(sheet).toContainText("No money moves from this site");
   await expect(sheet).toContainText(voters[0].name); // whose vote was not on a call
@@ -123,5 +127,18 @@ test("one group's 100 bags are voted on and paid with no calls and no payout pro
   expect((await ob.call("get", "/ledger/verify")).intact).toBe(true);
   await l.reload();
   await expect(l.getByRole("heading", { name: "Every member has been paid." })).toBeVisible();
+
+  // The buyer's own page: paid, no wrong claims, and every amount whole on a small phone.
+  await buyer.setViewportSize({ width: 360, height: 740 });
+  await buyer.reload();
+  await button(buyer, "Get a tracking link").click();
+  await buyer.goto(await buyer.getByLabel("Tracking link").inputValue());
+  await expect(buyer.getByText("Balance due now")).toBeVisible();
+  await expect(buyer.locator(".big").first()).toHaveText(/^100\s*of 100 pieces accepted by you/);
+  await expect(buyer.locator("dd.total")).toHaveText("₹0");
+  await expect(buyer.locator("main")).not.toContainText("phone call");
+  for (const cell of await buyer.locator("td.n, dl.money dd").all()) expect((await cell.evaluate((e) => {
+    const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; }))).toBe(1);
+  await buyer.screenshot({ path: "test-results/buyer-paid.png", fullPage: true });
   await Promise.all([ob.close(), leader.close()]);
 });

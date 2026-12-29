@@ -1,16 +1,16 @@
 """Whole-order reconciliation, consent and reserve allocation against PostgreSQL."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import select
 from test_auth import LEAD1, LEAD3, OB, VIEWER, signin
 from test_demo_journey import _demo_setup
 
-from paaludar import scheduler
+from paaludar import scheduler, services
 from paaludar.db import SessionLocal, settings
-from paaludar.models import CallJob, Group
+from paaludar.models import CallJob, Group, Order
 from paaludar.seed import seed
 
 DAY = "2026-12-01"
@@ -44,6 +44,11 @@ def order(real_auth, monkeypatch):
     url = f"/orders/{oid}"
     ob.post(url + "/quote", json={"daily_wage": 40000}).raise_for_status()
     ob.post(url + "/split", json={"today": DAY}).raise_for_status()
+    with SessionLocal.begin() as s:  # only one group embroiders, so nothing is held back: hold back a tenth to test it
+        o = s.get(Order, oid)
+        assert o.reserve == 0
+        o.reserve = 40
+        next(x for x in o.shares if x.group_id == G).proposed = 360
     ob.post(url + "/split/approve", json={}).raise_for_status()
     lead.post(url + f"/groups/{G}/split", json={"today": DAY}).raise_for_status()
     for a in ob.get(url).json()["assignments"]:
@@ -157,3 +162,19 @@ def test_withdraw_only_unanswered_reserve(order):
     assert plan(ob, oid)["pending"] == 0
     assert ob.get(f"/orders/{oid}").json()["reserve"] == b["reserve_pieces"]
     assert lead.post(f"/transfers/{b['id']}/respond", json={"accept": True, "day": DAY}).status_code == 409
+
+
+def test_an_order_only_one_group_can_make_keeps_nothing_back():
+    """With nobody to run ahead of it, a reserve would leave the buyer a tenth short."""
+    seed()
+    with SessionLocal() as s:
+        for g in s.query(Group).filter(Group.id != "SIM-SHG-02"):
+            for m in g.members:
+                m.trades = ["food"]
+        o = Order(federation_id="SIM-CLF-01", buyer="B", product="cloth bag", trade="tailoring", quantity=100, price_per_piece=9000,
+                  material_per_piece=3000, due=date.today() + timedelta(days=30), status="costed")
+        s.add(o)
+        s.flush()
+        split = services.propose_group_split(s, o)
+        assert split.shares == {"SIM-SHG-02": 100} and split.reserve == o.reserve == 0
+        s.rollback()

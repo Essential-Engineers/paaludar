@@ -61,7 +61,8 @@ def _signed_in(s: Session, u: User, resp: Response) -> dict:
 
 def _me(s: Session, u: User, csrf: str) -> dict:
     ring = bool(settings.paaludar_demo and settings.demo_ring_to and settings.exotel_app_id)
-    return {"user": _user_out(s, u), "groups": _groups(s, u), "csrf": csrf, "demo": settings.paaludar_demo, "ring_real": ring}
+    return {"user": _user_out(s, u), "groups": _groups(s, u), "csrf": csrf, "demo": settings.paaludar_demo, "ring_real": ring,
+            "calls": settings.calls_members}
 
 
 class LoginIn(BaseModel):

@@ -65,11 +65,11 @@ th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--line); 
 th { font-weight: 500; color: var(--soft); font-size: 15px; border-bottom-color: var(--edge); }
 tr > :first-child { padding-left: 0; }
 tr > :last-child { padding-right: 0; }
-td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .checks { margin: 0; padding-left: 20px; }
 dl.money { display: grid; grid-template-columns: 1fr auto; gap: 8px 24px; margin: 0 0 18px; max-width: 28rem; }
 dl.money dt { color: var(--soft); }
-dl.money dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+dl.money dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 dl.money .total { font-weight: 700; color: var(--ink); padding-top: 8px; border-top: 2px solid var(--ink); }
 .makers { font-size: 21px; line-height: 1.35; font-weight: 600; }
 @media (max-width: 600px) { .wrap { padding: 0 16px; } section { padding: 20px 18px; } h1 { font-size: 30px; } .big b { font-size: 46px; } .bar { height: 72px; } th:nth-child(4), td:nth-child(4) { display: none; } }
@@ -150,9 +150,9 @@ function render(v) {
 
   if (mk) h += `<section aria-labelledby="w-h"><h2 id="w-h">${/^(Delivered|Cancelled)/.test(v.stage) ? "Who made it" : "Who is making it"}</h2>
     <p class="makers">${mk.women ? `${n(mk.women)} ${mk.women === 1 ? "woman" : "women"}` : "Women"} in ${n(mk.groups)} self-help group${mk.groups === 1 ? "" : "s"}${o.made_by ? ` of ${esc(o.made_by)}` : ""}.</p>
-    ${mk.paid_to_women_bp != null ? `<p style="margin-top:.6rem">${(mk.paid_to_women_bp / 100).toFixed(1)}% of the value of the pieces paid out so far went straight to the women's own accounts.</p>` : ""}
-    <p class="soft" style="margin-top:.6rem">${mk.paid_to_women_bp != null ? "Each woman agreed her share of the work on a phone call, and her group voted on the pay before it was released."
-      : "Each woman agrees her share of the work on a phone call. Her group votes on the pay before it is released."}</p></section>`;
+    ${mk.paid_to_women_bp != null ? `<p style="margin-top:.6rem">${(mk.paid_to_women_bp / 100).toFixed(1)}% of the value of the pieces paid out so far went to the women who made them.</p>` : ""}
+    <p class="soft" style="margin-top:.6rem">${mk.paid_to_women_bp != null ? "Each woman agreed her share of the work herself, and her group voted on the pay before it was released."
+      : "Each woman agrees her share of the work herself. Her group votes on the pay before it is released."}</p></section>`;
 
   $("#main").innerHTML = h + `<p class="soft" style="margin-top:1rem">As of ${longDate(v.as_of)}.</p>`;
   document.title = `${o.product}: order tracking, Paaludar`;

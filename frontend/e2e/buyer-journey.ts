@@ -21,17 +21,17 @@ async function go(page: Page, name: string) {
 
 const due = () => new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10);
 
-export async function buyerJourney(buyer: Page, browser: Browser, context: Parameters<Browser["newContext"]>[0]) {
+export async function buyerJourney(buyer: Page, browser: Browser, context: Parameters<Browser["newContext"]>[0], pieces = 300) {
   buyer.on("dialog", (d) => d.accept());
   const office = await (await browser.newContext(context)).newPage(), leader = await (await browser.newContext(context)).newPage();
-  const product = "Conference bag";
+  const product = "Conference bag", request = new RegExp(`${pieces} ${product}`), deposit = (pieces * 90 * 0.4).toLocaleString("en-IN");
 
   // The buyer asks, without an account.
   await buyer.goto("/");
   await buyer.getByRole("link", { name: "Request an order" }).last().click();
   await buyer.getByLabel("Product").fill(product);
   await buyer.getByLabel("Kind of work").selectOption("tailoring");
-  await buyer.getByLabel("How many pieces or packs").fill("300");
+  await buyer.getByLabel("How many pieces or packs").fill(String(pieces));
   await buyer.getByLabel("Needed by").fill(due());
   await buyer.getByLabel("Size", { exact: true }).fill("14 x 16 inch");
   await buyer.getByLabel("State").selectOption("Karnataka");
@@ -52,7 +52,7 @@ export async function buyerJourney(buyer: Page, browser: Browser, context: Param
   // The federation checks, phones and sends terms.
   await signIn(office, "9900000013");
   await button(office, "See requests").click();
-  await button(office, /300 Conference bag/).click();
+  await button(office, request).click();
   await expect(office.getByRole("heading", { name: "Your groups can make this in time" })).toBeVisible();
   await button(office, "Phone the buyer").click();
   await office.getByLabel("What you agreed on the call").fill("Confirmed by phone.");
@@ -69,10 +69,10 @@ export async function buyerJourney(buyer: Page, browser: Browser, context: Param
   await buyer.reload();
   await expect(buyer.getByText("Double-stitched handles")).toBeVisible();
   await button(buyer, "I agree to these terms").click();
-  await expect(buyer.getByRole("heading", { name: /Pay the deposit to confirm: ₹10,800/ })).toBeVisible();
+  await expect(buyer.getByRole("heading", { name: new RegExp(`Pay the deposit to confirm: ₹${deposit}`) })).toBeVisible();
   await office.reload();
   await button(office, "See requests").click();
-  await button(office, /300 Conference bag/).click();
+  await button(office, request).click();
   await button(office, "Record the deposit").click();
   await office.getByLabel("Bank reference").fill("SIMULATED-UTR-2");
   await button(office, "Confirm the order").click();
