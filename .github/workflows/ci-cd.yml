@@ -199,6 +199,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       SMOKE_DB: postgresql+psycopg://paaludar:paaludar@127.0.0.1:5442/smoke
+      ACCOUNT_KEY: c21va2UgdGVzdCBvbmx5LCBub3QgYSBzZWNyZXQsIDE=   # only for this empty database
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -220,12 +221,12 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Migrate an empty database from the image
-        run: docker run --rm --network host -e DATABASE_URL="$SMOKE_DB" paaludar:smoke alembic upgrade head
+        run: docker run --rm --network host -e ACCOUNT_KEY -e DATABASE_URL="$SMOKE_DB" paaludar:smoke alembic upgrade head
       - name: Start the dashboard app and the public app
         run: |
-          docker run -d --name app --network host -e DATABASE_URL="$SMOKE_DB" paaludar:smoke \
+          docker run -d --name app --network host -e ACCOUNT_KEY -e DATABASE_URL="$SMOKE_DB" paaludar:smoke \
             uvicorn paaludar.api.main:app --host 127.0.0.1 --port 8000
-          docker run -d --name public --network host -e DATABASE_URL="$SMOKE_DB" paaludar:smoke \
+          docker run -d --name public --network host -e ACCOUNT_KEY -e DATABASE_URL="$SMOKE_DB" paaludar:smoke \
             uvicorn paaludar.api.public:app --host 127.0.0.1 --port 8001
       - name: Probe them
         run: |
@@ -252,7 +253,7 @@ jobs:
           fi
           expect 404 http://127.0.0.1:8001/dashboard/   # the public app serves only the Exotel endpoints
           expect 200 -X POST http://127.0.0.1:8001/exotel/status
-          docker run --rm --network host -e DATABASE_URL="$SMOKE_DB" paaludar:smoke python scripts/scheduler.py status
+          docker run --rm --network host -e ACCOUNT_KEY -e DATABASE_URL="$SMOKE_DB" paaludar:smoke python scripts/scheduler.py status
           [ "$(docker exec app id -u)" != 0 ] || { echo "::error::the image runs as root"; exit 1; }
       - if: failure()
         run: docker logs app; docker logs public

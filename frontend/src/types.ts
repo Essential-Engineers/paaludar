@@ -5,6 +5,7 @@
 export type Role = "admin" | "office_bearer" | "leader" | "viewer";
 
 export interface Me {
+  calls: boolean; // whether members are phoned; if not, the leader asks and records
   user: {
     id: number;
     name: string;
@@ -154,6 +155,10 @@ export interface FedGroup {
     paid_members: number;
     failed: { line: number; member: string; name?: string; reason: string; proposed?: string | null }[];
     fund_payment: { status: string; reason?: string } | null;
+    by_hand: boolean;
+    to_pay: HandPayment[];
+    paid_by_hand: HandPayment[];
+    in_person: string[];
     vote: Vote;
     short_inr: string | null;
   } | null;
@@ -206,8 +211,12 @@ export interface Statement {
   line: number;
   heard: boolean;
   vote: string | null; // approve, dispute
-  payment: { status: string; to: string; reason?: string | null } | null;
+  in_person: boolean; // she voted on a signed-in phone, not on a call
+  payment: { status: string; method: string; to: string; reason?: string | null; by_hand: boolean; ref: string | null } | null;
 }
+
+/** A payment the federation makes itself. No name: the group fund. */
+export interface HandPayment { id: number; member: string | null; name: string | null; amount_inr: string; method: string; to: string; ref: string | null }
 
 export interface Call { flow: string; ref: number | null; pieces?: number; giver?: string | null }
 
@@ -234,7 +243,7 @@ export interface LeaderMember {
   handed_in: { handed_in: number; passed: number; material_faults: number } | null;
   pieces: { first: "passed" | "rework" | "waiting" | null; open: boolean; note: string | null; midway_due: boolean; label: string } | null;
   pin_locked: boolean;
-  account: { to: string | null; proposed: string | null; shared_with: string[]; shared_allowed: boolean; proposed_shared_with?: string[] };
+  account: { to: string | null; proposed: string | null; proposed_by_leader: boolean; shared_with: string[]; shared_allowed: boolean; proposed_shared_with?: string[] };
   calls: Call[];
 }
 

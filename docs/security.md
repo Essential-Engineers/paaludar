@@ -100,20 +100,23 @@ federation can replace it. Contact details never go in the event log. The buyer 
 Not built: a challenge such as Turnstile. The limits per connection live in memory and need the proxy to pass on the
 visitor's address; `FORWARDED_ALLOW_IPS=*` is safe only while the app's port is reachable from the proxy alone.
 
+**Accounts at rest.** Bank account numbers, IFSCs and UPI IDs are encrypted in the database (`vault.py`), so a backup
+or a look at the tables shows none. The key is in the server's settings only. A keyed fingerprint of each account
+finds two members on one account. Names and phone numbers are not encrypted.
+
 ## Known gaps, in order
 
 | # | Gap | Fix | Before |
 |---|---|---|---|
-| 1 | The on-screen call player lets whoever presses keys answer as a member | Run with `PAALUDAR_DEMO=0` (already a setting) | Pilot |
-| 2 | Bank account numbers and UPI IDs are stored in plain text in the database | Encrypt these columns with a key held outside the database | Pilot |
-| 3 | The Exotel status callback is not signed, so a forged post with a real call ID could mark a call ended | Check the request against Exotel's API before acting, or restrict by source | Pilot |
-| 4 | The call stream accepts connections when no token is set | Make the token required in production | Pilot |
-| 5 | No security headers (content security policy, HSTS, frame options) | Add them at the proxy | Pilot |
-| 6 | Lockout is per account only; no limit per IP address | Rate limit sign-in at the proxy | Pilot |
-| 7 | An office bearer alone can release a payout | A second office bearer's approval above a set amount | Before large orders |
-| 8 | Photos and intake files are on local disk | Private, encrypted object storage | Pilot |
-| 9 | No dependency scanning or CI | CI with tests and dependency audit on every push | Pilot |
-| 10 | Reads of personal data are not logged, only changes | Log who opened member panels | Within the pilot |
+| 1 | A member who votes on her leader's phone is proven by her PIN alone; a call also proves her phone | The record names the phone it was given on, the federation is told whose votes these are and asked to speak to one or two before it releases, and an account change can't be confirmed on the phone of whoever entered it. Calls remove the gap | Live calls |
+| 2 | The Exotel status callback is not signed, so a forged post with a real call ID could mark a call ended | Check the request against Exotel's API before acting, or restrict by source | Pilot |
+| 3 | The call stream accepts connections when no token is set | Make the token required in production | Pilot |
+| 4 | No security headers (content security policy, HSTS, frame options) | Add them at the proxy | Pilot |
+| 5 | Lockout is per account only; no limit per IP address | Rate limit sign-in at the proxy | Pilot |
+| 6 | An office bearer alone can release a payout | A second office bearer's approval above a set amount | Before large orders |
+| 7 | Photos and intake files are on local disk | Private, encrypted object storage | Pilot |
+| 8 | No dependency scanning or CI | CI with tests and dependency audit on every push | Pilot |
+| 9 | Reads of personal data are not logged, only changes | Log who opened member panels | Within the pilot |
 
 ## If something goes wrong
 

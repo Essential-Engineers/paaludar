@@ -23,7 +23,7 @@ from starlette.requests import HTTPConnection
 from ..db import get_session, settings
 from ..models import (
     Assignment,
-    Call,
+    Call, Disbursement,
     Group,
     GroupShare,
     LoginSession,
@@ -201,7 +201,8 @@ POLICY: dict[str, Rule] = {
     "request_report": PUBLIC, "answer_report": roles(OB), "report_photo": READ_FED,
     "copy_received": roles(L), "sheet_understood": roles(L), "ask_question": roles(L), "round_photo": READ_FED,
     # onboarding: the federation adds an SHG with its leader; the leader adds her members
-    "add_group": roles(OB), "add_member": roles(L),
+    "add_group": roles(OB), "add_member": roles(L), "change_leader": roles(OB),
+    "correct_member": roles(OB, L), "member_leaves": roles(OB, L),
     # the federation: orders, splitting across groups, quality sample, delivery, money
     "create_order": roles(OB), "quote": roles(OB), "propose_split": roles(OB), "approve_split": roles(OB),
     "read_text": roles(OB), "read_voice": roles(OB), "read_photo": roles(OB),
@@ -224,6 +225,10 @@ POLICY: dict[str, Rule] = {
     "free_pieces": roles(OB, L),
     "release_reserve": roles(OB), "withdraw_reserve": roles(OB),
     "set_pin": roles(OB, L), "set_payout_account": roles(OB, L),
+    # face to face: she keys her own PIN on the phone her leader or the federation is signed in on
+    "statement_in_person": roles(OB, L), "account_in_person": roles(OB, L),
+    # paying by hand: only the federation sees a full account, one at a time, and says what it paid
+    "payment_account": roles(OB), "payment_paid": roles(OB), "payment_unpaid": roles(OB),
     # demo only: the on-screen call player answers as the member; dial-out rings a test phone
     "start_call": roles(OB, L, demo=True), "call_input": roles(OB, L, demo=True),
     "checkin_round": roles(OB, demo=True), "dial": roles(OB, L, demo=True), "call_progress": roles(OB, L, demo=True),
@@ -269,6 +274,9 @@ def _check_scope(conn: HTTPConnection, s: Session, p: Principal) -> None:
         raise deny
     gid = params.get("group_id")
     if gid and (g := s.get(Group, gid)) is not None and not p.sees_group(s, g):
+        raise deny
+    if (d := s.get(Disbursement, _int(params["disbursement_id"]) or 0) if "disbursement_id" in params else None) is not None \
+            and not p.sees_group(s, s.get(Group, d.payout.group_id)):
         raise deny
     for key in ("member_id", "assignment_id", "transfer_id", "call_id", "check_id", "line_id"):
         m = _member_of(s, key, conn.path_params[key]) if key in conn.path_params else None

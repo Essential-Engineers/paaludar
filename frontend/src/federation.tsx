@@ -1,10 +1,11 @@
 // The office bearer's order home, in the order she needs it: where the order is, her next job and the
 // main figures, each group's progress, then what happened and the order's tools. A side panel per group.
 
+import { cameBack, payByHand } from "./paying";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, post, send } from "./api";
 import { useApp } from "./appContext";
-import { capital, inr, n, names, plural, roundName, RUPEES, rs, rupeeValue, shortDate, toPaise, todayIndia } from "./format";
+import { capital, inr, n, names, plural, roundName, RUPEES, rs, rupeeValue, shortDate, toPaise, todayIndia, byCall } from "./format";
 import { Meter, OrderHead, Steps, Today } from "./layout";
 import { Cloth, type Band } from "./cloth";
 import { federationJobs, groupLine, groupProgress, groupsByNeed, room, sharedSets, type Job } from "./tasks";
@@ -49,9 +50,20 @@ function useActions(v: FederationView) {
         onSubmit: () => post(`${base}/groups/${g.id}/close`),
       });
     },
-    release: (g: FedGroup) => ui.act(() => post(`${base}/groups/${g.id}/payout/release`), `Released ${g.name}'s pay`),
+    release: (g: FedGroup) => {
+      const p = g.payout!, go = () => post(`${base}/groups/${g.id}/payout/release`);
+      if (!p.by_hand) return ui.act(go, `Released ${g.name}'s pay`);
+      ui.ask({
+        title: `Release ${g.name}'s pay`,
+        sub: <>No money moves from this site. You then pay each member from the federation's own bank or UPI app, and record each payment here.
+          {p.in_person.length > 0 && <> {names(p.in_person)} voted on a leader's or office bearer's phone, not on a call. Speak to one or two of them yourself before you release.</>}</>,
+        submit: "Release pay", done: "Released. Now make the payments", onSubmit: go,
+      });
+    },
+    byhand: (g: FedGroup) => payByHand(ui, g, o.id, v.day),
     retry: (line: number, name: string) => ui.act(async () => {
-      const r = await post<{ payment: { status: string; reason?: string | null } | null }>(`/payout-lines/${line}/retry`);
+      const r = await post<{ payment: { status: string; reason?: string | null; by_hand: boolean } | null }>(`/payout-lines/${line}/retry`);
+      if (r.payment?.status === "processing" && r.payment.by_hand) return ui.toast(`${name} is back in the payments to make`);
       if (r.payment?.status !== "failed") return ui.toast(`${name} has been paid`);
       ui.toast(`The payment to ${name} failed again${r.payment.reason ? `: ${r.payment.reason}` : ""}`, true);
     }),
@@ -76,7 +88,7 @@ function useActions(v: FederationView) {
     }),
     account: (member: string, name: string) => ui.ask({
       title: `Correct ${name}'s account`,
-      sub: "Read it back to her before you save. Nothing is paid there until she says yes on a call, with her PIN. Then try the payment again.",
+      sub: "Read it back to her before you save. Nothing is paid there until she says yes, with her PIN. Then try the payment again.",
       fields: <>
         <Field label="Her UPI ID"><input name="upi_id" autoComplete="off" placeholder="name@bank" /></Field>
         <Field label="Or her bank account number"><input name="bank_account" inputMode="numeric" autoComplete="off" /></Field>
@@ -200,6 +212,7 @@ function runJob(a: Actions, j: Job) {
     case "closedel": return a.closedel(j.group!);
     case "pay": return a.pay();
     case "release": return a.release(j.group!);
+    case "byhand": return a.byhand(j.group!);
     case "retry": return a.retry(j.line!, j.name!);
     case "fund": return a.fund(j.group!);
     case "advretry": return a.advretry(j.group!);
@@ -353,7 +366,7 @@ export function FederationHome({ v, today, picker }: { v: FederationView; today:
             {ob && <li><button onClick={a.track}><b>Buyer's tracking link</b><span>A private page for the buyer</span></button></li>}
             {ob && fam.can_cancel && <li><button onClick={a.cancel}><b>{o.status === "partial" ? "End the order here" : "Cancel the order"}</b><span>{o.status === "partial" ? "The buyer doesn't want the missing pieces" : "The buyer changed plans, or you can't deliver"}</span></button></li>}
             {o.started_on && !gone && !ro && fam.rounds[fam.rounds.length - 1].id === o.id && <li><button onClick={a.update}><b>Update for the buyer</b><span>Draft a progress message</span></button></li>}
-            {o.started_on && <li><button onClick={a.calls}><b>Calls on {shortDate(v.day)}</b><span>{calls} scheduled{v.unreached.length ? `, ${v.unreached.length} not reached` : ""}</span></button></li>}
+            {o.started_on && byCall(true, false) && <li><button onClick={a.calls}><b>Calls on {shortDate(v.day)}</b><span>{calls} scheduled{v.unreached.length ? `, ${v.unreached.length} not reached` : ""}</span></button></li>}
           </ul>
         </section>
       </div>
@@ -433,6 +446,7 @@ function Planning({ v, a, ro }: { v: FederationView; a: Actions; ro: boolean }) 
 }
 
 function GroupDrawer({ g, a, ro, close }: { g: FedGroup; a: Actions; ro: boolean; close: () => void }) {
+  const ui = useUi();
   const p = g.payout, adv = g.advance.advance, d = g.delivery, short = p?.short_inr && p.short_inr !== "0";
   const acts: [string, () => void, boolean?][] = [];
   if (!ro) {
@@ -442,6 +456,7 @@ function GroupDrawer({ g, a, ro, close }: { g: FedGroup; a: Actions; ro: boolean
     if (g.stage.stage === "close") acts.push(["Close the delivery", () => a.closedel(g), true]);
     if (g.stage.stage === "release" && !short) acts.push(["Release the pay", () => a.release(g), true]);
     if (g.stage.stage === "release" && short) acts.push(["Record the buyer's payment", a.pay, true]);
+    if (p?.to_pay.length) acts.push(["Open the payments", () => a.byhand(g), true]);
     for (const f of p?.failed ?? []) acts.push([`Try paying ${f.name || f.member} again`, () => a.retry(f.line, f.name || f.member)], [`Correct ${f.name || f.member}'s account`, () => a.account(f.member, f.name || f.member)]);
     if (p?.fund_payment?.status === "failed") acts.push(["Try the group fund again", () => a.fund(g)]);
     if (g.advance.can_offer) acts.push([`Offer an advance for material, up to ${rs(g.advance.cap_inr)}`, () => a.advance(g)]);
@@ -472,6 +487,9 @@ function GroupDrawer({ g, a, ro, close }: { g: FedGroup; a: Actions; ro: boolean
         ["Buyer's money", short && p.status !== "paid" ? <span className="bad">{rs(p.short_inr)} short for this group</span> : null],
         ...p.failed.map((f) => [f.name || f.member, <span className="bad">{f.reason}</span>] as [string, ReactNode]),
         ["Group fund payment", p.fund_payment?.status === "failed" ? <span className="bad">{p.fund_payment.reason}</span> : null]]} /></>}
+      {!!p?.paid_by_hand.length && <><h3>Paid by the federation</h3><ul className="rows">{p.paid_by_hand.map((x) => (
+        <li key={x.id}><span><b>{x.name ?? "Group fund"}</b>, {rs(x.amount_inr)}<span className="soft pay-to">{x.method === "cash" ? "Cash, confirmed with her PIN" : `${x.to}, reference ${x.ref}`}</span></span>
+          {!ro && x.method !== "cash" && <button className="btn small" onClick={() => cameBack(ui, x)} aria-label={`${x.name ?? "Group fund"}: it came back`}>It came back</button>}</li>))}</ul></>}
       {adv && <><h3>Advance</h3><p>{rs(adv.amount_inr)}: {adv.status === "offered" ? "waiting for the leader" : adv.status === "declined" ? "declined"
         : adv.paid === "processed" ? `paid to ${adv.to}` : adv.paid === "failed" ? `not paid, ${adv.reason}` : "being paid"}
         {adv.repaid_inr != null ? `; ${rs(adv.repaid_inr)} repaid from material, ${rs(adv.outstanding_inr)} outstanding` : ""}.</p></>}

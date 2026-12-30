@@ -2,6 +2,8 @@ import os
 
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://paaludar:paaludar@127.0.0.1:5442/paaludar_test")
 
+os.environ.setdefault("ACCOUNT_KEY", "dGVzdHMgb25seSwgbm90IGEgc2VjcmV0LCAzMmJ5dGU=")  # a fixed key for tests
+
 import pytest  # noqa: E402
 
 

@@ -126,6 +126,8 @@ def set_pin(s: Session, member: Member, new_pin: str, actor: str) -> None:
     dropped (and disbursements.set_account refuses their proposals while their PIN stands)."""
     if actor not in (member.id, member.group.leader_id) and not actor.startswith(f"{member.group.federation_id}:"):
         raise WorkflowError("only the member, her group leader or the federation can set her PIN")
+    if member.status == "left":
+        raise WorkflowError("she has left the group")
     try:
         member.pin_hash = pin.hash_pin(new_pin)
     except ValueError as e:
@@ -223,7 +225,8 @@ def statement(line: PayoutLine) -> dict:
         "member": line.member_id, "made": line.made, "paid_pieces": line.accepted,
         "not_paid": line.made - line.accepted, "share": line.share, "share_inr": format_inr(line.share),
         "per_piece_inr": format_inr(line.share // line.accepted) if line.accepted else None,
-        "line": line.id, "heard": line.heard, "vote": line.vote, "payment": paid_view(line),
+        "line": line.id, "heard": line.heard, "vote": line.vote,
+        "in_person": bool(line.vote) and (line.voted_via or "").startswith("in person:"), "payment": paid_view(line),
     }
 
 

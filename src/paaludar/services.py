@@ -144,7 +144,9 @@ def propose_group_split(s: Session, order: Order, today: date | None = None) -> 
     inputs = [allocation.GroupInput(g.id, group_cap(g, days, order.trade, busy), g.delivered_orders < NEW_GROUP_ORDERS)
               for g in groups]
     # A later round makes only what is still missing: a reserve there would leave a few pieces over every time.
-    split = allocation.split_order(order.quantity, inputs, **({"reserve_bp": 0} if order.parent_id else {}))
+    # With one group there is nobody to run ahead of it, and the order would come up short by the reserve.
+    whole = order.parent_id is not None or sum(i.capacity > 0 for i in inputs) < 2
+    split = allocation.split_order(order.quantity, inputs, **({"reserve_bp": 0} if whole else {}))
     split.notes += [f"{g.name} left out: no active member does {trades.label(order.trade).lower()}" for g in left_out]
     split.notes += [f"{g.name} is also working on order {', '.join(map(str, sorted(busy.orders[g.id])))}: that work is counted first"
                     for g in groups if g.id in busy.orders]

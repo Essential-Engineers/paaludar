@@ -433,3 +433,11 @@ b + .chip { margin-left: 6px; }
 
 /* Longer words on a small screen. */
 @media (max-width: 860px) { :root:not([lang=en]) .rail nav .nav { font-size: 11.5px; overflow-wrap: anywhere; overflow: hidden; } }
+
+/* Face to face: her own words, large enough to read together, and two answers far apart. */
+.hers { font-size: 21px; line-height: 1.5; margin: 4px 0; }
+.hers-answer { display: flex; flex-wrap: wrap; gap: 14px; }
+.hers-answer .btn { flex: 1 1 180px; min-height: 60px; font-size: 19px; }
+.pay-value { display: block; overflow-wrap: anywhere; user-select: all; font-variant-numeric: tabular-nums; }
+.pay-to { display: block; }
+.dlg .rows li { flex-wrap: nowrap; }

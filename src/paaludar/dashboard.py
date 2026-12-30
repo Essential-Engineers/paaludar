@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from . import advances, alerts, briefing, disbursements, family, fulfilment, inspection, materials, moves, payouts, scheduler, trades
 from .core.money import format_inr
+from .db import settings
 from .models import (
     Absence,
     Assignment,
@@ -20,6 +21,7 @@ from .models import (
     CallJob,
     CheckIn,
     Delivery,
+    Disbursement,
     Event,
     Group,
     Handover,
@@ -146,7 +148,8 @@ def _quote(s: Session, o: Order) -> dict | None:
 def _account(s: Session, m: Member) -> dict:
     d, p = disbursements.destination(m), disbursements.pending(m)
     return {"to": d.masked if d else None, "method": d.method if d else None,
-            "proposed": p.masked if p else None} | disbursements.shared_view(s, m)
+            "proposed": p.masked if p else None,
+            "proposed_by_leader": bool(p) and m.pending_by == m.group.leader_id != m.id} | disbursements.shared_view(s, m)
 
 
 def _absent(absences: list[Absence], day: date) -> Absence | None:
@@ -237,6 +240,12 @@ def _delivery(s: Session, o: Order, group_id: str) -> dict | None:
     return None if d is None else {"sent": d.sent, "accepted": d.accepted, "day": d.day, "closed": d.closed_by is not None}
 
 
+def _hand(s: Session, d: Disbursement) -> dict:
+    m = s.get(Member, d.line.member_id) if d.line else None
+    return {"id": d.id, "member": m.id if m else None, "name": m.name if m else None, "amount_inr": format_inr(d.amount),
+            "method": d.method, "to": d.to, "ref": None if d.method == "cash" else d.provider_ref}
+
+
 def federation_view(s: Session, o: Order, day: date) -> dict:
     progress = progress_report(s, o, day) if o.started_on else []
     deliveries = {d.group_id: d for d in s.scalars(select(Delivery).where(Delivery.order_id == o.id))}
@@ -271,7 +280,12 @@ def federation_view(s: Session, o: Order, day: date) -> dict:
                 "status": p.status, "received": p.received, "received_inr": format_inr(p.received),
                 "labour_pool_inr": format_inr(p.labour_pool), "group_fund_inr": format_inr(p.group_fund),
                 "members": len([ln for ln in p.lines if ln.share > 0]), "paid_members": paid_members,
-                "failed": failed, "fund_payment": disbursements.fund_view(p),
+                "failed": failed, "by_hand": settings.pays_by_hand,
+                # by hand: what is still to pay, what was paid, and whose vote was given on someone else's phone
+                "to_pay": [_hand(s, x) for x in disbursements.to_pay(p)],
+                "paid_by_hand": [_hand(s, x) for x in p.disbursements if x.provider == disbursements.BY_HAND and x.status == "processed"],
+                "in_person": [s.get(Member, ln.member_id).name for ln in p.lines if payouts.statement(ln)["in_person"]],
+                "fund_payment": disbursements.fund_view(p),
                 "vote": asdict(payouts.tally(p)),
                 # what the buyer's money lacks if this group were released next (the release check)
                 "short_inr": None if p.disbursements else format_inr(max(

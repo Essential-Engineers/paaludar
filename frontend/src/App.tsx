@@ -3,7 +3,7 @@ import { api, ApiError, onSignedOut, post, setCsrf } from "./api";
 import { AppContext, type AppCtx, type Page } from "./appContext";
 import { EXTRAS_EVENT, readExtras, type Extras } from "./extras";
 import { FederationHome } from "./federation";
-import { ROLE, todayIndia } from "./format";
+import { ROLE, todayIndia, setCalls } from "./format";
 import { ICON, Mark, Picker } from "./layout";
 import { Languages } from "./lang/Languages";
 import { LeaderHome } from "./leader";
@@ -35,7 +35,7 @@ export function App() {
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((x) => x + 1), []);
 
-  const signedIn = useCallback((m: Me) => { setCsrf(m.csrf); setMe(m); }, []);
+  const signedIn = useCallback((m: Me) => { setCalls(m.calls); setCsrf(m.csrf); setMe(m); }, []);
   const signOut = useCallback(async () => {
     await post("/auth/logout").catch(() => undefined);
     setCsrf(""); setMe(null);

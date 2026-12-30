@@ -1,5 +1,6 @@
 """Which switches each environment allows, and that only a local or demo database can ever be wiped."""
 
+import time
 from contextlib import nullcontext
 from datetime import date
 from types import SimpleNamespace
@@ -11,7 +12,8 @@ from paaludar import demo_reader, intake, lyzr, reset_guard, seed
 from paaludar.db import REAL_WORLD, Settings, engine, settings
 from paaludar.db import SessionLocal
 
-GOOD = {"cookie_secure": True, "api_docs": False}
+KEY = "dGVzdHMgb25seSwgbm90IGEgc2VjcmV0LCAzMmJ5dGU="
+GOOD = {"cookie_secure": True, "api_docs": False, "account_key": KEY}
 BLANK = dict.fromkeys(REAL_WORLD, "")
 UPLOADS = "/app/data/demo/uploads"
 
@@ -49,6 +51,17 @@ class FakeEngine:
         if "current_database" in q:
             return SimpleNamespace(one=lambda: self.who)
         return SimpleNamespace(scalar=lambda: "federations" if "to_regclass" in q else self.real)
+
+
+def test_health_says_how_old_the_last_copy_off_the_server_is(monkeypatch, tmp_path):
+    from paaludar.api.main import healthz
+    ask = lambda: healthz(SimpleNamespace(execute=lambda q: None))  # noqa: E731
+    assert ask() == {"ok": True}  # only production has the nightly backup
+    monkeypatch.setattr(settings, "paaludar_env", "production")
+    monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
+    assert ask() == {"ok": True, "backup_hours": None}
+    (tmp_path / "last-backup").write_text(f"{int(time.time()) - 5 * 3600 - 60}\n")
+    assert ask()["backup_hours"] == 5
 
 
 def test_the_demo_itself_can_be_reset():
@@ -137,3 +150,15 @@ def test_the_demo_reads_an_order_without_an_ai_service(on_demo):
 def test_the_demo_sends_no_voice_note_or_photo_out(on_demo, kind):
     with SessionLocal() as s, pytest.raises(lyzr.LyzrError, match="pasted text only"):
         intake.can_read(s, "SIM-CLF-01", kind)
+
+
+def test_no_page_promises_a_call_on_a_site_that_makes_none(monkeypatch):
+    from paaludar.api import main
+    monkeypatch.setattr(main.buyer_requests, "is_open", lambda s: True)
+    monkeypatch.setattr(settings, "paaludar_demo", False)
+    monkeypatch.setattr(settings, "exotel_api_key", "")
+    page = main.landing_page(None)
+    assert "A member needs no app" in page and "phone call" not in page and "on a call" not in page and "Her calls" not in page
+    monkeypatch.setattr(settings, "exotel_api_key", "x")
+    page = main.landing_page(None)
+    assert "A phone call is all a member needs" in page and "A member needs no app" not in page

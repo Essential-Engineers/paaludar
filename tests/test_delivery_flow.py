@@ -222,7 +222,8 @@ def test_release_pays_each_member_once_and_retries_a_failed_one(c):
     assert pay[M05]["status"] == "failed" and pay[M05]["reason"]  # her UPI ID is a failing one (seed)
     assert pay[f"{G}-M04"]["method"] == "bank" and pay[f"{G}-M04"]["to"] == "XXXX0004 SIMB0000001"
     assert all(v["status"] == "processed" for m, v in pay.items() if m != M05)
-    assert report["group_fund_payment"] == {"status": "processed", "method": "bank", "to": "XXXX0001 SIMB0000001",
+    assert {k: report["group_fund_payment"][k] for k in ("status", "method", "to", "attempt", "reason")} == {
+                                            "status": "processed", "method": "bank", "to": "XXXX0001 SIMB0000001",
                                             "attempt": 1, "reason": None}
     assert c.post(release, json={"actor": FED}).json()["status"] == "approved"  # not paid until everyone is
     with SessionLocal() as s:

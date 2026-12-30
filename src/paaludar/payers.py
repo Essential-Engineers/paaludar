@@ -1,4 +1,5 @@
-"""Who actually moves the money. The prototype uses SimulatedPayer: no provider account, no real money.
+"""Who actually moves the money. On a real site that is the federation (ManualPayer): it pays from its own
+bank or UPI app and records each payment with its reference. SimulatedPayer is for the demo and development.
 
 A real provider (RazorpayX, Cashfree Payouts) slots in as another Payer. They answer "processing"
 first and settle later, so a transfer is only final when status() says so. The idempotency key is
@@ -9,6 +10,8 @@ import hashlib
 import re
 from dataclasses import dataclass
 from typing import Literal, Protocol
+
+from .db import settings
 
 Status = Literal["processing", "processed", "failed"]
 
@@ -82,5 +85,22 @@ class SimulatedPayer:
         return Result("processed", provider_ref)  # send() already settled; nothing stays processing
 
 
+class ManualPayer:
+    """The app moves nothing. A payment waits as "processing" until an office bearer records that she
+    made it, or that it could not be made (disbursements.record_paid, record_unpaid)."""
+
+    name = "manual"
+
+    def send(self, key: str, amount: int, to: Destination | None) -> Result:
+        if amount <= 0:
+            return Result("failed", None, "amount must be positive")
+        if to and (reason := problem(to)):
+            return Result("failed", None, reason)
+        return Result("processing")
+
+    def status(self, provider_ref: str) -> Result:
+        return Result("processing", provider_ref)  # only a person can say
+
+
 def payer() -> Payer:
-    return SimulatedPayer()
+    return ManualPayer() if settings.pays_by_hand else SimulatedPayer()
